@@ -26,6 +26,33 @@ export interface Prototype {
 export const prototypes: Prototype[] = [
   // --- Active prototypes (in progress) ---
   {
+    slug: 'project-nav',
+    title: 'Project header navigation',
+    description:
+      'A project record’s header: its status and one row of menus, Overview, Proposals and Reviews, Budget, Contracts and Work, Spending, Results and Files, holding every page of today’s Go to menu. Switch role and arrival in the prototype controls.',
+    route: '/project-nav/summary',
+    createdAt: '2026-11-11',
+    status: 'in-progress',
+  },
+  {
+    slug: 'contract-nav',
+    title: 'Contract header navigation',
+    description:
+      'A contract record’s header: its status, a lifecycle track of Setup, Review and Approve, Report and Invoice and Closeout with each phase’s pages in its menu, and Overview and Files always at hand. Switch role, stage and arrival in the prototype controls.',
+    route: '/contract-nav/summary',
+    createdAt: '2026-11-10',
+    status: 'in-progress',
+  },
+  {
+    slug: 'capital-program',
+    title: 'Capital program',
+    description:
+      'One shared record of every BPA F&W capital project — Hatchery, Land and Passage — with headroom against the Asset Plan, each project’s green-light pathway, a multi-year quarterly spending plan, requests, snapshots, and the year-end re-forecast.',
+    route: '/capital-program',
+    createdAt: '2026-10-22',
+    status: 'in-progress',
+  },
+  {
     slug: 'lib-mvp',
     title: 'LIB MVP',
     description:
@@ -71,33 +98,6 @@ export const prototypes: Prototype[] = [
     status: 'in-progress',
   },
   {
-    slug: 'vendor-dashboard',
-    title: 'Vendor dashboard',
-    description:
-      "Vendor’s invoices & financial-outlook view — cross-contract money position, a needs-attention strip, and a sortable invoices grid with a click-through detail drawer.",
-    route: '/vendor-dashboard',
-    createdAt: '2026-06-15',
-    status: 'in-progress',
-  },
-  {
-    slug: 'vendor-invoice',
-    title: 'Vendor invoice submission',
-    description:
-      'Three-step wizard: upload a PDF invoice, enter metadata + contract reference + line items, then review and submit.',
-    route: '/vendor-invoice',
-    createdAt: '2026-06-15',
-    status: 'in-progress',
-  },
-  {
-    slug: 'my-work',
-    title: 'Dashboard (COR landing)',
-    description:
-      'The COR’s landing dashboard, focused on the invoice workspace: a status summary of every invoice on the COR’s contracts above a queue of the ones awaiting review, each opening its full review page.',
-    route: '/my-work',
-    createdAt: '2026-07-13',
-    status: 'in-progress',
-  },
-  {
     slug: 'crs-commitments',
     title: 'BiOp landing page',
     description:
@@ -124,7 +124,43 @@ export const prototypes: Prototype[] = [
     createdAt: '2026-06-22',
     status: 'in-progress',
   },
+  {
+    slug: 'home',
+    title: 'CBFish homepage',
+    description:
+      'A static, in-design-system snapshot of the live cbfish.org landing — the shared home every prototype returns to via the logo and the Home breadcrumb.',
+    route: '/home',
+    createdAt: '2026-06-24',
+    status: 'in-progress',
+  },
   // --- Past explorations (live) ---
+  {
+    slug: 'vendor-dashboard',
+    title: 'Vendor dashboard',
+    description:
+      "Vendor’s invoices & financial-outlook view — cross-contract money position, a needs-attention strip, and a sortable invoices grid with a click-through detail drawer.",
+    route: '/vendor-dashboard',
+    createdAt: '2026-06-15',
+    status: 'live',
+  },
+  {
+    slug: 'vendor-invoice',
+    title: 'Vendor invoice submission',
+    description:
+      'Three-step wizard: upload a PDF invoice, enter metadata + contract reference + line items, then review and submit.',
+    route: '/vendor-invoice',
+    createdAt: '2026-06-15',
+    status: 'live',
+  },
+  {
+    slug: 'my-work',
+    title: 'Dashboard (COR landing)',
+    description:
+      'The COR’s landing dashboard, focused on the invoice workspace: a status summary of every invoice on the COR’s contracts above a queue of the ones awaiting review, each opening its full review page.',
+    route: '/my-work',
+    createdAt: '2026-07-13',
+    status: 'live',
+  },
   {
     slug: 'lib-pi-editing',
     title: 'LIB & PI document editing',
@@ -133,15 +169,6 @@ export const prototypes: Prototype[] = [
     route: '/lib-pi-editing',
     createdAt: '2026-07-23',
     ticket: 'CBF-8204',
-    status: 'live',
-  },
-  {
-    slug: 'home',
-    title: 'CBFish homepage',
-    description:
-      'A static, in-design-system snapshot of the live cbfish.org landing — the shared home every prototype returns to via the logo and the Home breadcrumb.',
-    route: '/home',
-    createdAt: '2026-06-24',
     status: 'live',
   },
   {

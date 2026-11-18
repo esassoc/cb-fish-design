@@ -52,7 +52,7 @@ import { ROLE_KEY } from '../data/lib-mvp-review.mjs';
            both server-rendered with whichever role is selected revealed. -->
       <CbfPrototypeStrip note="One line item budget, seen by the vendor who enters it and the BPA COR who reviews it.">
         <CbfLibmvpDemoControls />
-        <CbfRoleSwitch roleKey={ROLE_KEY} />
+        <CbfRoleSwitch storageKey={ROLE_KEY} />
       </CbfPrototypeStrip>
 
       <CbfContractShell contract="lib-mvp" tab="budget" child="lib">

@@ -48,7 +48,7 @@ const name = parent?.label || 'New subcontract';
   <main class="cbf-page">
     <EsaContainer maxWidth="1920px">
       <CbfPrototypeStrip note="A subcontract’s own budget, behind one line on the contract’s LIB.">
-        <CbfRoleSwitch roleKey={ROLE_KEY} />
+        <CbfRoleSwitch storageKey={ROLE_KEY} />
       </CbfPrototypeStrip>
 
       <CbfContractShell contract="lib-mvp" tab="budget" child="lib" trail={[{ label: `Subcontract: ${name}` }]}>

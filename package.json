@@ -8,21 +8,28 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "predeploy": "handoff check",
     "deploy": "astro build && gh-pages -d dist --dotfiles",
-    "handoff:all": "node scripts/gen-handoff.mjs",
-    "doctor": "node ../ecology/scripts/doctor.mjs"
+    "handoff:all": "handoff all",
+    "doctor": "node ../ecology/scripts/doctor.mjs",
+    "handoff:changed": "handoff all --changed",
+    "handoff:check": "handoff check",
+    "test": "vitest run"
   },
   "dependencies": {
     "@esa/docs": "file:../ecology/packages/docs",
     "@esa/ecology": "file:../ecology/packages/ecology",
     "@esa/tokens": "file:../ecology/packages/tokens",
+    "ag-charts-community": "^14.2.0",
     "ag-grid-community": "^35.3.1",
     "astro": "^5.0.0",
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@esa/design-layer": "file:../ecology/packages/design-layer",
     "@esa/handoff": "file:../ecology/packages/handoff",
     "gh-pages": "^6.3.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.7"
   }
 }
