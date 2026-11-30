@@ -280,3 +280,20 @@ export const AREA: Record<string, string> = {
     "program-tributary-habitat", "state-WA". Bare tokens survive every host. */
 export const filterToken = (kind: 'program' | 'state', value: string) =>
   `${kind}-${kind === 'state' ? value : value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+
+/** "Program spending" mosaic: work element effective budgets by accrual
+    category, on contracts with status Issued, Closed, Complete or History whose
+    performance period starts on or after 10/1/2004 (FY 2005). Total
+    $5,053,959,641. Figures are final, from the CBFish database (Aries
+    warehouse): `budget` sizes the block, `pct` and `amount` are the labels as
+    given. The top four categories, then "Other" last because it is the
+    remainder (Planning & Design, Habitat O&M, Passage, Reporting, Data
+    Management, Construction, BPA Internal Operations, Land Acquisition,
+    Uncategorized). */
+export const PROGRAM_SPENDING: { name: string; headline: string; pct: number; amount: string; budget: number; motif: string }[] = [
+  { name: 'Research, monitoring & evaluation', headline: 'Tracking fish populations and testing whether the work is paying off.', pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart' },
+  { name: 'Coordination', headline: 'Bringing tribes, states and agencies together to plan and manage the work.', pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people' },
+  { name: 'Habitat improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.', pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river' },
+  { name: 'Hatchery operations', headline: 'Running hatcheries that raise and release fish to rebuild runs.', pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish' },
+  { name: 'Other', headline: 'Planning and design, habitat upkeep, fish passage, reporting, data management and construction.', pct: 35, amount: '$1.74B', budget: 1_744_111_314, motif: '' },
+];

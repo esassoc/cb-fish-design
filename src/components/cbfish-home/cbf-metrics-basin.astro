@@ -25,7 +25,8 @@
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaIcon from '@esa/ecology/esa-icon.astro';
 import { METRICS, STATES, LAST_FY, formatCompact, type StateCode } from '../../data/cbfish-home-metrics';
-import { contractLink } from '../../lib/contract-links';
+import { withBase } from '../../lib/base';
+import { outOfScope, OUT_OF_SCOPE_CONTRACTS } from '../../lib/contract-links';
 import { latestGain } from '../../lib/series';
 import { OUTLINES, RIVERS } from '../../data/basin-geo';
 
@@ -52,6 +53,12 @@ const split = (n: number, q?: '+' | '~') => {
 };
 // measures whose tab shows no "View … data" button (estuary, per review)
 const NO_DATA_BUTTON = new Set(['estuary']);
+// where a measure's "View … data" goes when it has a page; any other measure
+// shows the out-of-scope notice. Habitat (protected land) is CBFish's "Land
+// acres" high level indicator.
+const DATA_PAGES: Record<string, string> = {
+  habitat: withBase('/high-level-indicators/land-acres'),
+};
 // a caveat shown as a question-mark tooltip beside a measure's number
 // lead = the point, in bold; rest = the reason
 const NOTES: Record<string, { lead: string; rest: string }> = {
@@ -61,6 +68,7 @@ const NOTES: Record<string, { lead: string; rest: string }> = {
 const data = METRICS.map((m) => ({
   id: m.id, short: m.short, unit: m.unit, label: m.label, total: m.total, qualifier: m.qualifier, byState: m.byState,
   dataButton: !NO_DATA_BUTTON.has(m.id),
+  dataHref: DATA_PAGES[m.id] ?? '',
   unknown: false,
   gain: `+${latestGain(m.cumulative).toLocaleString('en-US')} added in FY${String(LAST_FY).slice(-2)}`,
 }));
@@ -69,7 +77,7 @@ const data = METRICS.map((m) => ({
 // no data button, and selecting it shows the map with no values
 data.push({
   id: 'rme', short: 'RM&E', unit: 'projects', label: 'RM&E', total: 0, qualifier: undefined,
-  byState: { WA: 0, OR: 0, ID: 0, MT: 0 }, dataButton: false, unknown: true,
+  byState: { WA: 0, OR: 0, ID: 0, MT: 0 }, dataButton: false, dataHref: '', unknown: true,
   gain: 'Monitoring and research is some of the most important work in CBFish. What should we measure here?',
 });
 const pct = (m: (typeof METRICS)[number], s: StateCode) => Math.round((m.byState[s] / Object.values(m.byState).reduce((x, y) => x + y, 0)) * 100);
@@ -106,7 +114,7 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
     ))}
 
     <div class="cbf-metrics-basin__panel" id="cbf-basin-panel" role="tabpanel" aria-labelledby={`cbf-basin-tab-${first.id}`}>
-      <div class="cbf-metrics-basin__map" aria-hidden="true">
+      <div class="cbf-metrics-basin__map" aria-hidden="true" style={`--map-ratio: ${W} / ${H}`}>
         <svg viewBox={`0 0 ${W} ${H}`} focusable="false">
           {STATES.map((s) => (
             <g class="cbf-metrics-basin__state" data-state={s.code} style={`--share: ${shareOf(first, s.code)}`}>
@@ -157,7 +165,12 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
             <span class="cbf-metrics-basin__legend-river"><span class={`cbf-metrics-basin__river-key is-${r.id}`}></span>{r.name}</span>
           ))}
         </div>
-        <EsaButton variant="primary" appearance="outline" size="sm" {...contractLink(first.id)} iconRight="arrow-right" data-basin-open>View {first.short.toLowerCase()} data</EsaButton>
+        {/* always an <a>, whichever measure is first, so the script can switch
+            it between a link (measures with a data page) and an out-of-scope
+            notice (the rest) */}
+        <EsaButton variant="primary" appearance="outline" size="sm" tag="a"
+          {...(data[0].dataHref ? { href: data[0].dataHref } : outOfScope(OUT_OF_SCOPE_CONTRACTS))}
+          iconRight="arrow-right" data-basin-open>View {first.short.toLowerCase()} data</EsaButton>
       </div>
     </div>
   </div>
@@ -189,7 +202,7 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
     border-inline-start: 1px solid var(--color-border-default-subtle);
   }
   .cbf-metrics-basin__tab {
-    /* the three tabs share the column's height evenly */
+    /* the tabs share the column's height evenly */
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -231,7 +244,7 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
   .cbf-metrics-basin__note-text { display: block; width: max-content; max-width: 18rem; white-space: normal; font-size: var(--typography-body-sm-font-size); line-height: 1.4; text-align: left; }
   /* stacked tabs: the bubble opens below an icon ~9rem from the card's left
      edge, so keep it narrow enough to stay inside the card */
-  @media (max-width: 720px) { .cbf-metrics-basin__note-text { max-width: 13rem; } }
+  @media (max-width: 900px) { .cbf-metrics-basin__note-text { max-width: 13rem; } }
   .cbf-metrics-basin__note-text strong { font-weight: var(--typography-font-weight-semibold); }
   /* the label looks the same on every tab: a bolder selected label is wider
      and would rewrap, so the tabs would jump in height on every switch. The
@@ -253,9 +266,16 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
       radial-gradient(120% 90% at 0% 0%, var(--color-background-brand-subtle), transparent 55%),
       var(--color-background-elevation-raised);
   }
-  .cbf-metrics-basin__map { min-width: 0; }
-  /* the data button is hidden for some measures; its own display rule would win otherwise */
-  .cbf-metrics-basin__footer :global([hidden]) { display: none; }
+  /* the map fills the panel: the row height comes from the four tabs, and the
+     SVG scales to fit the space left after the footer (keeping its shape) */
+  .cbf-metrics-basin__map { position: relative; flex: 1 1 auto; min-width: 0; min-height: 16rem; }
+  /* the data button is hidden for some measures. It keeps its space (visibility,
+     not display) so the footer, and the map above it, stay put between tabs;
+     visibility: hidden also takes it out of the tab order and the a11y tree */
+  .cbf-metrics-basin__footer :global([hidden]) { display: inline-block; visibility: hidden; }
+  /* the label length varies by measure ("View habitat data", "View fish released
+     data"); a fixed minimum keeps the legend beside it from rewrapping */
+  .cbf-metrics-basin__footer > :global(.esa-button) { min-width: 11.5rem; }
   .cbf-metrics-basin__footer {
     display: flex;
     flex-wrap: wrap;
@@ -265,7 +285,7 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
     padding-top: var(--spacing-300);
     border-top: 1px solid var(--color-border-default-subtle);
   }
-  .cbf-metrics-basin__map svg { width: 100%; max-width: 40rem; height: auto; display: block; overflow: visible; margin-inline: auto; }
+  .cbf-metrics-basin__map svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
   .cbf-metrics-basin__state path {
     /* land: muted sage greens (grass toned down with olive), lightest for the
        smallest share */
@@ -329,8 +349,10 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
   .cbf-metrics-basin__river-key.is-snake { background: var(--color-cyan-9, #00a2c7); }
 
   /* narrow: the tabs sit above the panel as a compact list */
-  @media (max-width: 720px) {
+  @media (max-width: 900px) {
     .cbf-metrics-basin__card { grid-template-columns: minmax(0, 1fr); }
+    /* stacked: the panel's height follows the map's own shape */
+    .cbf-metrics-basin__map { flex: none; min-height: 0; aspect-ratio: var(--map-ratio); }
     .cbf-metrics-basin__tabs, .cbf-metrics-basin__panel { grid-column: 1; grid-row: auto; }
     .cbf-metrics-basin__tabs { border-inline-start: 0; border-bottom: 1px solid var(--color-border-default-subtle); }
     .cbf-metrics-basin__tab { flex: none; justify-content: flex-start; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-300); padding: var(--spacing-300) var(--spacing-400); }
@@ -346,8 +368,9 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
 <script>
   import '@esa/ecology/esa-popover';
   import { formatCompact } from '../../data/cbfish-home-metrics';
+  import { OUT_OF_SCOPE_CONTRACTS as OUT_OF_SCOPE } from '../../lib/contract-links';
 
-  type M = { id: string; short: string; unit: string; label: string; total: number; byState: Record<string, number>; gain: string; dataButton: boolean; unknown: boolean };
+  type M = { id: string; short: string; unit: string; label: string; total: number; byState: Record<string, number>; gain: string; dataButton: boolean; dataHref: string; unknown: boolean };
   const root = document.querySelector<HTMLElement>('[data-basin]');
   if (root) {
     const metrics: M[] = JSON.parse(root.dataset.metrics || '[]');
@@ -389,11 +412,21 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
         }
       });
       root.querySelectorAll<HTMLElement>('[data-basin-open]').forEach((b) => {
-        // out-of-scope links (href="#") have no measure in them to swap
-        if (b instanceof HTMLAnchorElement && !b.dataset.outOfScope) b.href = b.href.replace(/program-results([\/-])[a-z]+/, `program-results$1${current.id}`);
-        (b.querySelector('.esa-button__label') ?? b).textContent = `View ${current.short.toLowerCase()} data`;
-        // some measures have no data button: hide the whole button, not just its label
+        // a measure with a data page links to it; any other shows the
+        // "…outside this prototype" notice (cbf-out-of-scope-notice) instead
+        if (current.dataHref) {
+          b.setAttribute('href', current.dataHref);
+          b.removeAttribute('role'); b.removeAttribute('tabindex'); b.removeAttribute('data-out-of-scope');
+        } else {
+          b.removeAttribute('href');
+          b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('data-out-of-scope', OUT_OF_SCOPE);
+        }
+        // some measures have no data button: hide the whole button, not just its
+        // label. A hidden button keeps its space (see the footer CSS), so it also
+        // keeps the label it had: relabelling it ("View estuary floodplain
+        // data") would widen it, wrap the footer and shift the map
         (b.closest<HTMLElement>('.esa-button') ?? b).hidden = !current.dataButton;
+        if (current.dataButton) (b.querySelector('.esa-button__label') ?? b).textContent = `View ${current.short.toLowerCase()} data`;
       });
     };
 
@@ -412,8 +445,8 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
     // keyboard users: show a tab's caveat tooltip while the tab has focus.
     // The card clips overflow and the popover centres on its icon, so it opens
     // to the left (over the map) when the tabs sit at the card's right edge,
-    // and below when the tabs stack over the map (same 720px breakpoint)
-    const stacked = window.matchMedia('(max-width: 720px)');
+    // and below when the tabs stack over the map (same 900px breakpoint)
+    const stacked = window.matchMedia('(max-width: 900px)');
     tabs.forEach((t) => {
       const tip = t.querySelector<HTMLElement & { open: boolean; position: string }>('[data-note]');
       if (!tip) return;
