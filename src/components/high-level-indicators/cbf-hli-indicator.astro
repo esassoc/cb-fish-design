@@ -1,0 +1,375 @@
+---
+// cbf-hli-indicator — one CBFish high level indicator, redrawn from the legacy
+// /HighLevelIndicator.mvc/Index chart: what it counts (and from which measures
+// and work elements), headline totals, the yearly series as a bar chart of
+// actual and planned values, a fiscal-year range that narrows the chart, the
+// table and the total together, and the same numbers as a data table. The
+// CSV download and the work sites map are out-of-scope notices.
+//
+// Compared with the legacy page: the measure and work-element line is plain
+// text under the heading instead of chart-title fine print; the total is a
+// headline stat that follows the year range instead of a footer line; the
+// "Chart style" radio is dropped (planned values only exist for active years
+// here, so both styles drew the same chart); and the numbers are in a real
+// table, not only on the canvas.
+//
+// bcn-lego-checked: esa-stat (headline numbers), esa-select (FY range),
+// esa-chart (the hub's charting lego, AG Charts), esa-collapsible ("View as
+// data"), esa-button (CSV and map). The data view is a plain <table>: ecology
+// has no table lego and AG Grid is for browsing records, not one value per
+// year (same call as cbf-metrics-table). Only the layout around them is local.
+import EsaStat from '@esa/ecology/esa-stat.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaCollapsible from '@esa/ecology/esa-collapsible.astro';
+import { outOfScope } from '../../lib/contract-links';
+import { CURRENT_FY, fyLabel, formatValue, type Indicator } from '../../data/high-level-indicators';
+
+// Slots: "heading" (the page title) comes first; "picker" (the indicator
+// switcher) sits right of the indicator's name and facts, level with the facts.
+interface Props {
+  indicator: Indicator;
+}
+const { indicator } = Astro.props;
+
+const reported = indicator.years.filter((y) => y.actual !== undefined);
+const firstFy = indicator.years[0].fy;
+const lastReportedFy = reported[reported.length - 1].fy;
+// FY27 is the current fiscal year (in progress / planned); FY26 is preliminary.
+// The "latest year" figure is the last year before the current one with a
+// reported value (FY26 for most; FY22 for Screens, which stops there)
+const latestFull = [...reported].reverse().find((y) => y.fy < CURRENT_FY) ?? reported[reported.length - 1];
+const currentYear = indicator.years.find((y) => y.fy === CURRENT_FY);
+const plannedYear = currentYear?.planned !== undefined ? currentYear : undefined;
+const note = latestFull.fy < CURRENT_FY - 1
+  ? `Last reported in ${fyLabel(latestFull.fy)}.`
+  : `${fyLabel(CURRENT_FY)} is the current fiscal year${currentYear?.actual !== undefined ? ', in progress' : plannedYear ? ', planned work only' : ''}; ${fyLabel(CURRENT_FY - 1)} figures are preliminary.`;
+const unitWord = indicator.unit.charAt(0).toUpperCase() + indicator.unit.slice(1);
+// headline figures: whole numbers once in the thousands ("1,528,802"); the
+// table keeps CBFish's exact decimals
+const headline = (n: number) => (n >= 1000 ? Math.round(n).toLocaleString('en-US') : formatValue(n));
+
+// the table shows one value per year (the actual, or the planned value where
+// nothing is reported yet); only the exceptions carry a note
+const rows = indicator.years.map((y) => ({
+  fy: y.fy, label: fyLabel(y.fy), actual: y.actual ?? null, planned: y.planned ?? null,
+  value: y.actual ?? y.planned ?? null,
+}));
+const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: String(y.fy) }));
+---
+<section class="cbf-hli stack" data-gap="lg" data-hli data-unit={indicator.unit}>
+  <slot name="heading" />
+
+  {/* what this indicator is: its name first, then what it counts and where the
+      number comes from; the picker sits on the right, level with the facts */}
+  <header class="repel cbf-hli__top">
+    <div class="cbf-hli__about">
+      <h2 class="typography-heading-md">{indicator.name}</h2>
+      <p class="typography-body-md cbf-hli__desc">{indicator.description}</p>
+      <dl class="cbf-hli__facts typography-body-sm">
+        <div><dt>{indicator.measures.length > 1 ? 'Measures' : 'Measure'}</dt><dd>{indicator.measures.join(', ')}</dd></div>
+        <div><dt>{indicator.workElements.length > 1 ? 'Work elements' : 'Work element'}</dt><dd>{indicator.workElements.join(', ')}</dd></div>
+        <div><dt>Unit</dt><dd>{indicator.unit}</dd></div>
+      </dl>
+    </div>
+    <slot name="picker" />
+  </header>
+
+  {/* one strip, three figures, divided: reads as a single summary. The outer
+      box is the size container the strip's layout and number size answer to */}
+  <div class="cbf-hli__stats-box">
+  <div class="cbf-hli__stats">
+    <div class="cbf-hli__stat" data-hli-total>
+      <EsaStat value={headline(indicator.totalActual)} label="Total reported" sub={`${indicator.unit}, ${fyLabel(firstFy)}–${fyLabel(lastReportedFy)}`} />
+    </div>
+    <div class="cbf-hli__stat">
+      <EsaStat value={headline(latestFull.actual!)} label={`Reported in ${fyLabel(latestFull.fy)}`} sub={`${indicator.unit}, ${latestFull.fy === CURRENT_FY - 1 ? 'preliminary' : 'latest year reported'}`} />
+    </div>
+    {plannedYear && (
+      <div class="cbf-hli__stat">
+        <EsaStat value={headline(plannedYear.planned!)} label={`Planned for ${fyLabel(plannedYear.fy)}`} sub={`${indicator.unit}, current fiscal year`} />
+      </div>
+    )}
+  </div>
+  </div>
+
+  <div class="cbf-hli__card">
+    <div class="cbf-hli__head">
+      <div class="cbf-hli__title">
+        <h2 class="typography-title-strong">{unitWord} by fiscal year</h2>
+        <p class="typography-body-sm cbf-hli__note">
+          {note}
+        </p>
+        {/* the actions sit under the title on the left, so that side isn't
+            left empty while the year range fills the right */}
+        <div class="cluster cbf-hli__actions">
+          <EsaButton variant="secondary" appearance="outline" size="sm" iconLeft="download" {...outOfScope('Downloading the data is outside this prototype.')}>Download CSV</EsaButton>
+          <EsaButton variant="secondary" appearance="outline" size="sm" iconLeft="map" {...outOfScope('The work site map is outside this prototype.')}>Work sites map</EsaButton>
+        </div>
+      </div>
+      <div class="cbf-hli__controls">
+        <esa-select size="sm" label="From" data-hli-from></esa-select>
+        <esa-select size="sm" label="To" data-hli-to></esa-select>
+      </div>
+    </div>
+
+    <div class="cbf-hli__chart" data-hli-chart
+      data-label={`${indicator.name}: ${indicator.unit} by fiscal year, actual and planned`}></div>
+
+    {/* the same numbers as a plain table: the chart's text alternative
+        (esa-chart requires one) and the exact values for anyone who wants them */}
+    <div class="cbf-hli__data">
+      <EsaCollapsible title="View as data" flush>
+        <table class="cbf-hli__table typography-body-sm" data-hli-table>
+          <caption class="visually-hidden">{indicator.name}: {indicator.unit} by fiscal year</caption>
+          <thead><tr><th scope="col">Fiscal year</th><th scope="col" class="is-num">{unitWord}</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr data-fy={r.fy}>
+                <th scope="row">
+                  {r.label}
+                  {r.actual === null && <span class="cbf-hli__note-tag"> · planned</span>}
+                  {r.actual !== null && r.fy === CURRENT_FY && <span class="cbf-hli__note-tag"> · in progress{r.planned !== null ? `, ${formatValue(r.planned)} planned` : ''}</span>}
+                  {r.fy === CURRENT_FY - 1 && <span class="cbf-hli__note-tag"> · preliminary</span>}
+                </th>
+                <td class="is-num">{r.value === null ? '' : formatValue(r.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><th scope="row" data-hli-table-label>Total reported, {fyLabel(firstFy)}–{fyLabel(lastReportedFy)}</th><td class="is-num" data-hli-table-total>{formatValue(indicator.totalActual)}</td></tr></tfoot>
+        </table>
+      </EsaCollapsible>
+    </div>
+  </div>
+
+  <p class="typography-body-sm cbf-hli__source">Source: CBFish high level indicators, November 2026.</p>
+
+  <script type="application/json" data-hli-data set:html={JSON.stringify(rows)}></script>
+  <script type="application/json" data-hli-years set:html={JSON.stringify(yearOptions)}></script>
+</section>
+
+<style>
+  /* indicator row: name, description and facts left, the picker right with
+     its bottom level with the facts; it drops under them on narrow screens */
+  .cbf-hli__top { --align: flex-end; }
+  .cbf-hli__about { display: flex; flex-direction: column; gap: var(--spacing-100); }
+  .cbf-hli__about h2 { margin: 0; }
+  .cbf-hli__desc { margin: 0; color: var(--color-content-default-secondary); }
+  /* the facts behind the number, as one quiet row of label: value pairs */
+  .cbf-hli__facts { display: flex; flex-wrap: wrap; gap: var(--spacing-100) var(--spacing-500); margin: 0; }
+  .cbf-hli__facts div { display: flex; gap: var(--spacing-200); }
+  .cbf-hli__facts dt { color: var(--color-content-default-secondary); }
+  .cbf-hli__facts dd { margin: 0; font-weight: var(--typography-font-weight-medium); }
+  .cbf-hli__source { margin: 0; color: var(--color-content-default-tertiary); }
+  /* "View as data": a plain two-column table, narrow so each value sits next
+     to its year; only the in-progress and planned years carry a note */
+  .cbf-hli__data { border-top: 1px solid var(--color-border-default-subtle); padding: 0 var(--spacing-500); }
+  .cbf-hli__table { width: 100%; max-width: 26rem; margin-bottom: var(--spacing-400); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .cbf-hli__table th, .cbf-hli__table td { padding: var(--spacing-150, 6px) var(--spacing-300); text-align: left; font-weight: var(--typography-font-weight-regular); }
+  .cbf-hli__table thead th { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-medium); border-bottom: 1px solid var(--color-border-default); }
+  .cbf-hli__table .is-num { text-align: right; }
+  .cbf-hli__table tbody tr[hidden] { display: none; }
+  /* light zebra stripes instead of row lines; counted over the rows that are
+     showing, so narrowing the year range keeps the pattern even */
+  .cbf-hli__table tbody tr:nth-child(even of :not([hidden])) { background: var(--color-background-elevation-sunken); }
+  .cbf-hli__note-tag { color: var(--color-content-default-secondary); }
+  .cbf-hli__table tfoot th, .cbf-hli__table tfoot td { border-top: 1px solid var(--color-border-default); font-weight: var(--typography-font-weight-semibold); }
+
+  /* The strip is always one row of equal columns, or (when narrow) a stacked
+     list: never a 2 + 1 wrap. The figures scale with the strip's own width,
+     between two type tokens, through esa-stat's public --stat-value-size. */
+  .cbf-hli__stats-box { container-type: inline-size; }
+  .cbf-hli__stats {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md, 0.5rem);
+    background: var(--color-background-elevation-raised);
+    overflow: hidden;
+    --stat-value-size: clamp(var(--typography-heading-md-font-size), 4cqi, var(--typography-display-sm-font-size));
+  }
+  .cbf-hli__stat { min-width: 0; padding: var(--spacing-400) var(--spacing-500); }
+  /* read top to bottom as "Total reported / 1,528,802 / acres, FY05–FY26":
+     the label leads, the figure is plain text colour (nothing here is a link) */
+  .cbf-hli__stat :global(.esa-stat__label) { order: -1; }
+  .cbf-hli__stat + .cbf-hli__stat { border-inline-start: 1px solid var(--color-border-default-subtle); }
+  @container (max-width: 34rem) {
+    .cbf-hli__stats { grid-auto-flow: row; --stat-value-size: var(--typography-heading-md-font-size); }
+    .cbf-hli__stat { padding: var(--spacing-300) var(--spacing-400); }
+    .cbf-hli__stat + .cbf-hli__stat { border-inline-start: 0; border-top: 1px solid var(--color-border-default-subtle); }
+    /* stacked, each figure is a compact row: label and period on the left,
+       the number on the right (esa-stat's own parts, rearranged) */
+    .cbf-hli__stat :global(.esa-stat) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "label value" "sub value";
+      align-items: center;
+      column-gap: var(--spacing-400);
+    }
+    .cbf-hli__stat :global(.esa-stat__value) { grid-area: value; text-align: right; }
+    .cbf-hli__stat :global(.esa-stat__label) { grid-area: label; }
+    .cbf-hli__stat :global(.esa-stat__sub) { grid-area: sub; }
+  }
+
+  .cbf-hli__card {
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md, 0.5rem);
+    background: var(--color-background-elevation-raised);
+    overflow: hidden;
+  }
+  .cbf-hli__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--spacing-300) var(--spacing-500);
+    padding: var(--spacing-400) var(--spacing-500) 0;
+  }
+  .cbf-hli__title { display: flex; flex-direction: column; gap: var(--spacing-050, 2px); }
+  .cbf-hli__title h2 { margin: 0; }
+  .cbf-hli__note { margin: 0; color: var(--color-content-default-secondary); }
+  .cbf-hli__actions { --gap: var(--spacing-300); margin-top: var(--spacing-300); }
+  .cbf-hli__controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--spacing-300); }
+  .cbf-hli__controls esa-select { width: 7.5rem; }
+
+  .cbf-hli__chart { min-height: 22rem; min-width: 0; padding: var(--spacing-200) var(--spacing-400) 0; }
+  /* esa-chart draws its own bordered box; inside this card that is a frame in a
+     frame, so its border and padding go (these two tokens style only that box).
+     Its 300px floor is wider than this card on a phone, so it may shrink too.
+     Global: the chart is created by the script and has no scoped attribute. */
+  .cbf-hli__chart :global(esa-chart) {
+    min-inline-size: 0;
+    --color-border-default: transparent;
+    --spacing-300: 0px;
+  }
+
+
+  @media (max-width: 640px) {
+    .cbf-hli__head { padding: var(--spacing-300) var(--spacing-300) 0; }
+    .cbf-hli__controls { width: 100%; }
+    .cbf-hli__controls esa-select { flex: 1; width: auto; }
+    .cbf-hli__chart { min-height: 18rem; padding: var(--spacing-200) var(--spacing-200) 0; }
+    .cbf-hli__data { padding: 0 var(--spacing-300); }
+  }
+</style>
+
+<script>
+  import '@esa/ecology/esa-select';
+
+  type Row = { fy: number; label: string; actual: number | null; planned: number | null; value: number | null };
+  type Chart = HTMLElement & { label: string; data: unknown[]; series: unknown[]; options: Record<string, unknown>; height: string };
+  type FyPicker = HTMLElement & { options: { label: string; value: string }[]; value: string | string[] };
+
+  const root = document.querySelector<HTMLElement>('[data-hli]');
+  if (root) {
+    const unit = root.dataset.unit ?? '';
+    const rows: Row[] = JSON.parse(root.querySelector('[data-hli-data]')?.textContent ?? '[]');
+    const years: { label: string; value: string }[] = JSON.parse(root.querySelector('[data-hli-years]')?.textContent ?? '[]');
+    const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+    const from = root.querySelector<FyPicker>('[data-hli-from]')!;
+    const to = root.querySelector<FyPicker>('[data-hli-to]')!;
+    from.options = years; from.value = years[0].value;
+    to.options = years; to.value = years[years.length - 1].value;
+
+    const range = () => {
+      const a = Number(Array.isArray(from.value) ? from.value[0] : from.value);
+      const b = Number(Array.isArray(to.value) ? to.value[0] : to.value);
+      return [Math.min(a, b), Math.max(a, b)] as const;
+    };
+    const inRange = () => { const [a, b] = range(); return rows.filter((r) => r.fy >= a && r.fy <= b); };
+
+    // headline total follows the year range
+    const totalStat = root.querySelector<HTMLElement>('[data-hli-total]');
+    const paintTotal = (shown: Row[]) => {
+      const reported = shown.filter((r) => r.actual !== null);
+      const sum = reported.reduce((n, r) => n + (r.actual ?? 0), 0);
+      const value = totalStat?.querySelector('.esa-stat__value');
+      const sub = totalStat?.querySelector('.esa-stat__sub');
+      // same rule as the headline figures: whole numbers once in the thousands
+      if (value) value.textContent = sum >= 1000 ? Math.round(sum).toLocaleString('en-US') : fmt.format(Math.round(sum * 100) / 100);
+      if (sub) sub.textContent = reported.length ? `${unit}, ${reported[0].label}–${reported[reported.length - 1].label}` : 'No reported years in range';
+    };
+
+    // chart: actual and planned stack in one bar per year (FY26 carries both)
+    const host = root.querySelector<HTMLElement>('[data-hli-chart]')!;
+    let chart: Chart | null = null;
+    const paintChart = (shown: Row[]) => {
+      if (!chart) return;
+      // a year only carries the values it has: past years have no planned value
+      // (so no "Planned: 0" in the tooltip or keyboard readout), and a
+      // planned-only year has no actual
+      // (the keys stay present but empty, which AG Charts skips without warning)
+      chart.data = shown.map((r) => ({ fy: r.label, actual: r.actual ?? undefined, planned: r.planned ?? undefined }));
+    };
+    void import('@esa/ecology/esa-chart').then(() => {
+      chart = document.createElement('esa-chart') as Chart;
+      chart.label = host.dataset.label ?? '';
+      // height and bar labels follow the viewport (rotating a tablet, resizing)
+      const phone = window.matchMedia('(max-width: 640px)');
+      const narrow = window.matchMedia('(max-width: 900px)');
+      chart.height = phone.matches ? '300px' : '360px';
+      // CBFish blue for what was reported; planned is a pale fill with a dashed
+      // brand outline (the outline carries the 3:1 contrast, the dash says "not yet")
+      const tok = (name: string, fallback: string) => getComputedStyle(root).getPropertyValue(name).trim() || fallback;
+      const brand = tok('--color-background-brand', '#1e5386');
+      const pale = tok('--cbf-blue-200', '#c6dcf1');
+      // each bar's value above it, compact ("134K", "65.1"), as the legacy chart
+      // labels its bars; dropped on narrow screens where 23 labels would collide
+      const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+      const barLabel = {
+        enabled: !narrow.matches,
+        placement: 'outside-end',
+        fontSize: 11,
+        color: tok('--color-content-default-secondary', '#525252'),
+        // shortened only from 10,000 up, so a miles series stays exact throughout
+        formatter: ({ value }: { value: number }) => (value >= 10000 ? compact.format(value) : (value >= 0.05 ? fmt.format(value) : '')),
+      };
+      // where a sliver of actual sits under a planned bar (the current year),
+      // only the planned value is labelled, at the top of the stack
+      const actualLabel = {
+        ...barLabel,
+        formatter: (p: { value: number; datum: { planned?: number } }) => (p.datum.planned !== undefined ? '' : barLabel.formatter(p)),
+      };
+      const seriesFor = (labels: boolean) => [
+        { type: 'bar', xKey: 'fy', yKey: 'actual', yName: 'Actual', stacked: true, fill: brand, stroke: brand, cornerRadius: 2, label: { ...actualLabel, enabled: labels } },
+        { type: 'bar', xKey: 'fy', yKey: 'planned', yName: 'Planned', stacked: true, fill: pale, stroke: brand, strokeWidth: 1.5, lineDash: [4, 3], cornerRadius: 2, label: { ...barLabel, enabled: labels } },
+      ];
+      chart.series = seriesFor(!narrow.matches);
+      narrow.addEventListener('change', () => { if (chart) chart.series = seriesFor(!narrow.matches); });
+      phone.addEventListener('change', () => { if (chart) chart.height = phone.matches ? '300px' : '360px'; });
+      chart.options = {
+        legend: { enabled: true, position: 'top' },
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+        axes: {
+          x: { type: 'category', position: 'bottom' },
+          y: { type: 'number', position: 'left', title: { text: unit.charAt(0).toUpperCase() + unit.slice(1) },
+            label: { formatter: ({ value }: { value: number }) => new Intl.NumberFormat('en-US', { notation: 'compact' }).format(value) } },
+        },
+      };
+      host.appendChild(chart);
+      paintChart(inRange());
+    });
+
+    // the hidden table follows the range, like the chart and the total
+    const tableRows = [...root.querySelectorAll<HTMLElement>('[data-hli-table] tbody tr')];
+    const tableTotal = root.querySelector<HTMLElement>('[data-hli-table-total]');
+    const paintYears = (shown: Row[]) => {
+      const keep = new Set(shown.map((r) => String(r.fy)));
+      tableRows.forEach((t) => { t.hidden = !keep.has(t.dataset.fy ?? ''); });
+      const sum = Math.round(shown.filter((r) => r.actual !== null).reduce((n, r) => n + (r.actual ?? 0), 0) * 100) / 100;
+      if (tableTotal) tableTotal.textContent = fmt.format(sum);
+      const reported = shown.filter((r) => r.actual !== null);
+      const label = root.querySelector<HTMLElement>('[data-hli-table-label]');
+      if (label) label.textContent = reported.length ? `Total reported, ${reported[0].label}–${reported[reported.length - 1].label}` : 'Total reported';
+    };
+    const update = () => {
+      const shown = inRange();
+      paintTotal(shown);
+      paintChart(shown);
+      paintYears(shown);
+    };
+    from.addEventListener('change', update);
+    to.addEventListener('change', update);
+    paintTotal(inRange());
+  }
+</script>
