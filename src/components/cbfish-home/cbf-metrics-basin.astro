@@ -23,7 +23,6 @@
 // cbf-metrics-table: ecology has no table lego. "View … data" is esa-button.
 // No esa- map lego exists; checked Beacon (maps there are full GIS views).
 import EsaButton from '@esa/ecology/esa-button.astro';
-import EsaIcon from '@esa/ecology/esa-icon.astro';
 import { METRICS, STATES, LAST_FY, formatCompact, type StateCode } from '../../data/cbfish-home-metrics';
 import { withBase } from '../../lib/base';
 import { outOfScope, OUT_OF_SCOPE_CONTRACTS } from '../../lib/contract-links';
@@ -59,10 +58,9 @@ const NO_DATA_BUTTON = new Set(['estuary']);
 const DATA_PAGES: Record<string, string> = {
   habitat: withBase('/high-level-indicators/land-acres'),
 };
-// a caveat shown as a question-mark tooltip beside a measure's number
-// lead = the point, in bold; rest = the reason
-const NOTES: Record<string, { lead: string; rest: string }> = {
-  estuary: { lead: 'We are unable to reproduce this number in CBFish.', rest: 'We need more information from the estuary team.' },
+// a caveat written out in a measure's tab, under its FY gain
+const NOTES: Record<string, string> = {
+  estuary: 'We are unable to reproduce this number in CBFish.',
 };
 // everything the script needs to re-label the tiles for a state
 const data = METRICS.map((m) => ({
@@ -95,23 +93,17 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
           <button type="button" role="tab" class="cbf-metrics-basin__tab" id={`cbf-basin-tab-${d.id}`} data-measure={d.id}
             aria-controls="cbf-basin-panel" aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? '0' : '-1'}
             aria-describedby={NOTES[d.id] ? `cbf-basin-note-${d.id}` : undefined}>
-            <span class="cbf-metrics-basin__tab-value">{t.value}<span class="cbf-metrics-basin__tab-word">{t.word ? ` ${t.word}` : ''}</span>{NOTES[d.id] && (
-              <esa-popover class="cbf-metrics-basin__note" trigger="hover" position="top" appearance="inverse" has-arrow data-note>
-                <span class="cbf-metrics-basin__note-icon" aria-hidden="true"><EsaIcon name="circle-question-mark" size="lg" /></span>
-                <span slot="content" class="cbf-metrics-basin__note-text" aria-hidden="true"><strong>{NOTES[d.id].lead}</strong> {NOTES[d.id].rest}</span>
-              </esa-popover>
-            )}</span>
+            <span class="cbf-metrics-basin__tab-value">{t.value}<span class="cbf-metrics-basin__tab-word">{t.word ? ` ${t.word}` : ''}</span></span>
             <span class="cbf-metrics-basin__tab-label">{d.label}</span>
             {d.gain && <span class="cbf-metrics-basin__tab-sub">{d.gain}</span>}
+            {/* the caveat, written out in the tab. Screen readers get it once, as
+                the tab's description (aria-describedby reads hidden text), not
+                also as part of the tab's name */}
+            {NOTES[d.id] && <span class="cbf-metrics-basin__tab-sub cbf-metrics-basin__tab-caveat" id={`cbf-basin-note-${d.id}`} aria-hidden="true">{NOTES[d.id]}</span>}
           </button>
         );
       })}
     </div>
-    {/* caveat text for screen readers, outside the tabs so it is read once, as
-        the tab's description (aria-describedby), not also as part of its name */}
-    {data.filter((d) => NOTES[d.id]).map((d) => (
-      <span class="visually-hidden" id={`cbf-basin-note-${d.id}`}>{NOTES[d.id].lead} {NOTES[d.id].rest}</span>
-    ))}
 
     <div class="cbf-metrics-basin__panel" id="cbf-basin-panel" role="tabpanel" aria-labelledby={`cbf-basin-tab-${first.id}`}>
       <div class="cbf-metrics-basin__map" aria-hidden="true" style={`--map-ratio: ${W} / ${H}`}>
@@ -234,23 +226,13 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
   }
   .cbf-metrics-basin__tab[aria-selected='true'] .cbf-metrics-basin__tab-value { color: var(--color-background-brand); }
   .cbf-metrics-basin__tab-word { font-size: var(--typography-body-lg-font-size); font-weight: var(--typography-font-weight-semibold); }
-  /* question-mark caveat beside a number; the tooltip text is also the tab's
-     description for screen readers (aria-describedby) */
-  .cbf-metrics-basin__note { display: inline-block; margin-inline-start: var(--spacing-200); vertical-align: middle; font-family: var(--typography-font-family-sans); font-weight: var(--typography-font-weight-regular); }
-  /* large and in brand blue, so the caveat is noticed next to the big number */
-  .cbf-metrics-basin__note-icon { display: inline-flex; color: var(--color-background-brand); cursor: help; }
-  /* esa-tooltip is single-line by design, so the caveat uses esa-popover (hover,
-     inverse) whose slotted content can wrap to a readable width */
-  .cbf-metrics-basin__note-text { display: block; width: max-content; max-width: 18rem; white-space: normal; font-size: var(--typography-body-sm-font-size); line-height: 1.4; text-align: left; }
-  /* stacked tabs: the bubble opens below an icon ~9rem from the card's left
-     edge, so keep it narrow enough to stay inside the card */
-  @media (max-width: 900px) { .cbf-metrics-basin__note-text { max-width: 13rem; } }
-  .cbf-metrics-basin__note-text strong { font-weight: var(--typography-font-weight-semibold); }
   /* the label looks the same on every tab: a bolder selected label is wider
      and would rewrap, so the tabs would jump in height on every switch. The
      selected tab is marked by its blue number and the panel surface. */
   .cbf-metrics-basin__tab-label { font-size: var(--typography-body-sm-font-size); color: var(--color-content-default); }
   .cbf-metrics-basin__tab-sub { font-size: var(--typography-body-sm-font-size); color: var(--color-content-default-secondary); }
+  /* the caveat stands out: bold, in CBFish blue */
+  .cbf-metrics-basin__tab-caveat { color: var(--color-background-brand); font-weight: var(--typography-font-weight-semibold); }
 
   /* panel: the map with its legend and link underneath */
   .cbf-metrics-basin__panel {
@@ -366,7 +348,6 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
 </style>
 
 <script>
-  import '@esa/ecology/esa-popover';
   import { formatCompact } from '../../data/cbfish-home-metrics';
   import { OUT_OF_SCOPE_CONTRACTS as OUT_OF_SCOPE } from '../../lib/contract-links';
 
@@ -442,24 +423,6 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
       if (focus) t.focus();
       paint();
     };
-    // keyboard users: show a tab's caveat tooltip while the tab has focus.
-    // The card clips overflow and the popover centres on its icon, so it opens
-    // to the left (over the map) when the tabs sit at the card's right edge,
-    // and below when the tabs stack over the map (same 900px breakpoint)
-    const stacked = window.matchMedia('(max-width: 900px)');
-    tabs.forEach((t) => {
-      const tip = t.querySelector<HTMLElement & { open: boolean; position: string }>('[data-note]');
-      if (!tip) return;
-      const place = () => { tip.position = stacked.matches ? 'bottom' : 'left'; };
-      place();
-      stacked.addEventListener('change', place);
-      // only keyboard focus opens it: a mouse click also focuses the tab, and
-      // must not leave the bubble covering the map
-      t.addEventListener('focus', () => { if (t.matches(':focus-visible')) tip.open = true; });
-      t.addEventListener('blur', () => { tip.open = false; });
-      // Esc dismisses it without moving focus (WCAG 1.4.13)
-      t.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tip.open) { e.preventDefault(); tip.open = false; } });
-    });
     tabs.forEach((t, i) => {
       t.addEventListener('click', () => select(t));
       t.addEventListener('keydown', (e) => {

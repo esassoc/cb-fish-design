@@ -281,19 +281,119 @@ export const AREA: Record<string, string> = {
 export const filterToken = (kind: 'program' | 'state', value: string) =>
   `${kind}-${kind === 'state' ? value : value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
-/** "Program spending" mosaic: work element effective budgets by accrual
-    category, on contracts with status Issued, Closed, Complete or History whose
-    performance period starts on or after 10/1/2004 (FY 2005). Total
-    $5,053,959,641. Figures are final, from the CBFish database (Aries
-    warehouse): `budget` sizes the block, `pct` and `amount` are the labels as
-    given. The top four categories, then "Other" last because it is the
-    remainder (Planning & Design, Habitat O&M, Passage, Reporting, Data
-    Management, Construction, BPA Internal Operations, Land Acquisition,
-    Uncategorized). */
-export const PROGRAM_SPENDING: { name: string; headline: string; pct: number; amount: string; budget: number; motif: string }[] = [
-  { name: 'Research, monitoring & evaluation', headline: 'Tracking fish populations and testing whether the work is paying off.', pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart' },
-  { name: 'Coordination', headline: 'Bringing tribes, states and agencies together to plan and manage the work.', pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people' },
-  { name: 'Habitat improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.', pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river' },
-  { name: 'Hatchery operations', headline: 'Running hatcheries that raise and release fish to rebuild runs.', pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish' },
-  { name: 'Other', headline: 'Planning and design, habitat upkeep, fish passage, reporting, data management and construction.', pct: 35, amount: '$1.74B', budget: 1_744_111_314, motif: '' },
+/** "Program spending" mosaic, from the CBFish data warehouse (final; use as
+    given). A block's amount is the sum of work element effective budgets (the
+    revised budget if there is one, otherwise the planned budget) for every work
+    element whose accrual category is in that block; its share is that amount
+    over the $5,053,959,641 total. Work elements count only on contracts with
+    status Issued, Closed, Complete or History whose performance period starts on
+    or after 10/1/2004 (FY 2005). The accrual category comes with the work
+    element type, from CBFish's work element list for the contract's start fiscal
+    year (contracts that started before FY 2011 use the FY 2011 list).
+    Blocks: RM&E, Coordination, Habitat Improvement, Hatchery O&M, then "Other"
+    last because it is the remainder (Planning & Design, Habitat O&M, Passage,
+    Reporting, Data Management, Construction, BPA Internal Operations, Land
+    Acquisition, no category). `budget` sizes the block; `pct` and `amount` are
+    its labels; `tip` is its hover tooltip; the work elements (or, for Other,
+    the categories) fill its side panel. */
+type SpendingWe = { id: string; name: string; amount: string };
+type SpendingCategory = { name: string; amount: number; items: string };
+export const PROGRAM_SPENDING: {
+  name: string; headline: string; tip: string; pct: number; amount: string; budget: number; motif: string;
+  /** the block's accrual category, or (Other) the categories it groups */
+  category?: string; workElements?: SpendingWe[]; categories?: SpendingCategory[];
+}[] = [
+  {
+    name: 'Research, monitoring & evaluation', headline: 'Tracking fish populations and testing whether the work is paying off.',
+    tip: 'Field data collection, analysis, fish tagging, monitoring equipment, study design and published research.',
+    pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart', category: 'RM&E',
+    workElements: [
+      { id: '157', name: 'Collect/Generate/Validate Field and Lab Data', amount: '$922.7M' },
+      { id: '162', name: 'Analyze/Interpret Data', amount: '$260.1M' },
+      { id: '158', name: 'Mark/Tag Animals', amount: '$160.8M' },
+      { id: '70', name: 'Install Fish Monitoring Equipment', amount: '$52.2M' },
+      { id: '156', name: 'Develop RM&E Methods and Designs', amount: '$50.3M' },
+      { id: '183', name: 'Produce Journal Article', amount: '$18.7M' },
+    ],
+  },
+  {
+    name: 'Coordination', headline: 'Bringing tribes, states and agencies together to plan and manage the work.',
+    tip: 'Mostly project management and administration (64%), plus basin-wide and watershed coordination and project selection.',
+    pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people', category: 'Coordination',
+    workElements: [
+      { id: '119', name: 'Manage and Administer Projects', amount: '$424.8M' },
+      { id: '189', name: 'Coordination – Columbia Basinwide', amount: '$104.4M' },
+      { id: '114', name: 'Identify and Select Projects', amount: '$73.8M' },
+      { id: '191', name: 'Watershed Coordination', amount: '$50.0M' },
+      { id: '118', name: 'Coordination', amount: '$8.8M' },
+    ],
+  },
+  {
+    name: 'Habitat improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.',
+    tip: 'Restoring floodplains, channels, wetlands and streamside vegetation, plus fencing, road work, land leases and pre-acquisition costs.',
+    pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river', category: 'Habitat improvement',
+    workElements: [
+      { id: '29', name: 'Increase Aquatic and/or Floodplain Complexity', amount: '$203.0M' },
+      { id: '30', name: 'Realign, Connect, and/or Create Channel', amount: '$72.4M' },
+      { id: '47', name: 'Plant Vegetation', amount: '$69.9M' },
+      { id: '180', name: 'Enhance Floodplain/Remove, Modify, Breach Dike', amount: '$40.7M' },
+      { id: '181', name: 'Create, Restore, and/or Enhance Wetland', amount: '$38.6M' },
+      { id: '40', name: 'Install Fence', amount: '$23.8M' },
+      { id: '199', name: 'Remove Vegetation', amount: '$23.7M' },
+      { id: '172', name: 'Conduct Pre-Acquisition Activities', amount: '$22.7M' },
+      { id: '192', name: 'Law Enforcement', amount: '$18.2M' },
+      { id: '44', name: 'Enhance Nutrients in Water Bodies', amount: '$17.6M' },
+      { id: '33', name: 'Decommission Road/Relocate Road', amount: '$13.1M' },
+      { id: '38', name: 'Improve Road for Instream Habitat Benefits', amount: '$11.2M' },
+      { id: '92', name: 'Lease Land', amount: '$10.3M' },
+      { id: '197', name: 'Maintain/Remove Vegetation', amount: '$9.5M' },
+      { id: '53', name: 'Remove Vegetation', amount: '$8.9M' },
+      { id: '203', name: 'Install Water Conservation Measure', amount: '$8.8M' },
+      { id: '34', name: 'Develop Alternative Water Source', amount: '$6.5M' },
+      { id: '28', name: 'Trap and Haul', amount: '$5.6M' },
+      { id: '55', name: 'Erosion and Sedimentation Control', amount: '$4.2M' },
+      { id: '52', name: 'Remove Mine Tailings', amount: '$3.2M' },
+      { id: '36', name: 'Develop Terrestrial Habitat Features', amount: '$2.7M' },
+      { id: '48', name: 'Practice No-till and Conservation Tillage Systems', amount: '$2.0M' },
+      { id: '87', name: 'Prepare HEP Report', amount: '$1.5M' },
+      { id: '35', name: 'Develop Pond', amount: '$0.5M' },
+      { id: '205', name: 'Aquifer Recharge', amount: '$0.4M' },
+    ],
+  },
+  {
+    name: 'Hatchery operations', headline: 'Running hatcheries that raise and release fish to rebuild runs.',
+    tip: 'Running and maintaining hatcheries. Hatchery construction ($187.5M) is counted under Other → Construction.',
+    pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish', category: 'Hatchery O&M',
+    workElements: [
+      { id: '176', name: 'Produce Hatchery Fish', amount: '$319.6M' },
+      { id: '61', name: 'Maintain Artificial Production Facility/Infrastructure', amount: '$147.2M' },
+      { id: '66', name: 'Trap/Collect/Hold/Transport Fish – Hatchery', amount: '$51.4M' },
+      { id: '60', name: 'Maintain Fish Health', amount: '$19.4M' },
+      { id: '187', name: 'Put and Take Fisheries', amount: '$11.6M' },
+      { id: '56', name: 'Acclimate Juvenile Fish', amount: '$8.1M' },
+      { id: '63', name: 'Rear Fish', amount: '$6.0M' },
+      { id: '64', name: 'Spawn Fish', amount: '$1.4M' },
+      { id: '59', name: 'Incubate Eggs', amount: '$0.3M' },
+      { id: '65', name: 'Transport Fish', amount: 'under $0.1M' },
+    ],
+  },
+  {
+    name: 'Other', headline: 'Planning and design, habitat upkeep, fish passage, reporting, data management and construction.',
+    tip: 'Planning and design 9%, habitat upkeep 7%, fish passage 6%, reporting 5%, data management 4%, construction 4%, BPA internal operations 1%.',
+    pct: 35, amount: '$1.74B', budget: 1_744_111_314, motif: '',
+    categories: [
+      { name: 'Planning & design', amount: 466_613_281, items: '175 Produce Design; 122 Provide Technical Review and Recommendation; 174 Produce Plan; 115 Produce Inventory or Assessment; 99 Outreach and Education; 100 Construction Management; 196 Council Step Process; 193 Produce Land Management Plan; 168, 169 and 170 Council 3-step Process Steps 1–3' },
+      { name: 'Habitat O&M', amount: 352_178_317, items: '186 Operate and Maintain Habitat/Passage/Structure; 190 Remove, Exclude and/or Relocate Animals; 198 and 22 Maintain Vegetation; 201 Structure Construction or Maintenance – Nonhatchery; 188 Provide Access and Public Information; 26 Investigate Trespass; 166 Remove or Relocate Predaceous Animals; 18 Maintain Terrestrial Structure; 24 Operate/Maintain Facility; 31 Conduct Controlled Burn; 167 Remove or Relocate Non-predaceous Animals; 19 Replace/Maintain Instream Structure' },
+      { name: 'Passage', amount: 276_442_295, items: '184 Install Fish Passage Structure; 164 Acquire Water Instream; 208 Irrigation Infrastructure Construction or Replacement; 154 Develop and Negotiate Water Right Transaction; 69 Install Fish Screen; 85 Remove/Breach Fish Passage Barrier; 84 Remove/Install Diversion; 149 Install Pipeline; 27 Remove Debris; 150 Install Sprinkler; 148 Install Flow Measuring Device; 82 Install Well; 80 Install Siphon; 151 Line Diversion Ditch' },
+      { name: 'Reporting', amount: 231_366_743, items: '132 Produce Progress (Annual) Report; 165 Produce Environmental Compliance Documentation; 185 Produce CBFish Status Report; 141 Produce Other Reports; 202 Produce BiOp RPA Report; 194 Income-Producing Activities; 136 Produce Research/Evaluation Findings Report' },
+      { name: 'Data management', amount: 199_216_014, items: '160 Create/Manage/Maintain Database; 159 Transfer/Consolidate Regionally Standardized Data; 161 Disseminate Raw/Summary Data and Results' },
+      { name: 'Construction', amount: 188_136_878, items: '171 Build, Modify, and/or Refurbish Artificial Production Facility; 209 Non-hatchery structure construction and maintenance' },
+      { name: 'BPA internal operations', amount: 29_290_240, items: '98 Other; 2 BPA Environmental Compliance; 182 PIT Tags' },
+      { name: 'Land acquisition', amount: 65_257, items: '5 Land Purchase and/or Conservation Easement' },
+      { name: 'No category', amount: 2_289, items: '202 and 194, in years where the work element list gives them no accrual category' },
+    ],
+  },
 ];
+
+/** Footnote under the "Program spending" mosaic. */
+export const PROGRAM_SPENDING_NOTE = 'Land purchases are mostly paid outside work element budgets, so land acquisition (under $0.1M here) is not reflected in these totals.';
