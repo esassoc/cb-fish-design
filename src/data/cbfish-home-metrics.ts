@@ -302,7 +302,7 @@ export const PROGRAM_SPENDING: {
   workElements: SpendingWe[];
 }[] = [
   {
-    name: 'RM&E', headline: 'Tracking fish populations and testing whether the work is paying off.',
+    name: 'RM&E', headline: 'Collecting field data, tagging fish and analyzing how populations respond.',
     tip: 'Field data collection, analysis, fish tagging, monitoring equipment, study design and published research.',
     pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart',
     workElements: [

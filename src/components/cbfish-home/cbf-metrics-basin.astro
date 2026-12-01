@@ -213,7 +213,10 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
      covers the divider between them (no coloured stripe) */
   .cbf-metrics-basin__tab[aria-selected='true'] {
     background: var(--color-background-elevation-raised);
+    /* reach 1px left over the divider, and pad 1px more to match, so the
+       text doesn't shift sideways (or rewrap) when the tab is selected */
     margin-inline-start: -1px;
+    padding-inline-start: calc(var(--spacing-500) + 1px);
     box-shadow: 0 1px 0 var(--color-border-default-subtle), 0 -1px 0 var(--color-border-default-subtle);
   }
   .cbf-metrics-basin__tab-value {
@@ -338,7 +341,7 @@ const unitWord = (u: string) => u.charAt(0).toUpperCase() + u.slice(1);
     .cbf-metrics-basin__tabs, .cbf-metrics-basin__panel { grid-column: 1; grid-row: auto; }
     .cbf-metrics-basin__tabs { border-inline-start: 0; border-bottom: 1px solid var(--color-border-default-subtle); }
     .cbf-metrics-basin__tab { flex: none; justify-content: flex-start; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-300); padding: var(--spacing-300) var(--spacing-400); }
-    .cbf-metrics-basin__tab[aria-selected='true'] { margin-inline-start: 0; }
+    .cbf-metrics-basin__tab[aria-selected='true'] { margin-inline-start: 0; padding-inline-start: var(--spacing-400); }
     .cbf-metrics-basin__tab-sub { flex-basis: 100%; }
     .cbf-metrics-basin__panel { padding: var(--spacing-400); }
   }
