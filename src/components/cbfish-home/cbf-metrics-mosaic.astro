@@ -165,7 +165,7 @@ const maps = [
 </section>
 
 {/* one side panel; selecting a block shows that block's details in it */}
-<esa-side-dialog data-spend-dialog size="md" position="right" heading="Program spending" show-close-button>
+<esa-side-dialog class="cbf-spend-dialog" data-spend-dialog size="md" position="right" heading="Program spending" show-close-button>
   {PROGRAM_SPENDING.map((c, n) => (
     <div class="stack cbf-spend" data-gap="lg" data-spend-panel={`spend-${n}`} data-heading={c.name} hidden>
       <div class="stack" data-gap="xs">
@@ -243,6 +243,20 @@ const maps = [
   .cbf-metrics-mosaic__other { margin: 0; max-width: 75ch; }
   .cbf-metrics-mosaic__note { margin: 0; color: var(--color-content-default-secondary); }
 
+  /* side panel: eases in from the right more gently than the component's
+     default 250ms, through its public animation tokens; the backdrop fades
+     with it. The exit stays within the component's fixed 200ms close timer,
+     or the panel would vanish before it finished leaving. No motion for
+     people who ask for reduced motion */
+  .cbf-spend-dialog {
+    --animation-overlay-enter: 450ms cubic-bezier(.22, .8, .24, 1);
+    --animation-overlay-exit: 200ms ease-in;
+    --animation-enter: 350ms ease-out;
+    --animation-exit: 200ms ease-in;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cbf-spend-dialog { --animation-overlay-enter: 1ms linear; --animation-overlay-exit: 1ms linear; --animation-enter: 1ms linear; --animation-exit: 1ms linear; }
+  }
   /* side panel */
   .cbf-spend[hidden] { display: none; }
   .cbf-spend__p, .cbf-spend__figure, .cbf-spend__h { margin: 0; }
