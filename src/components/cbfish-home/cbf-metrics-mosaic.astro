@@ -1,53 +1,43 @@
 ---
-// cbf-metrics-mosaic — "Where the results come from" (CBF-8287), after the
-// "FY23 expenditures by funding groups" spread in BPA's 2023 Fish & Wildlife
-// Program review (p. 5): a measure's split as a squarified treemap. Every block
-// is sized by its share and carries the share, the program area (or state), a
-// one-line description (for a state, a sentence: "360,400 acres of habitat …
-// in Washington") and the amount, over a soft background symbol (the state's
-// outline, or a motif for the program area) — and the whole block links to that
-// measure's /program-results page, pre-filtered to the contracts behind it
-// (#program-<slug> / #state-<code>, read by cbf-contributing-contracts-grid).
+// cbf-metrics-mosaic — "Program spending" (CBF-8287), after the "FY23
+// expenditures by funding groups" spread in BPA's 2023 Fish & Wildlife Program
+// review (p. 5): work element effective budgets since FY 2005 by accrual
+// category, as a squarified treemap. The four largest categories each get a
+// block, titled with the official accrual category name and sized against each
+// other; each label keeps its share of TOTAL spending (so the four add up to
+// 65%). A line under the blocks lists the smaller categories, then the land
+// purchase footnote. Every block carries the share, the category, a one-line
+// headline and the amount, over a soft background motif. Figures are final
+// (PROGRAM_SPENDING in src/data/cbfish-home-metrics.ts).
 //
 // Blocks are absolutely positioned HTML (percent geometry from squarify), so
-// text wraps naturally; container queries drop the description, then the
-// amount, as a block gets small. Two geometries — wide for desktop, tall for
-// phones — swapped by CSS. Blocks rest on the neutral card surface and ease
-// into a light CBFish blue on hover/focus.
+// text wraps naturally; a container query drops the headline only if a block
+// gets very small. Two geometries — a treemap, and full-width slices for phones
+// and small tablets (up to 900px) — swapped by CSS. Each block is a button that
+// opens its side panel.
 //
-// bcn-lego-checked: the pickers ARE esa-button-toggle. esa-chart (AG Charts)
-// has a treemap, but on a canvas — blocks wouldn't be links and the text
-// wouldn't wrap or be selectable. esa-card is a static surface, not a tiled
-// layout. Checked Beacon (no treemap pattern). Each block is a real <a> whose
-// text is its accessible name; the tiling geometry is component-internal.
-import { METRICS, STATES, filterToken, formatCompact, type StateCode } from '../../data/cbfish-home-metrics';
-import { stateSymbolPath } from '../../data/basin-geo';
-import { contractLink } from '../../lib/contract-links';
+// bcn-lego-checked: esa-chart (AG Charts) has a treemap, but on a canvas — the
+// text wouldn't wrap or be selectable. esa-card is a static surface, not a
+// tiled layout. Checked Beacon (no treemap pattern). The tiling geometry is
+// component-internal. Selecting a block opens its details in esa-side-dialog
+// (the CBFish side panel); its work element list is a plain <table> (ecology
+// has no table lego). Each block's tooltip is esa-popover (hover, inverse):
+// esa-tooltip is single-line, and these tips are a sentence.
+import { PROGRAM_SPENDING, PROGRAM_SPENDING_OTHER, PROGRAM_SPENDING_NOTE } from '../../data/cbfish-home-metrics';
 
-type Part = { label: string; value: number; pct: number; description?: string; token: string; symbol: string };
+const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 
-// Background symbols: soft, large silhouettes in a 100x100 box. A state block
-// gets that state's outline; a program-area block gets a motif for its topic.
+type Part = { key: string; label: string; value: number; pct: number; description: string; tip: string; amount: string; symbol: string };
+
+// Background motifs: soft, large silhouettes in a 100x100 box, one per category.
 const MOTIFS: Record<string, string> = {
   river: '<path d="M-6 18 C 22 12, 34 44, 54 48 S 78 82, 106 84" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round"/><path d="M30 -4 C 34 14, 30 26, 42 40" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>',
-  // a broad main channel with a current line, vs. the branching tributary stream above
-  mainstem: '<path d="M-8 30 C 20 22, 40 62, 62 58 S 92 40, 108 46" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round"/><path d="M4 32 C 24 28, 40 60, 62 56 S 90 42, 104 46" fill="none" stroke="var(--_sym-cut, #fff)" stroke-width="3" stroke-dasharray="8 8" stroke-linecap="round"/>',
-  forest: '<g fill="currentColor"><path d="M32 30 L48 62 H38 L52 82 H12 L26 62 H16 Z"/><rect x="29" y="82" width="6" height="12"/><path d="M68 10 L88 48 H76 L92 74 H44 L60 48 H48 Z"/><rect x="65" y="74" width="7" height="20"/></g>',
   fish: '<path fill-rule="evenodd" fill="currentColor" d="M6 50 C 22 24, 56 20, 76 44 L 96 28 L 90 50 L 96 72 L 76 56 C 56 80, 22 76, 6 50 Z M24 44 a5 5 0 1 0 0.1 0 Z"/>',
-  waves: '<path d="M2 34 q12 -12 24 0 t24 0 t24 0 t24 0" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><path d="M2 56 q12 -12 24 0 t24 0 t24 0 t24 0" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><path d="M2 78 q12 -12 24 0 t24 0 t24 0 t24 0" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>',
-  arch: '<path fill="currentColor" d="M10 90 V48 A40 40 0 0 1 90 48 V90 H72 V52 A22 22 0 0 0 28 52 V90 Z"/><path d="M0 92 q12 -8 25 0 t25 0 t25 0 t25 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>',
-  mountains: '<path fill="currentColor" d="M2 90 L34 30 L50 56 L66 26 L98 90 Z"/>',
-  document: '<rect x="20" y="8" width="60" height="84" rx="6" fill="currentColor"/><path d="M32 30 H68 M32 46 H68 M32 62 H56" stroke="var(--_sym-cut, #fff)" stroke-width="6" stroke-linecap="round"/>',
+  // RM&E: a rising bar chart
+  chart: '<g fill="currentColor"><rect x="10" y="58" width="16" height="32" rx="2"/><rect x="34" y="40" width="16" height="50" rx="2"/><rect x="58" y="24" width="16" height="66" rx="2"/><rect x="82" y="10" width="12" height="80" rx="2"/></g>',
+  // coordination: three people side by side
+  people: '<g fill="currentColor"><circle cx="22" cy="40" r="10"/><path d="M6 86 a16 18 0 0 1 32 0 Z"/><circle cx="50" cy="30" r="12"/><path d="M30 86 a20 22 0 0 1 40 0 Z"/><circle cx="78" cy="40" r="10"/><path d="M62 86 a16 18 0 0 1 32 0 Z"/></g>',
 };
-const PROGRAM_MOTIF: Record<string, keyof typeof MOTIFS> = {
-  'Tributary habitat': 'river', 'Wildlife mitigation': 'forest', 'Mainstem habitat': 'mainstem', 'Resident fish': 'fish',
-  'Levee breach and setback': 'waves', 'Tide-gate replacement': 'arch', 'Culvert and channel work': 'arch',
-  'Spring Chinook': 'fish', 'Fall Chinook': 'fish', 'Steelhead': 'fish', 'Coho and other': 'fish',
-  'Fee-title acquisitions': 'mountains', 'Conservation easements': 'forest', 'Long-term agreements': 'document',
-};
-// states are drawn as outlines, not fills
-const stateSymbol = (code: StateCode) =>
-  `<path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="${stateSymbolPath(code, 100)}"/>`;
 type Rect = { x: number; y: number; w: number; h: number };
 
 /** Squarified treemap (Bruls et al.): keeps blocks close to square. */
@@ -84,7 +74,7 @@ function squarify(parts: Part[], box: Rect): (Part & Rect)[] {
   return out;
 }
 
-const GEOM = { wide: { w: 1000, h: 330 }, tall: { w: 600, h: 820 } } as const;
+const GEOM = { wide: { w: 1000, h: 440 } } as const;
 const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(3)}%`;
 /** Tile the parts, growing the box (up to 40% taller) only when a block would
     otherwise be too thin to read; returns the blocks and the height used. */
@@ -104,112 +94,109 @@ function layout(parts: Part[], g: { w: number; h: number }) {
   };
 }
 
-const toParts = (rows: Omit<Part, 'pct'>[]): Part[] => {
-  const kept = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
-  const total = kept.reduce((n, r) => n + r.value, 0);
-  return kept.map((r) => ({ ...r, pct: (r.value / total) * 100 }));
-};
-const views = METRICS.flatMap((m) => [
-  {
-    m, split: 'program',
-    parts: toParts(m.byProgram.map((p) => ({
-      label: p.name, value: p.value, description: p.description,
-      token: filterToken('program', p.name), symbol: MOTIFS[PROGRAM_MOTIF[p.name] ?? 'river'],
-    }))),
-  },
-  {
-    m, split: 'state',
-    // state blocks read as a sentence: "360,400 acres of habitat protected or improved in Washington"
-    parts: toParts(STATES.map((s) => ({
-      label: s.name, value: m.byState[s.code],
-      description: `${formatCompact(m.byState[s.code])} ${m.label.charAt(0).toLowerCase()}${m.label.slice(1)} in ${s.name}.`,
-      token: filterToken('state', s.code), symbol: stateSymbol(s.code),
-    }))),
-  },
-]).map((v) => ({ ...v, unknown: false }));
 
-// RM&E has no spending split yet: four equal blocks that show "?" instead of a
-// share, with no link, amount or description, until the figures are known
-const RME = { id: 'rme', short: 'RM&E', unit: '', label: 'RM&E' };
-const unknownParts = (labels: string[]): Part[] =>
-  labels.map((label) => ({ label, value: 1, pct: 100 / labels.length, token: '', symbol: '' }));
-views.push(
-  { m: RME as (typeof views)[number]['m'], split: 'program', parts: unknownParts(['', '', '', '']), unknown: true },
-  { m: RME as (typeof views)[number]['m'], split: 'state', parts: unknownParts(STATES.map((st) => st.name)), unknown: true },
-);
-const laidOut = views.map((v) => ({ ...v, wide: layout(v.parts, GEOM.wide), tall: layout(v.parts, GEOM.tall) }));
-
-const first = laidOut[0];
-const measures = [...METRICS.map((m) => ({ label: m.short, value: m.id })), { label: RME.short, value: RME.id }];
-const splits = [{ label: 'By program area', value: 'program' }, { label: 'By state', value: 'state' }];
+const parts: Part[] = PROGRAM_SPENDING.map((c, n) => ({
+  key: `spend-${n}`, label: c.name, value: c.budget, pct: c.pct, description: c.headline, tip: c.tip, amount: c.amount,
+  symbol: c.motif ? MOTIFS[c.motif] : '',
+}));
+const wide = layout(parts, GEOM.wide);
+/** Phones: one full-width column of slices, each as tall as its share, so even
+    the smallest block has the width to keep its headline. */
+function slices(ps: Part[]) {
+  const total = ps.reduce((n, p) => n + p.value, 0);
+  let top = 0;
+  return ps.map((p) => {
+    const h = (p.value / total) * 100;
+    const b = { ...p, style: `left:0;top:${top.toFixed(3)}%;width:100%;height:${h.toFixed(3)}%` };
+    top += h;
+    return b;
+  });
+}
+const tall = slices(parts);
+// the column is just tall enough that the smallest slice fits its share and
+// amount, name and headline (about 9.5rem)
+const minShare = Math.min(...parts.map((p) => p.value)) / parts.reduce((n, p) => n + p.value, 0);
+const tallStyle = `--tall-h: ${(9.5 / minShare).toFixed(1)}rem`;
+const maps = [
+  { shape: 'wide', style: `--ratio-w: ${GEOM.wide.w}; --ratio-h: ${wide.h}`, blocks: wide.blocks },
+  { shape: 'tall', style: tallStyle, blocks: tall },
+];
 ---
-<section class="cbf-metrics-mosaic" aria-labelledby="cbf-metrics-mosaic-h" data-mosaic
-  data-measures={JSON.stringify(measures)} data-splits={JSON.stringify(splits)}>
-  <div class="cbf-metrics-mosaic__head">
-    <div class="cbf-metrics-mosaic__intro">
-      <h2 id="cbf-metrics-mosaic-h" class="typography-heading-md">Spending</h2>
-      <p class="typography-body-md cbf-metrics-mosaic__lede">Each block is sized by its percentage of spending by accrual category. Select a block to see the data behind it.</p>
-    </div>
-    <div class="cbf-metrics-mosaic__pickers">
-      <esa-button-toggle size="sm" label="Measure" data-pick-measure></esa-button-toggle>
-      <esa-button-toggle size="sm" label="Split" data-pick-split></esa-button-toggle>
-    </div>
+<section class="cbf-metrics-mosaic" aria-labelledby="cbf-metrics-mosaic-h">
+  <div class="cbf-metrics-mosaic__intro">
+    <h2 id="cbf-metrics-mosaic-h" class="typography-heading-md">Program spending</h2>
+    <p class="typography-body-md cbf-metrics-mosaic__lede">Each block is sized by its share of total work element effective budgets across active and closed contracts since 2005.</p>
   </div>
 
-  {laidOut.map((v) => (
-    <div class="cbf-metrics-mosaic__view" data-view={`${v.m.id}:${v.split}`} hidden={v !== first}>
-      {(['wide', 'tall'] as const).map((shape) => (
-        <ul class={`cbf-metrics-mosaic__map is-${shape}`} style={`aspect-ratio: ${GEOM[shape].w} / ${v[shape].h}`}
-          role={v.unknown ? 'img' : undefined}
-          aria-label={v.unknown
-            ? `${v.m.short} ${v.split === 'state' ? 'by state' : 'by program area'}: shares not known yet`
-            : `${v.m.short} ${v.split === 'state' ? 'by state' : 'by program area'}`}>
-          {v[shape].blocks.map((b, i) => {
-            return (
-              <li class="cbf-metrics-mosaic__cell" style={`${b.style}; --i: ${i}`} aria-hidden={v.unknown ? 'true' : undefined}>
-                {v.unknown ? (
-                  <div class="cbf-metrics-mosaic__block is-unknown" aria-hidden="true">
-                    <span class="cbf-metrics-mosaic__pct">?</span>
-                    {b.label && <span class="cbf-metrics-mosaic__name">{b.label}</span>}
-                  </div>
-                ) : (
-                <a class="cbf-metrics-mosaic__block"
-                  {...contractLink(v.m.id, b.token)}>
-                  <svg class:list={['cbf-metrics-mosaic__symbol', v.split === 'state' && 'is-outline']} viewBox="0 0 100 100" aria-hidden="true" focusable="false" set:html={b.symbol} />
-                  <span class="cbf-metrics-mosaic__pct">{Math.round(b.pct)}%</span>
-                  <span class="cbf-metrics-mosaic__name">{b.label}</span>
-                  {b.description && <span class="cbf-metrics-mosaic__desc">{b.description}</span>}
-                  <span class="cbf-metrics-mosaic__foot">
-                    {v.split === 'program' && <span class="cbf-metrics-mosaic__value">{formatCompact(b.value)} {v.m.unit}</span>}
-                    <span class="cbf-metrics-mosaic__cta" aria-hidden="true">View data →</span>
-                  </span>
-                </a>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+  {maps.map(({ shape, style, blocks }) => (
+    <ul class={`cbf-metrics-mosaic__map is-${shape}`} style={style}
+      aria-label="Program spending by work element accrual category">
+      {blocks.map((b, i) => (
+        <li class="cbf-metrics-mosaic__cell" style={`${b.style}; --i: ${i}`}>
+          {/* the block is a button that opens its side panel. Its tooltip is a
+              separate esa-popover laid over it (pointer-transparent) and opened
+              by the script on hover or keyboard focus, so the popover's
+              aria-expanded lands on an inert anchor, not on the button. The tip
+              is also in the button as screen-reader text. On desktop the first
+              block (left edge) opens its tip to the right */}
+          <esa-popover class="cbf-metrics-mosaic__pop" trigger="hover" position={shape === 'tall' ? 'bottom' : i === 0 ? 'right' : 'top'} appearance="inverse" has-arrow data-spend-tip aria-hidden="true">
+            <span class="cbf-metrics-mosaic__anchor"></span>
+            <span slot="content" class="cbf-metrics-mosaic__tip">{b.tip}</span>
+          </esa-popover>
+          <button type="button" class="cbf-metrics-mosaic__block" data-spend-open={b.key} aria-haspopup="dialog">
+              {b.symbol && <svg class="cbf-metrics-mosaic__symbol" viewBox="0 0 100 100" aria-hidden="true" focusable="false" set:html={b.symbol} />}
+              <span class="cbf-metrics-mosaic__pct">{b.pct}%</span>
+              {/* the tip rides inside the name (never hidden), not as its own
+                  flex item, which would add a gap and push the amount out */}
+              <span class="cbf-metrics-mosaic__name">{b.label}<span class="visually-hidden">. {b.tip}</span></span>
+              <span class="cbf-metrics-mosaic__desc">{b.description}</span>
+              <span class="cbf-metrics-mosaic__foot">
+                <span class="cbf-metrics-mosaic__value">{b.amount}</span>
+              </span>
+          </button>
+        </li>
       ))}
+    </ul>
+  ))}
+  <div class="stack" data-gap="xs">
+    <p class="typography-body-md cbf-metrics-mosaic__other">{PROGRAM_SPENDING_OTHER}</p>
+    <p class="typography-body-sm cbf-metrics-mosaic__note">{PROGRAM_SPENDING_NOTE}</p>
+  </div>
+</section>
+
+{/* one side panel; selecting a block shows that block's details in it */}
+<esa-side-dialog data-spend-dialog size="md" position="right" heading="Program spending" show-close-button>
+  {PROGRAM_SPENDING.map((c, n) => (
+    <div class="stack cbf-spend" data-gap="lg" data-spend-panel={`spend-${n}`} data-heading={c.name} hidden>
+      <div class="stack" data-gap="xs">
+        <p class="cbf-spend__figure"><span class="cbf-metrics-mosaic__pct">{c.pct}%</span> <span class="typography-body-md cbf-spend__muted">of program spending · {usd(c.budget)}</span></p>
+        <p class="typography-body-md cbf-spend__p">{c.tip}</p>
+      </div>
+
+      <section class="stack" data-gap="xs">
+          <h3 class="typography-title-strong cbf-spend__h">Work elements ({c.workElements.length})</h3>
+          <table class="cbf-spend__table typography-body-sm">
+            <thead><tr><th scope="col">Work element</th><th scope="col" class="is-num">Effective budget</th></tr></thead>
+            <tbody>
+              {c.workElements.map((w) => (
+                <tr><th scope="row"><span class="cbf-spend__id">{w.id}</span> {w.name}</th><td class="is-num">{w.amount}</td></tr>
+              ))}
+            </tbody>
+          </table>
+      </section>
+
+
+      <p class="typography-body-sm cbf-spend__muted cbf-spend__p">{PROGRAM_SPENDING_NOTE}</p>
     </div>
   ))}
-</section>
+</esa-side-dialog>
 
 <style>
   .cbf-metrics-mosaic { display: flex; flex-direction: column; gap: var(--spacing-500); }
-  .cbf-metrics-mosaic__head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: var(--spacing-400);
-  }
   .cbf-metrics-mosaic__intro { display: flex; flex-direction: column; gap: var(--spacing-200); max-width: 60ch; }
   .cbf-metrics-mosaic__intro h2 { margin: 0; }
   .cbf-metrics-mosaic__lede { margin: 0; color: var(--color-content-default-secondary); }
-  .cbf-metrics-mosaic__pickers { display: flex; flex-wrap: wrap; gap: var(--spacing-400); max-width: 100%; min-width: 0; }
-  .cbf-metrics-mosaic__pickers > esa-button-toggle { max-width: 100%; overflow-x: auto; }
 
-  .cbf-metrics-mosaic__view[hidden] { display: none; }
   .cbf-metrics-mosaic__map {
     position: relative;
     width: 100%;
@@ -217,7 +204,15 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
     padding: 0;
     list-style: none;
   }
-  .cbf-metrics-mosaic__map.is-tall { display: none; }
+  .cbf-metrics-mosaic__map.is-wide { aspect-ratio: var(--ratio-w) / calc(var(--ratio-h) * var(--stretch, 1)); }
+  /* a little taller on narrower screens so the small blocks' headlines aren't
+     cut off; every block stretches by the same factor, so areas stay in
+     proportion to their shares */
+  @media (max-width: 1100px) { .cbf-metrics-mosaic__map.is-wide { --stretch: 1.05; } }
+  @media (max-width: 1050px) { .cbf-metrics-mosaic__map.is-wide { --stretch: 1.1; } }
+  @media (max-width: 1000px) { .cbf-metrics-mosaic__map.is-wide { --stretch: 1.15; } }
+  @media (max-width: 950px) { .cbf-metrics-mosaic__map.is-wide { --stretch: 1.2; } }
+  .cbf-metrics-mosaic__map.is-tall { display: none; height: var(--tall-h); }
   .cbf-metrics-mosaic__cell {
     position: absolute;
     padding: 3px;
@@ -228,26 +223,65 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
   }
   @keyframes cbf-mosaic-in { from { opacity: .001; transform: scale(.97); } }
 
+  /* the hovered block's cell sits above its neighbours so its tooltip does too */
+  .cbf-metrics-mosaic__cell:is(:hover, :focus-within) { z-index: 2; }
+  /* the tooltip lies over the block without catching the pointer; its anchor
+     takes the block's size (the cell is a size container) so the bubble
+     centres on the block */
+  .cbf-metrics-mosaic__pop { position: absolute; top: 3px; left: 3px; z-index: 1; pointer-events: none; }
+  .cbf-metrics-mosaic__anchor { display: block; width: 100cqw; height: 100cqh; }
+  .cbf-metrics-mosaic__tip {
+    display: block;
+    width: max-content;
+    /* never wider than a small phone's screen */
+    max-width: min(20rem, calc(100vw - 4rem));
+    white-space: normal;
+    font-size: var(--typography-body-sm-font-size);
+    line-height: 1.4;
+    text-align: left;
+  }
+  .cbf-metrics-mosaic__other { margin: 0; max-width: 75ch; }
+  .cbf-metrics-mosaic__note { margin: 0; color: var(--color-content-default-secondary); }
+
+  /* side panel */
+  .cbf-spend[hidden] { display: none; }
+  .cbf-spend__p, .cbf-spend__figure, .cbf-spend__h { margin: 0; }
+  .cbf-spend__figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-300); }
+  .cbf-spend__muted { color: var(--color-content-default-secondary); }
+  .cbf-spend__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .cbf-spend__table th, .cbf-spend__table td { padding: var(--spacing-150, 6px) var(--spacing-200); text-align: left; font-weight: var(--typography-font-weight-regular); vertical-align: top; }
+  .cbf-spend__table thead th { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-medium); border-bottom: 1px solid var(--color-border-default); }
+  .cbf-spend__table tbody tr:nth-child(even) { background: var(--color-background-elevation-sunken); }
+  .cbf-spend__table .is-num { text-align: right; white-space: nowrap; }
+  .cbf-spend__id { display: inline-block; min-width: 2.25rem; color: var(--color-content-default-secondary); font-variant-numeric: tabular-nums; }
   .cbf-metrics-mosaic__block {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    width: 100%;
-    height: 100%;
+    width: 100cqw;
+    height: 100cqh;
     overflow: hidden;
     padding: var(--spacing-400) var(--spacing-500);
     border-radius: var(--radius-md, 0.5rem);
-    text-decoration: none;
     position: relative;
     isolation: isolate;
-    /* at rest: the page's neutral card surface; on hover/focus: the CBFish
-       header blue with white text */
+    /* a button that opens the block's side panel: the page's neutral card
+       surface, easing into a slight CBFish blue on hover */
+    margin: 0;
+    font: inherit;
+    text-align: left;
+    align-items: stretch;
+    cursor: pointer;
     background: var(--color-background-elevation-raised);
     border: 1px solid var(--color-border-default);
     color: var(--color-content-default);
-    --_ease: 650ms cubic-bezier(.45,0,.25,1); /* slow start, gentle finish — reads as easing in */
-    transition: background var(--_ease, 650ms ease), border-color var(--_ease, 650ms ease), box-shadow var(--_ease, 650ms ease);
+    transition: background 300ms ease, border-color 300ms ease;
+  }
+  .cbf-metrics-mosaic__block:focus-visible { outline: 3px solid var(--cbf-gold-300); outline-offset: 2px; }
+  .cbf-metrics-mosaic__block:is(:hover, :focus-visible) {
+    background: var(--cbf-blue-50);
+    border-color: var(--cbf-blue-200);
   }
   /* the symbol sits behind the text, bottom-right, soft */
   .cbf-metrics-mosaic__symbol {
@@ -259,30 +293,13 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
     z-index: -1;
     color: var(--color-background-brand);
     opacity: .07;
-    --_sym-cut: var(--color-background-elevation-raised, #fcfcfc);
-    transition: opacity var(--_ease, 650ms ease);
   }
-  /* hover: ease into a light CBFish blue; text stays dark */
-  .cbf-metrics-mosaic__block:hover,
-  .cbf-metrics-mosaic__block:focus-visible {
-    background: color-mix(in srgb, var(--cbf-blue-200) 55%, var(--cbf-blue-50));
-    border-color: var(--cbf-blue-500);
-    box-shadow: 0 8px 22px color-mix(in srgb, var(--cbf-blue-700) 14%, transparent);
-  }
-  .cbf-metrics-mosaic__symbol.is-outline { opacity: .22; }
-  .cbf-metrics-mosaic__block:is(:hover, :focus-visible) .cbf-metrics-mosaic__symbol.is-outline { opacity: .4; }
-  .cbf-metrics-mosaic__block:is(:hover, :focus-visible) .cbf-metrics-mosaic__symbol {
-    opacity: .16;
-    --_sym-cut: color-mix(in srgb, var(--cbf-blue-200) 55%, var(--cbf-blue-50));
-  }
-  .cbf-metrics-mosaic__block:focus-visible { outline: 3px solid var(--cbf-gold-300); outline-offset: 2px; }
-  /* RM&E: not known yet. A dashed, static block (no link, no hover). */
-  .cbf-metrics-mosaic__block.is-unknown { border-style: dashed; cursor: default; }
-  .cbf-metrics-mosaic__block.is-unknown:hover { background: var(--color-background-elevation-raised); border-color: var(--color-border-default); box-shadow: none; }
 
+  /* every block uses the same sizes, whatever its area, so the percentages
+     line up as a set and the headline reads as a quiet caption */
   .cbf-metrics-mosaic__pct {
     font-family: var(--typography-font-family-display, var(--typography-font-family-sans));
-    font-size: var(--typography-display-sm-font-size);
+    font-size: var(--typography-heading-lg-font-size);
     font-weight: var(--typography-font-weight-bold, 700);
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -291,13 +308,13 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
   .cbf-metrics-mosaic__name {
     margin-top: 2px;
     font-family: var(--typography-font-family-display, var(--typography-font-family-sans));
-    font-size: var(--typography-body-lg-font-size);
+    font-size: var(--typography-body-md-font-size);
     font-weight: var(--typography-font-weight-bold, 700);
     line-height: 1.2;
   }
   .cbf-metrics-mosaic__desc {
     max-width: 36ch;
-    font-size: var(--typography-body-md-font-size);
+    font-size: var(--typography-body-sm-font-size);
     line-height: 1.4;
   }
   .cbf-metrics-mosaic__foot {
@@ -310,39 +327,27 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
     font-size: var(--typography-label-sm-font-size);
   }
   .cbf-metrics-mosaic__value { font-weight: var(--typography-font-weight-semibold); font-variant-numeric: tabular-nums; }
-  .cbf-metrics-mosaic__cta { font-weight: var(--typography-font-weight-semibold); text-decoration: underline; text-underline-offset: 3px; }
-  .cbf-metrics-mosaic__cta { color: var(--color-content-link, var(--color-background-brand)); }
   .cbf-metrics-mosaic__desc { color: var(--color-content-default-secondary); }
 
-
-  /* shed detail as a block gets small, most-optional first */
-  @container (max-height: 11rem) { .cbf-metrics-mosaic__desc { display: none; } }
-  @container (max-width: 13rem) { .cbf-metrics-mosaic__desc { display: none; } }
-  @container (max-height: 8rem) { .cbf-metrics-mosaic__cta { display: none; } }
-  @container (max-height: 6.5rem) { .cbf-metrics-mosaic__value { display: none; } }
-  @container (max-height: 8.5rem) {
-    .cbf-metrics-mosaic__block { padding: var(--spacing-300) var(--spacing-400); gap: 2px; }
-    .cbf-metrics-mosaic__pct { font-size: var(--typography-heading-md-font-size); }
-    .cbf-metrics-mosaic__name { font-size: var(--typography-body-md-font-size); margin-top: 0; }
-  }
-  @container (max-width: 9rem) {
-    .cbf-metrics-mosaic__block { padding: var(--spacing-300); }
-    .cbf-metrics-mosaic__name { font-size: var(--typography-body-md-font-size); }
-    .cbf-metrics-mosaic__cta { display: none; }
+  /* the headline goes only if a block gets very small; the amount always shows */
+  @container (max-height: 5.5rem) { .cbf-metrics-mosaic__desc { display: none; } }
+  @container (max-width: 9rem) { .cbf-metrics-mosaic__desc { display: none; } }
+  /* small blocks keep the same type sizes but tighten their padding */
+  @container (max-height: 10.5rem) {
+    .cbf-metrics-mosaic__block { padding: var(--spacing-300) var(--spacing-400); gap: 4px; }
   }
 
-  /* phones get the tall geometry. Placed after the shed-detail rules (so its
-     padding wins over them, as before) and before the compact rules below
+  /* phones and small tablets get the full-width slices. Placed after the shed-detail rules (so
+     its padding wins over them, as before) and before the compact rules below
      (so the smallest blocks keep their tighter padding) */
-  @media (max-width: 640px) {
+  @media (max-width: 900px) {
     .cbf-metrics-mosaic__map.is-wide { display: none; }
     .cbf-metrics-mosaic__map.is-tall { display: block; }
     .cbf-metrics-mosaic__block { padding: var(--spacing-400); }
   }
 
   /* compact blocks never drop the name: it becomes a small label that wraps
-     to two lines, then truncates (a script adds the full name as a tooltip
-     only where it is cut short) */
+     to two lines, then truncates */
   @container (max-height: 4.5rem) or (max-width: 6.5rem) {
     .cbf-metrics-mosaic__pct { flex: none; font-size: var(--typography-heading-md-font-size); }
     .cbf-metrics-mosaic__name {
@@ -359,56 +364,56 @@ const splits = [{ label: 'By program area', value: 'program' }, { label: 'By sta
       line-height: 1.2;
     }
   }
-  /* short: the label sits beside the share, one line, no amount line */
+  /* short: the share, label and amount sit in one row */
   @container (max-height: 4.5rem) {
     .cbf-metrics-mosaic__block { flex-direction: row; align-items: center; gap: var(--spacing-200); padding-block: var(--spacing-200); }
     .cbf-metrics-mosaic__name { -webkit-line-clamp: 1; }
-    .cbf-metrics-mosaic__foot { display: none; }
+    .cbf-metrics-mosaic__foot { margin-top: 0; margin-left: auto; }
   }
-  /* narrow: the label sits under the share; the amount line goes first when
-     the block is also short */
+  /* narrow: the label sits under the share */
   @container (max-width: 6.5rem) {
     .cbf-metrics-mosaic__block { flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--spacing-200); }
   }
-  @container (max-width: 6.5rem) and (max-height: 8rem) { .cbf-metrics-mosaic__foot { display: none; } }
   @media (prefers-reduced-motion: reduce) {
     .cbf-metrics-mosaic__cell { animation: none; }
-    .cbf-metrics-mosaic__block, .cbf-metrics-mosaic__symbol { transition: none; }
+    .cbf-metrics-mosaic__block { transition: none; }
   }
 </style>
 
 <script>
-  import '@esa/ecology/esa-button-toggle';
+  import '@esa/ecology/esa-popover';
+  import '@esa/ecology/esa-side-dialog';
 
-  const root = document.querySelector<HTMLElement>('[data-mosaic]');
-  if (root) {
-    type Toggle = HTMLElement & { options: unknown[]; value: string };
-    const measures: { label: string; value: string }[] = JSON.parse(root.dataset.measures || '[]');
-    const splits: { label: string; value: string }[] = JSON.parse(root.dataset.splits || '[]');
-    const pickM = root.querySelector<Toggle>('[data-pick-measure]')!;
-    const pickS = root.querySelector<Toggle>('[data-pick-split]')!;
-    let measure = measures[0].value;
-    let split = splits[0].value;
-    pickM.options = measures; pickM.value = measure;
-    pickS.options = splits; pickS.value = split;
-    const show = () =>
-      root.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== `${measure}:${split}`));
-    pickM.addEventListener('change', (e) => { measure = (e as CustomEvent).detail.value; show(); });
-    pickS.addEventListener('change', (e) => { split = (e as CustomEvent).detail.value; show(); });
+  // each block's tooltip: opened on hover, or on keyboard focus. Not after the
+  // side panel closes, though: the panel hands focus back to the block, and the
+  // tooltip popping up then would cover the blocks
+  type Tip = HTMLElement & { open: boolean };
+  let justClosed = false;
+  document.querySelectorAll<HTMLElement>('[data-spend-open]').forEach((b) => {
+    const tip = b.parentElement?.querySelector<Tip>('[data-spend-tip]');
+    if (!tip) return;
+    b.addEventListener('mouseenter', () => { tip.open = true; });
+    b.addEventListener('mouseleave', () => { if (document.activeElement !== b || !b.matches(':focus-visible')) tip.open = false; });
+    b.addEventListener('focus', () => { if (!justClosed && b.matches(':focus-visible')) tip.open = true; });
+    b.addEventListener('blur', () => { tip.open = false; });
+    b.addEventListener('click', () => { tip.open = false; });
+    // Esc hides it without moving focus (WCAG 1.4.13)
+    b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tip.open) { e.preventDefault(); tip.open = false; } });
+  });
 
-    // full name as a tooltip, only on blocks where the compact label is cut
-    // short (elsewhere the visible name already says it; a title there would
-    // just repeat the link's accessible name)
-    const names = [...root.querySelectorAll<HTMLElement>('.cbf-metrics-mosaic__name')];
-    const markTruncated = () => names.forEach((n) => {
-      const cut = n.offsetParent !== null && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
-      const block = n.closest('a, [role="button"]');
-      if (block) cut ? block.setAttribute('title', n.textContent ?? '') : block.removeAttribute('title');
+  // a block opens its details in the side panel
+  const dialog = document.querySelector<HTMLElement & { open: boolean; heading: string }>('[data-spend-dialog]');
+  dialog?.addEventListener('close', () => {
+    justClosed = true;
+    setTimeout(() => { justClosed = false; }, 400);
+  });
+  const panels = [...document.querySelectorAll<HTMLElement>('[data-spend-panel]')];
+  document.querySelectorAll<HTMLElement>('[data-spend-open]').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (!dialog) return;
+      panels.forEach((p) => { p.hidden = p.dataset.spendPanel !== b.dataset.spendOpen; });
+      dialog.heading = panels.find((p) => !p.hidden)?.dataset.heading ?? 'Program spending';
+      dialog.open = true;
     });
-    new ResizeObserver(markTruncated).observe(root);
-    // the web font changes text widths once it loads
-    document.fonts?.ready.then(markTruncated);
-    pickM.addEventListener('change', markTruncated);
-    pickS.addEventListener('change', markTruncated);
-  }
+  });
 </script>

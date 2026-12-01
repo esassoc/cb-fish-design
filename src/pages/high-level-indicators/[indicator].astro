@@ -1,0 +1,86 @@
+---
+// /high-level-indicators/<indicator> — a redesign of CBFish's High Level
+// Indicators page (/HighLevelIndicator.mvc/Index), one indicator per page
+// with tabs between them. The homepage's "View habitat data" opens Land acres,
+// the indicator behind the homepage's protected-land total. Thin assembler:
+// figures are copied from CBFish production (src/data/high-level-indicators.ts).
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CbfPublicNav from '../../components/shared/cbf-public-nav.astro';
+import CbfAppPanel from '../../components/shared/cbf-app-panel.astro';
+import CbfPageHeading from '../../components/shared/cbf-page-heading.astro';
+import CbfOutOfScopeNotice from '../../components/shared/cbf-out-of-scope-notice.astro';
+import CbfHliIndicator from '../../components/high-level-indicators/cbf-hli-indicator.astro';
+import EsaContainer from '@esa/ecology/esa-container.astro';
+import { INDICATORS, type Indicator } from '../../data/high-level-indicators';
+import { withBase } from '../../lib/base';
+
+export function getStaticPaths() {
+  return INDICATORS.map((i) => ({ params: { indicator: i.id }, props: { indicator: i } }));
+}
+const { indicator } = Astro.props as { indicator: Indicator };
+
+const homeIcon =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>';
+const crumbs = [
+  { label: 'Home', href: withBase('/home'), icon: homeIcon },
+  { label: 'High level indicators' },
+  { label: indicator.name },
+];
+// every indicator in one dropdown, so any one is a single choice away
+const options = INDICATORS.map((i) => ({ label: i.name, value: withBase(`/high-level-indicators/${i.id}`) }));
+const current = withBase(`/high-level-indicators/${indicator.id}`);
+---
+<!-- manifest:
+  layout: esa-container > cbf-app-panel
+  sections:
+    - top nav          -> cbf-public-nav
+    - page frame       -> esa-container
+    - indicator        -> cbf-hli-indicator   # header row, stats, chart, data table, source
+      - page heading   -> cbf-page-heading    # slot "heading": "High level indicators"
+      - picker         -> esa-select          # slot "picker": one dropdown with every indicator
+    - scope notice     -> cbf-out-of-scope-notice
+-->
+<BaseLayout title={`High level indicators: ${indicator.name} — Columbia Basin Fish & Wildlife Program`}>
+  <CbfPublicNav />
+
+  <main class="cbf-page">
+    <EsaContainer maxWidth="1440px">
+      <CbfAppPanel crumbs={crumbs}>
+        <CbfHliIndicator indicator={indicator}>
+          <CbfPageHeading slot="heading" title="High level indicators" />
+          <esa-select slot="picker" class="cbf-hli-picker" size="md" label="Indicator" data-hli-picker data-current={current}></esa-select>
+        </CbfHliIndicator>
+        <script type="application/json" data-hli-options set:html={JSON.stringify(options)}></script>
+      </CbfAppPanel>
+    </EsaContainer>
+  </main>
+  <CbfOutOfScopeNotice />
+</BaseLayout>
+
+<style>
+  .cbf-hli-picker { display: block; inline-size: 16rem; max-inline-size: 100%; }
+</style>
+
+<script>
+  import '@esa/ecology/esa-select';
+  // one dropdown lists every indicator; choosing one opens its page
+  const picker = document.querySelector<HTMLElement & { options: unknown[]; value: string | string[] }>('[data-hli-picker]');
+  const data = document.querySelector('[data-hli-options]')?.textContent;
+  if (picker && data) {
+    picker.options = JSON.parse(data);
+    picker.value = picker.dataset.current ?? '';
+    picker.addEventListener('change', (e) => {
+      const to = (e as CustomEvent<{ value: string | string[] }>).detail.value;
+      const href = Array.isArray(to) ? to[0] : to;
+      // follow it as an ordinary link click, so any host that routes links
+      // (the review artifact does) handles it the same as a clicked link
+      if (href && href !== picker.dataset.current) {
+        const a = document.createElement('a');
+        a.href = href;
+        document.body.append(a);
+        a.click();
+        a.remove();
+      }
+    });
+  }
+</script>
