@@ -284,29 +284,27 @@ export const filterToken = (kind: 'program' | 'state', value: string) =>
 /** "Program spending" mosaic, from the CBFish data warehouse (final; use as
     given). A block's amount is the sum of work element effective budgets (the
     revised budget if there is one, otherwise the planned budget) for every work
-    element whose accrual category is in that block; its share is that amount
-    over the $5,053,959,641 total. Work elements count only on contracts with
-    status Issued, Closed, Complete or History whose performance period starts on
-    or after 10/1/2004 (FY 2005). The accrual category comes with the work
-    element type, from CBFish's work element list for the contract's start fiscal
-    year (contracts that started before FY 2011 use the FY 2011 list).
-    Blocks: RM&E, Coordination, Habitat Improvement, Hatchery O&M, then "Other"
-    last because it is the remainder (Planning & Design, Habitat O&M, Passage,
-    Reporting, Data Management, Construction, BPA Internal Operations, Land
-    Acquisition, no category). `budget` sizes the block; `pct` and `amount` are
-    its labels; `tip` is its hover tooltip; the work elements (or, for Other,
-    the categories) fill its side panel. */
+    element in that accrual category; its share is that amount over the
+    $5,053,959,641 total of ALL categories, so the four blocks' shares add up to
+    65%, not 100%. Work elements count only on contracts with status Issued,
+    Closed, Complete or History whose performance period starts on or after
+    10/1/2004 (FY 2005). The accrual category comes with the work element type,
+    from CBFish's work element list for the contract's start fiscal year
+    (contracts that started before FY 2011 use the FY 2011 list).
+    The four largest categories get a block, titled with the official accrual
+    category name; the smaller ones are listed in PROGRAM_SPENDING_OTHER.
+    `budget` sizes the block; `pct` and `amount` are its labels; `tip` is its
+    hover tooltip; the work elements fill its side panel. */
 type SpendingWe = { id: string; name: string; amount: string };
-type SpendingCategory = { name: string; amount: number; items: string };
 export const PROGRAM_SPENDING: {
+  /** the official CBFish accrual category name, exactly */
   name: string; headline: string; tip: string; pct: number; amount: string; budget: number; motif: string;
-  /** the block's accrual category, or (Other) the categories it groups */
-  category?: string; workElements?: SpendingWe[]; categories?: SpendingCategory[];
+  workElements: SpendingWe[];
 }[] = [
   {
-    name: 'Research, monitoring & evaluation', headline: 'Tracking fish populations and testing whether the work is paying off.',
+    name: 'RM&E', headline: 'Tracking fish populations and testing whether the work is paying off.',
     tip: 'Field data collection, analysis, fish tagging, monitoring equipment, study design and published research.',
-    pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart', category: 'RM&E',
+    pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart',
     workElements: [
       { id: '157', name: 'Collect/Generate/Validate Field and Lab Data', amount: '$922.7M' },
       { id: '162', name: 'Analyze/Interpret Data', amount: '$260.1M' },
@@ -317,9 +315,9 @@ export const PROGRAM_SPENDING: {
     ],
   },
   {
-    name: 'Coordination', headline: 'Bringing tribes, states and agencies together to plan and manage the work.',
+    name: 'Coordination', headline: 'Managing and administering projects and coordinating work across the basin.',
     tip: 'Mostly project management and administration (64%), plus basin-wide and watershed coordination and project selection.',
-    pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people', category: 'Coordination',
+    pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people',
     workElements: [
       { id: '119', name: 'Manage and Administer Projects', amount: '$424.8M' },
       { id: '189', name: 'Coordination – Columbia Basinwide', amount: '$104.4M' },
@@ -329,9 +327,9 @@ export const PROGRAM_SPENDING: {
     ],
   },
   {
-    name: 'Habitat improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.',
+    name: 'Habitat Improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.',
     tip: 'Restoring floodplains, channels, wetlands and streamside vegetation, plus fencing, road work, land leases and pre-acquisition costs.',
-    pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river', category: 'Habitat improvement',
+    pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river',
     workElements: [
       { id: '29', name: 'Increase Aquatic and/or Floodplain Complexity', amount: '$203.0M' },
       { id: '30', name: 'Realign, Connect, and/or Create Channel', amount: '$72.4M' },
@@ -361,9 +359,9 @@ export const PROGRAM_SPENDING: {
     ],
   },
   {
-    name: 'Hatchery operations', headline: 'Running hatcheries that raise and release fish to rebuild runs.',
-    tip: 'Running and maintaining hatcheries. Hatchery construction ($187.5M) is counted under Other → Construction.',
-    pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish', category: 'Hatchery O&M',
+    name: 'Hatchery O&M', headline: 'Running hatcheries that raise and release fish to rebuild runs.',
+    tip: 'Running and maintaining hatcheries. Hatchery construction ($187.5M) is counted under Construction.',
+    pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish',
     workElements: [
       { id: '176', name: 'Produce Hatchery Fish', amount: '$319.6M' },
       { id: '61', name: 'Maintain Artificial Production Facility/Infrastructure', amount: '$147.2M' },
@@ -377,23 +375,15 @@ export const PROGRAM_SPENDING: {
       { id: '65', name: 'Transport Fish', amount: 'under $0.1M' },
     ],
   },
-  {
-    name: 'Other', headline: 'Planning and design, habitat upkeep, fish passage, reporting, data management and construction.',
-    tip: 'Planning and design 9%, habitat upkeep 7%, fish passage 6%, reporting 5%, data management 4%, construction 4%, BPA internal operations 1%.',
-    pct: 35, amount: '$1.74B', budget: 1_744_111_314, motif: '',
-    categories: [
-      { name: 'Planning & design', amount: 466_613_281, items: '175 Produce Design; 122 Provide Technical Review and Recommendation; 174 Produce Plan; 115 Produce Inventory or Assessment; 99 Outreach and Education; 100 Construction Management; 196 Council Step Process; 193 Produce Land Management Plan; 168, 169 and 170 Council 3-step Process Steps 1–3' },
-      { name: 'Habitat O&M', amount: 352_178_317, items: '186 Operate and Maintain Habitat/Passage/Structure; 190 Remove, Exclude and/or Relocate Animals; 198 and 22 Maintain Vegetation; 201 Structure Construction or Maintenance – Nonhatchery; 188 Provide Access and Public Information; 26 Investigate Trespass; 166 Remove or Relocate Predaceous Animals; 18 Maintain Terrestrial Structure; 24 Operate/Maintain Facility; 31 Conduct Controlled Burn; 167 Remove or Relocate Non-predaceous Animals; 19 Replace/Maintain Instream Structure' },
-      { name: 'Passage', amount: 276_442_295, items: '184 Install Fish Passage Structure; 164 Acquire Water Instream; 208 Irrigation Infrastructure Construction or Replacement; 154 Develop and Negotiate Water Right Transaction; 69 Install Fish Screen; 85 Remove/Breach Fish Passage Barrier; 84 Remove/Install Diversion; 149 Install Pipeline; 27 Remove Debris; 150 Install Sprinkler; 148 Install Flow Measuring Device; 82 Install Well; 80 Install Siphon; 151 Line Diversion Ditch' },
-      { name: 'Reporting', amount: 231_366_743, items: '132 Produce Progress (Annual) Report; 165 Produce Environmental Compliance Documentation; 185 Produce CBFish Status Report; 141 Produce Other Reports; 202 Produce BiOp RPA Report; 194 Income-Producing Activities; 136 Produce Research/Evaluation Findings Report' },
-      { name: 'Data management', amount: 199_216_014, items: '160 Create/Manage/Maintain Database; 159 Transfer/Consolidate Regionally Standardized Data; 161 Disseminate Raw/Summary Data and Results' },
-      { name: 'Construction', amount: 188_136_878, items: '171 Build, Modify, and/or Refurbish Artificial Production Facility; 209 Non-hatchery structure construction and maintenance' },
-      { name: 'BPA internal operations', amount: 29_290_240, items: '98 Other; 2 BPA Environmental Compliance; 182 PIT Tags' },
-      { name: 'Land acquisition', amount: 65_257, items: '5 Land Purchase and/or Conservation Easement' },
-      { name: 'No category', amount: 2_289, items: '202 and 194, in years where the work element list gives them no accrual category' },
-    ],
-  },
 ];
+
+/** The smaller accrual categories, listed under the blocks (official names;
+    share of total spending). Exact figures: Planning & Design $466,613,281
+    (9.2%), Habitat O&M $352,178,317 (7.0%), Passage $276,442,295 (5.5%),
+    Reporting $231,366,743 (4.6%), Data Management $199,216,014 (3.9%),
+    Construction $188,136,878 (3.7%), BPA Internal Operations $29,290,240 (0.6%),
+    Land Acquisition $65,257 (0.001%). */
+export const PROGRAM_SPENDING_OTHER = 'Other smaller categories of spending include Planning & Design (9%), Habitat O&M (7%), Passage (5%), Reporting (5%), Data Management (4%), Construction (4%), BPA Internal Operations (1%) and Land Acquisition (less than 0.1%).';
 
 /** Footnote under the "Program spending" mosaic. */
 export const PROGRAM_SPENDING_NOTE = 'Land purchases are mostly paid outside work element budgets, so land acquisition (under $0.1M here) is not reflected in these totals.';

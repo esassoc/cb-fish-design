@@ -3,26 +3,27 @@
 // expenditures by funding groups" spread in BPA's 2023 Fish & Wildlife Program
 // review (p. 5): work element effective budgets since FY 2005 by accrual
 // category, as a squarified treemap. The four largest categories each get a
-// block, then "Other" last (it is the remainder, so it goes last whatever its
-// size). Every block is sized by its share and carries the share, the category,
-// a one-line headline and the amount, over a soft background motif. Figures
-// are final (PROGRAM_SPENDING in src/data/cbfish-home-metrics.ts).
+// block, titled with the official accrual category name and sized against each
+// other; each label keeps its share of TOTAL spending (so the four add up to
+// 65%). A line under the blocks lists the smaller categories, then the land
+// purchase footnote. Every block carries the share, the category, a one-line
+// headline and the amount, over a soft background motif. Figures are final
+// (PROGRAM_SPENDING in src/data/cbfish-home-metrics.ts).
 //
 // Blocks are absolutely positioned HTML (percent geometry from squarify), so
-// text wraps naturally; container queries drop the amount, then the headline,
-// as a block gets small. Two geometries — a treemap, and full-width slices for
-// phones and small tablets (up to 900px) — swapped by CSS. Each block is a button that opens its side panel.
+// text wraps naturally; a container query drops the headline only if a block
+// gets very small. Two geometries — a treemap, and full-width slices for phones
+// and small tablets (up to 900px) — swapped by CSS. Each block is a button that
+// opens its side panel.
 //
 // bcn-lego-checked: esa-chart (AG Charts) has a treemap, but on a canvas — the
 // text wouldn't wrap or be selectable. esa-card is a static surface, not a
 // tiled layout. Checked Beacon (no treemap pattern). The tiling geometry is
-// component-internal. Selecting a block opens its details in esa-side-dialog,
-// headed by an esa-alert-box saying the panel is for information only
-// (the CBFish side panel); its work element list is a plain <table> (ecology has
-// no table lego) and Other's categories a <dl> in .stack/.repel primitives. Each block's tooltip is esa-popover (hover, inverse):
+// component-internal. Selecting a block opens its details in esa-side-dialog
+// (the CBFish side panel); its work element list is a plain <table> (ecology
+// has no table lego). Each block's tooltip is esa-popover (hover, inverse):
 // esa-tooltip is single-line, and these tips are a sentence.
-import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
-import { PROGRAM_SPENDING, PROGRAM_SPENDING_NOTE } from '../../data/cbfish-home-metrics';
+import { PROGRAM_SPENDING, PROGRAM_SPENDING_OTHER, PROGRAM_SPENDING_NOTE } from '../../data/cbfish-home-metrics';
 
 const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 
@@ -113,9 +114,9 @@ function slices(ps: Part[]) {
 }
 const tall = slices(parts);
 // the column is just tall enough that the smallest slice fits its share and
-// amount, name and headline (about 8.5rem)
+// amount, name and headline (about 9.5rem)
 const minShare = Math.min(...parts.map((p) => p.value)) / parts.reduce((n, p) => n + p.value, 0);
-const tallStyle = `--tall-h: ${(8.5 / minShare).toFixed(1)}rem`;
+const tallStyle = `--tall-h: ${(9.5 / minShare).toFixed(1)}rem`;
 const maps = [
   { shape: 'wide', style: `--ratio-w: ${GEOM.wide.w}; --ratio-h: ${wide.h}`, blocks: wide.blocks },
   { shape: 'tall', style: tallStyle, blocks: tall },
@@ -157,24 +158,22 @@ const maps = [
       ))}
     </ul>
   ))}
-  <p class="typography-body-sm cbf-metrics-mosaic__note">{PROGRAM_SPENDING_NOTE}</p>
+  <div class="stack" data-gap="xs">
+    <p class="typography-body-md cbf-metrics-mosaic__other">{PROGRAM_SPENDING_OTHER}</p>
+    <p class="typography-body-sm cbf-metrics-mosaic__note">{PROGRAM_SPENDING_NOTE}</p>
+  </div>
 </section>
 
 {/* one side panel; selecting a block shows that block's details in it */}
 <esa-side-dialog data-spend-dialog size="md" position="right" heading="Program spending" show-close-button>
   {PROGRAM_SPENDING.map((c, n) => (
     <div class="stack cbf-spend" data-gap="lg" data-spend-panel={`spend-${n}`} data-heading={c.name} hidden>
-      {/* this panel explains the figures for reviewers; it isn't a screen being
-          designed */}
-      <EsaAlertBox variant="info" title="Not part of the prototype">For information only.</EsaAlertBox>
       <div class="stack" data-gap="xs">
         <p class="cbf-spend__figure"><span class="cbf-metrics-mosaic__pct">{c.pct}%</span> <span class="typography-body-md cbf-spend__muted">of program spending · {usd(c.budget)}</span></p>
         <p class="typography-body-md cbf-spend__p">{c.tip}</p>
-        {c.category && <p class="typography-body-sm cbf-spend__muted cbf-spend__p">Accrual category: {c.category}</p>}
       </div>
 
-      {c.workElements && (
-        <section class="stack" data-gap="xs">
+      <section class="stack" data-gap="xs">
           <h3 class="typography-title-strong cbf-spend__h">Work elements ({c.workElements.length})</h3>
           <table class="cbf-spend__table typography-body-sm">
             <thead><tr><th scope="col">Work element</th><th scope="col" class="is-num">Effective budget</th></tr></thead>
@@ -184,22 +183,8 @@ const maps = [
               ))}
             </tbody>
           </table>
-        </section>
-      )}
+      </section>
 
-      {c.categories && (
-        <section class="stack" data-gap="xs">
-          <h3 class="typography-title-strong cbf-spend__h">Accrual categories ({c.categories.length})</h3>
-          <dl class="stack cbf-spend__cats" data-gap="sm">
-            {c.categories.map((k) => (
-              <div class="stack" data-gap="3xs">
-                <dt class="repel typography-body-sm"><span class="cbf-spend__cat">{k.name}</span><span class="cbf-spend__amt">{usd(k.amount)}</span></dt>
-                <dd class="typography-body-sm cbf-spend__muted">{k.items}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
 
       <p class="typography-body-sm cbf-spend__muted cbf-spend__p">{PROGRAM_SPENDING_NOTE}</p>
     </div>
@@ -255,6 +240,7 @@ const maps = [
     line-height: 1.4;
     text-align: left;
   }
+  .cbf-metrics-mosaic__other { margin: 0; max-width: 75ch; }
   .cbf-metrics-mosaic__note { margin: 0; color: var(--color-content-default-secondary); }
 
   /* side panel */
@@ -268,10 +254,6 @@ const maps = [
   .cbf-spend__table tbody tr:nth-child(even) { background: var(--color-background-elevation-sunken); }
   .cbf-spend__table .is-num { text-align: right; white-space: nowrap; }
   .cbf-spend__id { display: inline-block; min-width: 2.25rem; color: var(--color-content-default-secondary); font-variant-numeric: tabular-nums; }
-  .cbf-spend__cats { margin: 0; }
-  .cbf-spend__cats dd { margin: 0; }
-  .cbf-spend__cat { font-weight: var(--typography-font-weight-semibold); }
-  .cbf-spend__amt { font-variant-numeric: tabular-nums; font-weight: var(--typography-font-weight-semibold); }
   .cbf-metrics-mosaic__block {
     box-sizing: border-box;
     display: flex;
@@ -334,10 +316,6 @@ const maps = [
     max-width: 36ch;
     font-size: var(--typography-body-sm-font-size);
     line-height: 1.4;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    overflow: hidden;
   }
   .cbf-metrics-mosaic__foot {
     margin-top: auto;
@@ -351,17 +329,12 @@ const maps = [
   .cbf-metrics-mosaic__value { font-weight: var(--typography-font-weight-semibold); font-variant-numeric: tabular-nums; }
   .cbf-metrics-mosaic__desc { color: var(--color-content-default-secondary); }
 
-  /* shed detail as a block gets small, most-optional first: the amount, then
-     the headline */
-  @container (max-height: 7.5rem) { .cbf-metrics-mosaic__value { display: none; } }
+  /* the headline goes only if a block gets very small; the amount always shows */
   @container (max-height: 5.5rem) { .cbf-metrics-mosaic__desc { display: none; } }
   @container (max-width: 9rem) { .cbf-metrics-mosaic__desc { display: none; } }
-  /* small blocks keep the same type sizes but tighten: less padding, no
-     amount (it's in the side panel), and the headline clamps to two lines */
+  /* small blocks keep the same type sizes but tighten their padding */
   @container (max-height: 10.5rem) {
     .cbf-metrics-mosaic__block { padding: var(--spacing-300) var(--spacing-400); gap: 4px; }
-    .cbf-metrics-mosaic__foot { display: none; }
-    .cbf-metrics-mosaic__desc { -webkit-line-clamp: 2; }
   }
 
   /* phones and small tablets get the full-width slices. Placed after the shed-detail rules (so
@@ -391,18 +364,16 @@ const maps = [
       line-height: 1.2;
     }
   }
-  /* short: the label sits beside the share, one line, no amount */
+  /* short: the share, label and amount sit in one row */
   @container (max-height: 4.5rem) {
     .cbf-metrics-mosaic__block { flex-direction: row; align-items: center; gap: var(--spacing-200); padding-block: var(--spacing-200); }
     .cbf-metrics-mosaic__name { -webkit-line-clamp: 1; }
-    .cbf-metrics-mosaic__foot { display: none; }
+    .cbf-metrics-mosaic__foot { margin-top: 0; margin-left: auto; }
   }
-  /* narrow: the label sits under the share; the amount goes first when the
-     block is also short */
+  /* narrow: the label sits under the share */
   @container (max-width: 6.5rem) {
     .cbf-metrics-mosaic__block { flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--spacing-200); }
   }
-  @container (max-width: 6.5rem) and (max-height: 8rem) { .cbf-metrics-mosaic__foot { display: none; } }
   @media (prefers-reduced-motion: reduce) {
     .cbf-metrics-mosaic__cell { animation: none; }
     .cbf-metrics-mosaic__block { transition: none; }

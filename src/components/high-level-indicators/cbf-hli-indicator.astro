@@ -54,9 +54,12 @@ const rows = indicator.years.map((y) => ({
   fy: y.fy, label: fyLabel(y.fy), actual: y.actual ?? null, planned: y.planned ?? null,
   value: y.actual ?? y.planned ?? null,
 }));
+// the data table, split into up to three even runs of years
+const perColumn = Math.ceil(rows.length / 3);
+const chunks = [0, 1, 2].map((k) => rows.slice(k * perColumn, (k + 1) * perColumn)).filter((c) => c.length);
 const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: String(y.fy) }));
 ---
-<section class="cbf-hli stack" data-gap="lg" data-hli data-unit={indicator.unit}>
+<section class="cbf-hli stack" data-gap="lg" data-hli data-unit={indicator.unit} data-in-progress-label={fyLabel(CURRENT_FY)}>
   <slot name="heading" />
 
   {/* what this indicator is: its name first, then what it counts and where the
@@ -119,11 +122,16 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
         (esa-chart requires one) and the exact values for anyone who wants them */}
     <div class="cbf-hli__data">
       <EsaCollapsible title="View as data" flush>
+        {/* the years run across up to three side-by-side tables (one on a
+            phone), so the numbers fill the card instead of one long column;
+            the total sits under them all */}
+        <div class="grid cbf-hli__tables">
+        {chunks.map((part, k) => (
         <table class="cbf-hli__table typography-body-sm" data-hli-table>
-          <caption class="visually-hidden">{indicator.name}: {indicator.unit} by fiscal year</caption>
+          <caption class="visually-hidden">{indicator.name}: {indicator.unit} by fiscal year{chunks.length > 1 ? `, part ${k + 1} of ${chunks.length}` : ''}</caption>
           <thead><tr><th scope="col">Fiscal year</th><th scope="col" class="is-num">{unitWord}</th></tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {part.map((r) => (
               <tr data-fy={r.fy}>
                 <th scope="row">
                   {r.label}
@@ -135,8 +143,10 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
               </tr>
             ))}
           </tbody>
-          <tfoot><tr><th scope="row" data-hli-table-label>Total reported, {fyLabel(firstFy)}–{fyLabel(lastReportedFy)}</th><td class="is-num" data-hli-table-total>{formatValue(indicator.totalActual)}</td></tr></tfoot>
         </table>
+        ))}
+        </div>
+        <p class="typography-body-sm cbf-hli__total"><span data-hli-table-label>Total reported, {fyLabel(firstFy)}–{fyLabel(lastReportedFy)}</span>: <span class="cbf-hli__total-value" data-hli-table-total>{formatValue(indicator.totalActual)}</span> {indicator.unit}</p>
       </EsaCollapsible>
     </div>
   </div>
@@ -160,10 +170,18 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
   .cbf-hli__facts dt { color: var(--color-content-default-secondary); }
   .cbf-hli__facts dd { margin: 0; font-weight: var(--typography-font-weight-medium); }
   .cbf-hli__source { margin: 0; color: var(--color-content-default-tertiary); }
-  /* "View as data": a plain two-column table, narrow so each value sits next
-     to its year; only the in-progress and planned years carry a note */
+  /* "View as data": the years in up to three side-by-side two-column tables,
+     each value next to its year; only the in-progress and planned years carry
+     a note. The total sits under them */
   .cbf-hli__data { border-top: 1px solid var(--color-border-default-subtle); padding: 0 var(--spacing-500); }
-  .cbf-hli__table { width: 100%; max-width: 26rem; margin-bottom: var(--spacing-400); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  /* always thirds of the card (one column on phones): the three tables fill
+     it, and when a narrow year range leaves fewer, each keeps its third
+     instead of stretching across */
+  .cbf-hli__tables { --gap: var(--spacing-300) var(--spacing-600); align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 760px) { .cbf-hli__tables { grid-template-columns: minmax(0, 1fr); } }
+  .cbf-hli__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .cbf-hli__total { margin: var(--spacing-300) 0 var(--spacing-400); padding-top: var(--spacing-200); border-top: 1px solid var(--color-border-default); }
+  .cbf-hli__total-value { font-weight: var(--typography-font-weight-semibold); font-variant-numeric: tabular-nums; }
   .cbf-hli__table th, .cbf-hli__table td { padding: var(--spacing-150, 6px) var(--spacing-300); text-align: left; font-weight: var(--typography-font-weight-regular); }
   .cbf-hli__table thead th { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-medium); border-bottom: 1px solid var(--color-border-default); }
   .cbf-hli__table .is-num { text-align: right; }
@@ -172,7 +190,6 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
      showing, so narrowing the year range keeps the pattern even */
   .cbf-hli__table tbody tr:nth-child(even of :not([hidden])) { background: var(--color-background-elevation-sunken); }
   .cbf-hli__note-tag { color: var(--color-content-default-secondary); }
-  .cbf-hli__table tfoot th, .cbf-hli__table tfoot td { border-top: 1px solid var(--color-border-default); font-weight: var(--typography-font-weight-semibold); }
 
   /* The strip is always one row of equal columns, or (when narrow) a stacked
      list: never a 2 + 1 wrap. The figures scale with the strip's own width,
@@ -263,6 +280,7 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
   const root = document.querySelector<HTMLElement>('[data-hli]');
   if (root) {
     const unit = root.dataset.unit ?? '';
+    const unitTitle = unit.charAt(0).toUpperCase() + unit.slice(1);
     const rows: Row[] = JSON.parse(root.querySelector('[data-hli-data]')?.textContent ?? '[]');
     const years: { label: string; value: string }[] = JSON.parse(root.querySelector('[data-hli-years]')?.textContent ?? '[]');
     const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -330,9 +348,21 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
         ...barLabel,
         formatter: (p: { value: number; datum: { planned?: number } }) => (p.datum.planned !== undefined ? '' : barLabel.formatter(p)),
       };
+      // tooltip: the exact value under the unit ("Acres  96.91"), so a small
+      // actual doesn't read like a shortened "97K"; the current year's actual
+      // says it is only what has been reported so far
+      const inProgressLabel = root.dataset.inProgressLabel ?? '';
+      type TipParams = { datum: { fy: string; actual?: number; planned?: number }; yKey: 'actual' | 'planned' };
+      const tooltip = {
+        renderer: ({ datum, yKey }: TipParams) => ({
+          heading: datum.fy,
+          title: yKey === 'planned' ? 'Planned' : datum.fy === inProgressLabel ? 'Reported so far (year in progress)' : 'Reported',
+          data: [{ label: unitTitle, value: fmt.format(datum[yKey] ?? 0) }],
+        }),
+      };
       const seriesFor = (labels: boolean) => [
-        { type: 'bar', xKey: 'fy', yKey: 'actual', yName: 'Actual', stacked: true, fill: brand, stroke: brand, cornerRadius: 2, label: { ...actualLabel, enabled: labels } },
-        { type: 'bar', xKey: 'fy', yKey: 'planned', yName: 'Planned', stacked: true, fill: pale, stroke: brand, strokeWidth: 1.5, lineDash: [4, 3], cornerRadius: 2, label: { ...barLabel, enabled: labels } },
+        { type: 'bar', xKey: 'fy', yKey: 'actual', yName: 'Actual', stacked: true, fill: brand, stroke: brand, cornerRadius: 2, label: { ...actualLabel, enabled: labels }, tooltip },
+        { type: 'bar', xKey: 'fy', yKey: 'planned', yName: 'Planned', stacked: true, fill: pale, stroke: brand, strokeWidth: 1.5, lineDash: [4, 3], cornerRadius: 2, label: { ...barLabel, enabled: labels }, tooltip },
       ];
       chart.series = seriesFor(!narrow.matches);
       narrow.addEventListener('change', () => { if (chart) chart.series = seriesFor(!narrow.matches); });
@@ -351,11 +381,15 @@ const yearOptions = indicator.years.map((y) => ({ label: fyLabel(y.fy), value: S
     });
 
     // the hidden table follows the range, like the chart and the total
+    const tables = [...root.querySelectorAll<HTMLElement>('[data-hli-table]')];
     const tableRows = [...root.querySelectorAll<HTMLElement>('[data-hli-table] tbody tr')];
     const tableTotal = root.querySelector<HTMLElement>('[data-hli-table-total]');
     const paintYears = (shown: Row[]) => {
       const keep = new Set(shown.map((r) => String(r.fy)));
       tableRows.forEach((t) => { t.hidden = !keep.has(t.dataset.fy ?? ''); });
+      // a table whose years are all outside the range goes too, so the ones
+      // left close up instead of leaving header-only columns
+      tables.forEach((t) => { t.hidden = !t.querySelector('tbody tr:not([hidden])'); });
       const sum = Math.round(shown.filter((r) => r.actual !== null).reduce((n, r) => n + (r.actual ?? 0), 0) * 100) / 100;
       if (tableTotal) tableTotal.textContent = fmt.format(sum);
       const reported = shown.filter((r) => r.actual !== null);
