@@ -634,7 +634,10 @@ window.onload = function() {
       'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}',
       {maxZoom: 20, maxNativeZoom: 16, attribution: '© USGS 3DHP/NHD', opacity: 1.0}
     ),
-    'NWI wetlands': L.tileLayer.wms('https://www.fws.gov/wetlands/arcgis/services/Wetlands/MapServer/WmsServer', {
+    // The old www.fws.gov/wetlands/arcgis WMS address now 404s; NWI is served from
+    // the same USGS WIM host the Auto-detect query uses. It only renders at
+    // 1:236k and closer (about zoom 12+) — further out its tiles come back blank.
+    'NWI wetlands': L.tileLayer.wms('https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/services/Wetlands/MapServer/WMSServer', {
       layers: '0', format: 'image/png', transparent: true, attribution: '© USFWS NWI', opacity: 0.7
     }),
     'USGS hillshade': L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}', {
@@ -660,6 +663,18 @@ window.onload = function() {
   });
   streamnetLayer = new StreamNetLayer('', {layerId: STREAMNET_ALL_ID, opacity: 0.9, maxZoom: 20, attribution: 'StreamNet / PSMFC'});
   overlays['StreamNet fish distribution'] = streamnetLayer;
+
+  // NWI tiles hit the same instant-503 load shedding as the Auto-detect query
+  // (see fetchNwiWithRetry) — in testing 7 of 12 tiles failed on first load and
+  // left holes in the overlay. Re-request a failed tile a few times with backoff;
+  // the cache-buster makes the browser actually re-fetch the same URL.
+  overlays['NWI wetlands'].on('tileerror', function(e) {
+    var tile = e.tile, n = (tile._nwiRetries || 0) + 1;
+    if (n > 5) return;
+    tile._nwiRetries = n;
+    var base = tile.src.replace(/&_retry=\d+$/, '');
+    setTimeout(function(){ tile.src = base + '&_retry=' + n; }, 800 * n);
+  });
 
   basemaps['Street map'].addTo(map);
   overlays['NHD streams'].addTo(map);
@@ -4534,7 +4549,7 @@ function buildPolyEditHandles(layer, ring) {
         var lls = h._editLayer.getLatLngs();
         var flat = (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
         flat[h._editIdx] = latlng;
-        h._editLayer.setLatLngs(flat);
+        setPolyOuterRing(h._editLayer, flat);
         h.setLatLng(latlng);
         rebuildPolyMidHandles(h._editLayer);
       };
@@ -4553,7 +4568,7 @@ function buildPolyEditHandles(layer, ring) {
       var flat = (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
       if (flat.length <= 3) return; // keep at least 3 pts for polygon
       flat.splice(h._editIdx, 1);
-      h._editLayer.setLatLngs(flat);
+      setPolyOuterRing(h._editLayer, flat);
       buildPolyEditHandles(h._editLayer, flat);
     });
     h.bindTooltip('Drag to move · right-click to delete', {sticky:true, className:'vertex-tip'});
@@ -4583,7 +4598,7 @@ function buildPolyMidHandles(layer, ring) {
         var lls = layer.getLatLngs();
         var flat = (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
         flat.splice(h._midAfter + 1, 0, h.getLatLng());
-        layer.setLatLngs(flat);
+        setPolyOuterRing(layer, flat);
         buildPolyEditHandles(layer, layer.getLatLngs()[0] || layer.getLatLngs());
         var newHandle = editHandles[h._midAfter + 1];
         if (newHandle) newHandle.fire('mousedown', e);
@@ -4788,10 +4803,13 @@ function _panShapeMapMousedown(e) {
     startLatLng = curLatLng;
     var lls = layer.getLatLngs();
     var flat = (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
-    for (var i = 0; i < flat.length; i++) {
-      flat[i] = L.latLng(flat[i].lat + dLat, flat[i].lng + dLng);
-    }
-    layer.setLatLngs((lls.length && Array.isArray(lls[0])) ? [flat] : flat);
+    var shift = function(ring) {
+      for (var i = 0; i < ring.length; i++) ring[i] = L.latLng(ring[i].lat + dLat, ring[i].lng + dLng);
+    };
+    shift(flat);
+    var panHoles = polyHoleRings(layer);
+    panHoles.forEach(shift); // islands move with the outline
+    layer.setLatLngs((lls.length && Array.isArray(lls[0])) ? [flat].concat(panHoles) : flat);
     editHandles.forEach(function(h) {
       if (!h._isMid && h._editIdx !== undefined) h.setLatLng(flat[h._editIdx]);
     });
@@ -5167,7 +5185,7 @@ function commitLineEdit(skipReachConfirm) {
     var clippedPts = clipPtsToPerimeter(we, pts, editGeo);
     if (clippedPts && clippedPts.length >= 2) {
       pts = clippedPts;
-      layer.setLatLngs(pts);
+      setPolyOuterRing(layer, pts);
     }
   }
   var newLen = geoLen(pts);
@@ -5223,8 +5241,8 @@ function commitLineEdit(skipReachConfirm) {
     var sowPolyOwner = sowOwner(we, id);
     var sd = sowPolyOwner.sowLayers[id];
     if (sd) {
-      sd.valueM = geoAreaM2(pts);
-      sd.acres = geoArea(pts);
+      sd.valueM = polyNetAreaM2(sd.layer, pts);
+      sd.acres = sd.valueM * 0.000247105;
       // The numbered map badge (addFPMultiLabelMarker) is a plain marker dropped at
       // the shape's centroid when drawn — it doesn't track the polygon, so an edit
       // that moves/reshapes the ring leaves it pointing at the old centroid. Left
@@ -7571,23 +7589,28 @@ function loadWetlandPreview() {
   var ne = toMerc(bounds.getNorth(), bounds.getEast());
   var env = sw[0]+','+sw[1]+','+ne[0]+','+ne[1];
 
-  // Note: this service requires fully-qualified field names ("Wetlands.FIELD"),
-  // not bare field names — a bare outFields list returns a 400 error.
+  // Field names: this service used to require fully-qualified names
+  // ("Wetlands.FIELD") in outFields, but now rejects them — any query whose
+  // outFields is qualified returns {"error":{"code":400}}, which silently broke
+  // auto-detect (checked against the live service 2026-12-04). Bare names work
+  // in both outFields and where. Attributes are read under either key below in
+  // case the service flips back.
   // Riverine features are the stream/river channel itself, not a pre-project
   // wetland area to preserve — exclude them so only actual wetlands show up here.
   var url = 'https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer/0/query?' +
     'geometry='+encodeURIComponent(env)+
     '&geometryType=esriGeometryEnvelope&inSR=102100&spatialRel=esriSpatialRelIntersects' +
-    '&outFields='+encodeURIComponent('Wetlands.WETLAND_TYPE,Wetlands.ACRES')+
-    '&where='+encodeURIComponent("Wetlands.WETLAND_TYPE <> 'Riverine'")+
+    '&outFields='+encodeURIComponent('WETLAND_TYPE,ACRES')+
+    '&where='+encodeURIComponent("WETLAND_TYPE <> 'Riverine'")+
     '&returnGeometry=true&outSR=4326&f=json';
 
+  var seq = ++nwiReqSeq;
+  var stillWanted = function(){ return seq === nwiReqSeq && wetlandAutoDetecting; };
   setMapHint('Loading NWI wetlands...');
-  fetch(url).then(function(r){
-    if (!r.ok) throw new Error('NWI service returned HTTP ' + r.status);
-    return r.json();
+  fetchNwiWithRetry(url, stillWanted, function(attempt, max) {
+    setMapHint('NWI wetlands service is busy — retrying (' + attempt + ' of ' + max + ')...');
   }).then(function(data) {
-    if (!wetlandAutoDetecting) return;
+    if (!stillWanted()) return; // cancelled, or a newer Auto-detect superseded this one
     if (data.error || !data.features || !data.features.length) {
       setMapHint(data.error ? 'NWI service returned an error — try a smaller area, try again shortly, or draw manually' : 'No mapped wetlands found in this view');
       if (wizardMode) wizardRefreshIfActive();
@@ -7595,28 +7618,40 @@ function loadWetlandPreview() {
     }
     data.features.forEach(function(feat) {
       if (!feat.geometry || !feat.geometry.rings || !feat.geometry.rings.length) return;
-      var ring = feat.geometry.rings[0];
-      if (!ring || ring.length < 3) return;
-      var pts = ring.map(function(c){ return L.latLng(c[1], c[0]); });
-      var typeLabel = feat.attributes['Wetlands.WETLAND_TYPE'] || 'Wetland';
-      var acVal = feat.attributes['Wetlands.ACRES'];
+      var parts = nwiRingsToParts(feat.geometry.rings);
+      if (!parts.length) return;
+      var attrs = feat.attributes || {};
+      var typeLabel = attrs.WETLAND_TYPE || attrs['Wetlands.WETLAND_TYPE'] || 'Wetland';
+      var acVal = attrs.ACRES != null ? attrs.ACRES : attrs['Wetlands.ACRES'];
       var tip = typeLabel + (acVal ? ' ('+acVal.toFixed(2)+' ac, NWI)' : '') + ' — click to add';
-      var lyr = L.polygon(pts, {
-        color:'#2a7a5c', weight:2, opacity:0.85, fillColor:'#2a7a5c', fillOpacity:0.3, interactive:true
-      }).bindTooltip(tip, {sticky:true});
-      lyr.on('click', function(e) {
-        L.DomEvent.stop(e);
-        if (!wetlandAutoDetecting) return;
-        wetlandAutoClickFeature(ring, lyr);
+      // One clickable candidate per outer part (holes ride along inside it), so a
+      // multipart NWI feature becomes several separately addable wetland areas —
+      // the same one-ring-per-item shape the rest of the pp_wetland model expects.
+      parts.forEach(function(part) {
+        var lyr = L.polygon([part.outer].concat(part.holes), {
+          color:'#2a7a5c', weight:2, opacity:0.85, fillColor:'#2a7a5c', fillOpacity:0.3, interactive:true
+        }).bindTooltip(tip, {sticky:true});
+        lyr.on('click', function(e) {
+          L.DomEvent.stop(e);
+          if (!wetlandAutoDetecting) return;
+          wetlandAutoClickFeature(part, lyr);
+        });
+        lyr.addTo(map);
+        wetlandAutoLayers.push(lyr);
       });
-      lyr.addTo(map);
-      wetlandAutoLayers.push(lyr);
     });
-    setMapHint(wetlandAutoLayers.length ? 'Click a highlighted wetland to add it' : 'No mapped wetlands found in this view');
+    // The service caps a query at maxRecordCount (500) and flags the cut with
+    // exceededTransferLimit — without saying so here, a busy view (lots of small
+    // ponds/emergent patches, common at zoom 11-12) silently shows a partial set
+    // and the wetland the user is looking for may just not be there.
+    var truncated = !!data.exceededTransferLimit;
+    setMapHint(!wetlandAutoLayers.length ? 'No mapped wetlands found in this view'
+      : truncated ? 'Showing the first ' + data.features.length + ' mapped wetlands only — zoom in, then click Auto-detect again to see the rest'
+      : 'Click a highlighted wetland to add it');
     if (wizardMode) wizardRefreshIfActive();
   }).catch(function(err) {
     console.warn('[NWI] fetch failed:', err);
-    if (!wetlandAutoDetecting) return;
+    if (!stillWanted()) return;
     // A blocked/rejected fetch (network error, CORS, or the service itself down) all
     // surface identically as a generic TypeError here — the browser hides the actual
     // status once a response is blocked, so we can't say more specifically what failed.
@@ -7625,15 +7660,79 @@ function loadWetlandPreview() {
   });
 }
 
+// The NWI service sheds load: on 2026-12-04 roughly a third of identical
+// queries (sometimes 7 in 8 during a burst) came back as an instant 503 with no
+// CORS header, which the browser reports as a bare TypeError — so one try was
+// enough to make Auto-detect look broken. The 503s are fast and clear up within
+// a few seconds, so retry with a short linear backoff before giving up.
+// Retries: network/CORS errors, HTTP 429/5xx, and Esri error bodies with
+// code >= 500. A 4xx error body (a bad query) is returned as-is — retrying
+// can't fix it.
+var nwiReqSeq = 0;
+var NWI_MAX_ATTEMPTS = 8; // ~28s of backoff in all — one live test needed 6 tries
+function fetchNwiWithRetry(url, stillWanted, onRetry) {
+  var attempt = 1;
+  function once() {
+    return fetch(url).then(function(r) {
+      if (r.status === 429 || r.status >= 500) throw new Error('NWI service returned HTTP ' + r.status);
+      if (!r.ok) { var e = new Error('NWI service returned HTTP ' + r.status); e.noRetry = true; throw e; }
+      return r.json();
+    }).then(function(data) {
+      if (data && data.error && data.error.code >= 500) throw new Error('NWI service error ' + data.error.code);
+      return data;
+    }).catch(function(err) {
+      if (err.noRetry || attempt >= NWI_MAX_ATTEMPTS || !stillWanted()) throw err;
+      attempt++;
+      onRetry(attempt, NWI_MAX_ATTEMPTS);
+      return new Promise(function(res){ setTimeout(res, 1000 * (attempt - 1)); }).then(function() {
+        if (!stillWanted()) throw err;
+        return once();
+      });
+    });
+  }
+  return once();
+}
+
+// NWI (Esri JSON) polygons are a flat list of rings: exterior rings run clockwise,
+// interior holes (islands/upland inside the wetland) counter-clockwise, and one
+// feature can have several exteriors. Using only rings[0] filled every island in
+// as wetland — one feature near the Klickitat had ~200 of them. Group each hole
+// under the exterior that contains it. Returns [{outer:[LatLng], holes:[[LatLng]]}].
+function nwiRingsToParts(rings) {
+  var outers = [], holes = [];
+  rings.forEach(function(r) {
+    if (!r || r.length < 4) return; // closed ring: 3 distinct pts + repeat of first
+    var signed = 0;
+    for (var i = 0; i < r.length - 1; i++) signed += r[i][0]*r[i+1][1] - r[i+1][0]*r[i][1];
+    var pts = r.map(function(c){ return L.latLng(c[1], c[0]); });
+    (signed < 0 ? outers : holes).push(pts); // < 0 = clockwise in lng/lat = exterior
+  });
+  var parts = outers.map(function(o){ return {outer: o, holes: []}; });
+  holes.forEach(function(h) {
+    var owner = parts.filter(function(p){ return ptInsidePoly(h[0], p.outer); })
+      // nested parts (a wetland on an island in a lake): the smallest container owns it
+      .sort(function(a, b){ return geoAreaM2(a.outer) - geoAreaM2(b.outer); })[0];
+    if (owner) owner.holes.push(h);
+  });
+  return parts;
+}
+
 // Accept one clicked NWI candidate ring directly into the pp_wetland multi-entry
 // list (same shape finishSOWDraw() produces for a hand-drawn polygon), then
 // remove just that candidate from the preview so it can't be double-added —
 // detecting mode stays on so the user can keep clicking more in the same view.
-function wetlandAutoClickFeature(ring, previewLyr) {
+function wetlandAutoClickFeature(part, previewLyr) {
   var we = getActiveWE(); if (!we) return;
-  var pts = ring.map(function(c){ return L.latLng(c[1], c[0]); });
-  pts = clipPtsToPerimeter(we, pts, 'polygon');
+  var pts = clipPtsToPerimeter(we, part.outer, 'polygon');
   if (!pts || pts.length < 3) { setMapHint('That wetland falls outside the project boundary'); return; }
+  // Keep only the part of each hole that's still inside the (possibly clipped)
+  // outline — a hole the project boundary cut through becomes just its inside piece.
+  var holes = [];
+  part.holes.forEach(function(h) {
+    if (h.every(function(p){ return ptOnOrInsidePoly(p, pts); })) { holes.push(h); return; }
+    if (!h.some(function(p){ return ptInsidePoly(p, pts); })) return;
+    (clipConcave(h, pts) || []).forEach(function(piece){ if (piece && piece.length >= 3) holes.push(piece); });
+  });
 
   if (!we.fpMulti) we.fpMulti = {grade:[], road:[], berm:[], revet:[], tailings:[], pp_wetland:[], fp_wetland_enhance:[]};
   if (!we.fpMulti['pp_wetland']) we.fpMulti['pp_wetland'] = [];
@@ -7645,9 +7744,9 @@ function wetlandAutoClickFeature(ring, previewLyr) {
   // to a hand-drawn one of these, so auto-detected and hand-drawn wetlands
   // look the same regardless of which path created them.
   var col = WETLAND_COLOR.existing;
-  var layer = L.polygon(pts, {color:col, fillColor:col, fillOpacity:.2, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true})
+  var layer = L.polygon([pts].concat(holes), {color:col, fillColor:col, fillOpacity:.2, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true})
     .bindTooltip('Wetland area ' + n).addTo(map);
-  var acres = geoArea(pts), valueM = geoAreaM2(pts);
+  var valueM = polyNetAreaM2(layer, pts), acres = valueM * 0.000247105;
   we.sowLayers[id] = {layer:layer, valueM:valueM, acres:acres, geo:'polygon', label:'Wetland area', _pts:null};
   we.sowLayers[id]._labelMarker = addFPMultiLabelMarker(layer, n, col);
 
@@ -9817,6 +9916,24 @@ function renderMapColorEditor() {
 // ── Geometry ──────────────────────────────────────────────────────────────
 function geoLen(pts){var d=0;for(var i=0;i<pts.length-1;i++)d+=pts[i].distanceTo(pts[i+1]);return d;}
 function geoArea(pts){return geoAreaM2(pts)*0.000247105;}
+// Polygons can carry interior holes as extra rings ([outer, hole, hole, ...]) —
+// today only auto-detected NWI wetlands do (islands inside a wetland). Most code
+// here treats getLatLngs()[0] as "the" ring, which is right for the outline but
+// would overstate area and drop the holes on a plain setLatLngs(outer).
+function polyHoleRings(layer) {
+  var lls = layer ? layer.getLatLngs() : [];
+  return (lls.length > 1 && Array.isArray(lls[0])) ? lls.slice(1) : [];
+}
+function polyNetAreaM2(layer, outerPts) {
+  var net = geoAreaM2(outerPts);
+  polyHoleRings(layer).forEach(function(h){ net -= geoAreaM2(h); });
+  return Math.max(0, net);
+}
+// Replace a polygon's outer ring while keeping any holes.
+function setPolyOuterRing(layer, outerPts) {
+  var holes = polyHoleRings(layer);
+  layer.setLatLngs(holes.length ? [outerPts].concat(holes) : outerPts);
+}
 function geoAreaM2(pts){var R=6378137,toRad=function(x){return x*Math.PI/180;},area=0,n=pts.length;for(var i=0;i<n;i++){var j=(i+1)%n;area+=toRad(pts[j].lng-pts[i].lng)*(2+Math.sin(toRad(pts[i].lat))+Math.sin(toRad(pts[j].lat)));}return Math.abs(area*R*R/2);}
 
 // ── Misc ──────────────────────────────────────────────────────────────────
