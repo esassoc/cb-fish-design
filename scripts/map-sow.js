@@ -1998,7 +1998,13 @@ function ptOnOrInsidePoly(p, poly, eps) {
   eps = eps || 1e-7;
   return ptInsidePoly(p, poly) || distToPolyRing(p, poly) < eps;
 }
-function clipConcave(subjectIn, clipIn) {
+// difference=true returns subject MINUS clip instead of their intersection:
+// same Weiler-Atherton walk, but it starts on subject runs that lie OUTSIDE the
+// clip and follows the clip boundary backwards (clockwise) between crossings.
+// With no crossings it returns [] if subject is inside clip, else [subject] —
+// a clip wholly inside subject can't be cut out as a plain ring, so callers
+// handle that case themselves (as a hole).
+function clipConcave(subjectIn, clipIn, difference) {
   if (!subjectIn || subjectIn.length < 3 || !clipIn || clipIn.length < 3) return null;
   function ensureCCW(pts) {
     var area=0;
@@ -2068,6 +2074,7 @@ function clipConcave(subjectIn, clipIn) {
   }
 
   if (!found) {
+    if (difference) return subject.every(function(p){ return ptOnOrInsidePoly(p, clip); }) ? [] : [subject];
     if (subject.every(function(p){ return ptOnOrInsidePoly(p, clip); })) return [subject];
     if (clip.every(function(p){ return ptOnOrInsidePoly(p, subject); })) return [clip];
     return [];
@@ -2103,14 +2110,14 @@ function clipConcave(subjectIn, clipIn) {
     if (!sList[i3].isX) continue;
     var next = sList[(i3+1)%nS];
     var mid = {lat:(sList[i3].pt.lat+next.pt.lat)/2, lng:(sList[i3].pt.lng+next.pt.lng)/2};
-    sList[i3].entry = ptInsidePoly(mid, clip);
+    sList[i3].entry = difference ? !ptInsidePoly(mid, clip) : ptInsidePoly(mid, clip);
   }
 
   var results = [];
   for (var start=0; start<nS; start++) {
     if (!sList[start].isX || sList[start].visited || !sList[start].entry) continue;
     var ring = [];
-    var curList = sList, curIdx = start, isFirst = true;
+    var curList = sList, curIdx = start, isFirst = true, dir = 1;
     var loopGuard = 0;
     while (loopGuard++ < 5000) {
       var node = curList[curIdx];
@@ -2122,11 +2129,11 @@ function clipConcave(subjectIn, clipIn) {
       }
       ring.push(node.pt);
       if (node.isX && !isFirst) {
-        if (curList===sList) { curIdx = node.cIdx; curList = cList; }
-        else { curIdx = node.sIdx; curList = sList; }
+        if (curList===sList) { curIdx = node.cIdx; curList = cList; dir = difference ? -1 : 1; }
+        else { curIdx = node.sIdx; curList = sList; dir = 1; }
       }
       isFirst = false;
-      curIdx = (curIdx+1) % curList.length;
+      curIdx = (curIdx + dir + curList.length) % curList.length;
       if (curList===sList && curIdx===start) break;
     }
     if (ring.length>=3) results.push(ring);
@@ -3581,7 +3588,9 @@ function orientPtsLikeReach(pts, refPts) {
 // pre-project Existing Wetland Area polygon (there may be several, possibly
 // disjoint) and keep only the overlapping piece(s). Reuses the same
 // Weiler-Atherton clip already proven out for floodplain/perimeter clipping.
-// Returns an array of rings (may be empty if nothing overlapped).
+// Existing wetlands can have islands (holes, from NWI auto-detect); those are
+// not wetland, so they're cut out of each piece too.
+// Returns [{outer:[LatLng], holes:[[LatLng]]}] (empty if nothing overlapped).
 function clipDrawnPolygonToExistingWetlands(we, pts) {
   var wetItems = (we.fpMulti && we.fpMulti['pp_wetland']) || [];
   var pieces = [];
@@ -3593,9 +3602,59 @@ function clipDrawnPolygonToExistingWetlands(we, pts) {
     if ((!wetPts || wetPts.length < 3) && wd._pts) wetPts = wd._pts;
     if (!wetPts || wetPts.length < 3) return;
     var clipped = clipConcave(pts, wetPts);
-    if (clipped) clipped.forEach(function(piece){ if (piece && piece.length >= 3) pieces.push(piece); });
+    var islands = wd.layer ? polyHoleRings(wd.layer) : [];
+    if (clipped) clipped.forEach(function(piece){
+      if (piece && piece.length >= 3) pieces.push.apply(pieces, subtractIslands(piece, islands));
+    });
   });
   return pieces;
+}
+
+// Cut each island ring out of a polygon piece. An island wholly inside a piece
+// becomes a hole; one that crosses the piece's edge is subtracted from the
+// outline (clipConcave difference mode); a piece wholly on an island is dropped.
+function subtractIslands(outer, islands) {
+  var parts = [{outer: outer, holes: []}];
+  islands.forEach(function(isl) {
+    if (!isl || isl.length < 3) return;
+    var next = [];
+    parts.forEach(function(p) {
+      if (p.outer.every(function(pt){ return ptOnOrInsidePoly(pt, isl); })) return; // all island
+      if (isl.every(function(pt){ return ptInsidePoly(pt, p.outer); })) { p.holes.push(isl); next.push(p); return; }
+      var diff = clipConcave(p.outer, isl, true);
+      if (!diff) { next.push(p); return; } // degenerate crossing: keep the piece rather than lose it
+      diff.forEach(function(r) {
+        if (r.length < 3) return;
+        next.push({outer: r, holes: p.holes.filter(function(h){ return ptInsidePoly(h[0], r); })});
+      });
+    });
+    parts = next;
+  });
+  return parts;
+}
+
+// Build (or rebuild) a Wetland Enhancement item from the ring the user drew:
+// clip it to the existing wetlands minus their islands, put the pieces on the
+// map as one multipolygon, and store the drawn ring as _drawnPts so "edit" can
+// reshape what the user drew rather than the clipped pieces (which can be
+// several separate shapes with holes, not one editable outline).
+// Returns the number of pieces (0 = no overlap).
+function buildWetlandEnhancement(we, id, ring, label, col, num) {
+  var pieces = clipDrawnPolygonToExistingWetlands(we, ring);
+  var totalValueM = 0;
+  pieces.forEach(function(p){
+    var m2 = geoAreaM2(p.outer);
+    p.holes.forEach(function(h){ m2 -= geoAreaM2(h); });
+    totalValueM += Math.max(0, m2);
+  });
+  var enhLayer = pieces.length
+    ? L.polygon(pieces.map(function(p){ return [p.outer].concat(p.holes); }), {color:col, fillColor:col, fillOpacity:.2, weight:2, interactive:true}).bindTooltip(label).addTo(map)
+    : null;
+  var owner = sowOwner(we, id);
+  owner.sowLayers[id] = {layer:enhLayer, valueM:totalValueM, acres:totalValueM * 0.000247105, geo:'polygon', label:label,
+    _pts:null, _noOverlap: pieces.length===0, _drawnPts: ring.slice()};
+  if (enhLayer) owner.sowLayers[id]._labelMarker = addFPMultiLabelMarker(enhLayer, num, col);
+  return pieces.length;
 }
 
 function finishSOWDraw() {
@@ -3642,18 +3701,10 @@ function finishSOWDraw() {
   // Wetland Enhancement polygons get clipped to existing wetland extent instead of
   // being committed as a plain drawn polygon — handle that here and return early.
   if (enhRef && enhRef.key === 'fp_wetland_enhance' && d.geo === 'polygon') {
-    var pieces = clipDrawnPolygonToExistingWetlands(we, pts);
-    var totalAcres = 0, totalValueM = 0;
-    pieces.forEach(function(p){ totalValueM += geoAreaM2(p); totalAcres += geoArea(p); });
-    var enhLayer = pieces.length
-      ? L.polygon(pieces.map(function(p){ return [p]; }), {color:col, fillColor:col, fillOpacity:.2, weight:2, interactive:true}).bindTooltip(d.label).addTo(map)
-      : null;
-    var enhOwner = sowOwner(we, d.id);
-    enhOwner.sowLayers[d.id] = {layer:enhLayer, valueM:totalValueM, acres:totalAcres, geo:'polygon', label:d.label, _pts:null, _noOverlap: pieces.length===0};
-    if (enhLayer) enhOwner.sowLayers[d.id]._labelMarker = addFPMultiLabelMarker(enhLayer, enhRef.idx + 1, col);
+    var enhPieces = buildWetlandEnhancement(we, d.id, pts, d.label, col, enhRef.idx + 1);
     sowDrawing = null;
     document.getElementById('mapwrap').classList.remove('drawing');
-    setMapHint(pieces.length ? '' : 'That area didn\'t overlap any existing wetland area');
+    setMapHint(enhPieces ? '' : 'That area didn\'t overlap any existing wetland area');
     updateSOWCalcs(); renderLegend();
     if (wizardMode) wizardRefreshIfActive();
     return;
@@ -4512,11 +4563,27 @@ function startPolyEdit(id) {
 function startFPMultiPolyEdit(key, id) {
   var we = getActiveWE(); if (!we) return;
   var owner = sowOwner(we, id);
-  var d = owner.sowLayers[id]; if (!d || !d.layer) return;
+  var d = owner.sowLayers[id];
+  // An enhancement edited off every wetland has no clipped layer left, but its
+  // drawn outline (_drawnPts) is still there to edit back.
+  if (!d || (!d.layer && !(key === 'fp_wetland_enhance' && d._drawnPts))) return;
   if (lineEditing) cancelLineEdit();
   ppDrawing = null; sowDrawing = null; pendingStructPoint = null; drawPts = []; clearPreview();
   document.getElementById('mapwrap').classList.remove('drawing');
   setMapHint('');
+  if (key === 'fp_wetland_enhance') {
+    // The enhancement on the map is the clipped result (a multipolygon, maybe with
+    // holes), which the vertex handles can't edit. Edit the outline the user drew
+    // instead, as a dashed stand-in; commitLineEdit re-clips it on finish.
+    var drawn = d._drawnPts || d.layer.getLatLngs()[0][0];
+    var stand = L.polygon(drawn.slice(), {color: WETLAND_COLOR.enhance, weight: 2, dashArray: '6 4', fillOpacity: 0.05, interactive: false}).addTo(map);
+    lineEditing = {type: 'sow-poly', id: id, weId: activeWEId, layer: stand, fpMultiKey: key, enhanceRedo: true};
+    buildPolyEditHandles(stand, stand.getLatLngs()[0]);
+    setMapHint('Editing the outline you drew. It\'s trimmed to existing wetlands, without islands, when you finish');
+    document.getElementById('edit-done-bar').style.display = 'flex'; document.getElementById('mapwrap').classList.add('editing'); repositionMapOverlays();
+    if (wizardMode) renderWizardStep();
+    return;
+  }
   lineEditing = {type: 'sow-poly', id: id, weId: activeWEId, layer: d.layer, fpMultiKey: key};
   var ring = d.layer.getLatLngs();
   if (ring.length && Array.isArray(ring[0])) ring = ring[0];
@@ -5181,7 +5248,8 @@ function commitLineEdit(skipReachConfirm) {
   // Determine geo type for clipping: fp_left/fp_right are polygon-area lines, others are lines
   var editGeo = (lineEditing.id==='fp_left'||lineEditing.id==='fp_right') ? 'line' : 'line';
   var NO_CLIP_EDIT = {perimeter:1, ch_width:1};
-  if (!NO_CLIP_EDIT[lineEditing.id]) {
+  var enhanceRedo = !!lineEditing.enhanceRedo; // perimeter-clipped as a polygon below instead
+  if (!NO_CLIP_EDIT[lineEditing.id] && !enhanceRedo) {
     var clippedPts = clipPtsToPerimeter(we, pts, editGeo);
     if (clippedPts && clippedPts.length >= 2) {
       pts = clippedPts;
@@ -5240,7 +5308,17 @@ function commitLineEdit(skipReachConfirm) {
     // when they were drawn/last redone.
     var sowPolyOwner = sowOwner(we, id);
     var sd = sowPolyOwner.sowLayers[id];
-    if (sd) {
+    if (sd && enhanceRedo) {
+      // Wetland Enhancement: swap the old clipped result for one re-clipped from
+      // the edited outline (see startFPMultiPolyEdit / buildWetlandEnhancement).
+      map.removeLayer(layer);
+      if (sd.layer) map.removeLayer(sd.layer);
+      if (sd._labelMarker) map.removeLayer(sd._labelMarker);
+      var enhEditRef = findFPMultiRef(we, id);
+      var editedRing = clipPtsToPerimeter(we, pts, 'polygon') || pts;
+      var nPieces = buildWetlandEnhancement(we, id, editedRing, sd.label, WETLAND_COLOR.enhance, enhEditRef ? enhEditRef.idx + 1 : 1);
+      setMapHint(nPieces ? '' : 'That area doesn\'t overlap any existing wetland area');
+    } else if (sd) {
       sd.valueM = polyNetAreaM2(sd.layer, pts);
       sd.acres = sd.valueM * 0.000247105;
       // The numbered map badge (addFPMultiLabelMarker) is a plain marker dropped at
@@ -9922,6 +10000,9 @@ function geoArea(pts){return geoAreaM2(pts)*0.000247105;}
 // would overstate area and drop the holes on a plain setLatLngs(outer).
 function polyHoleRings(layer) {
   var lls = layer ? layer.getLatLngs() : [];
+  // A multipolygon ([[outer, holes...], [outer, holes...]]) isn't one outline
+  // plus holes — its later entries are separate parts, not holes.
+  if (lls.length && Array.isArray(lls[0]) && Array.isArray(lls[0][0])) return [];
   return (lls.length > 1 && Array.isArray(lls[0])) ? lls.slice(1) : [];
 }
 function polyNetAreaM2(layer, outerPts) {
