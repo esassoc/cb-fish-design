@@ -7,9 +7,15 @@
 // still does this. Here gh-pages runs with `add: true` (skip that removal),
 // and beforeAdd removes only the files the new build no longer has, in batches.
 //
-// Usage (after `astro build`; `npm run deploy` does both):
-//   node scripts/deploy-gh-pages.mjs -m "Deploy the thing (esassoc/cb-fish-design#123)"
-//   node scripts/deploy-gh-pages.mjs --dry-run   # commit in gh-pages' cache only, no push
+// Usage:
+//   npm run deploy -- -m "Deploy the thing (esassoc/cb-fish-design#123)"
+//   npm run deploy -- --dry-run   # commit in gh-pages' cache only, no push
+// predeploy runs `handoff check && astro build` first. Keep the build there,
+// not chained in front of this script in "deploy": on Windows, npm escapes the
+// arguments for cmd.exe, and after `astro build && ...` (astro is a .cmd shim)
+// that escaping survives, so the -m message arrived as "^Deploy^ the^ thing^ ...".
+// Running this script directly (`node scripts/deploy-gh-pages.mjs ...`) also
+// works, but builds nothing: run `astro build` first.
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
