@@ -80,15 +80,6 @@ export const prototypes: Prototype[] = [
     status: 'in-progress',
   },
   {
-    slug: 'rme-work-elements',
-    title: 'RM&E landing page',
-    description:
-      "The landing page for RM&E reporting — what BPA's research, monitoring, and evaluation work is and why it exists, then a sub-nav into the views and admin screens underneath it.",
-    route: '/rme-reporting',
-    createdAt: '2026-07-23',
-    status: 'in-progress',
-  },
-  {
     slug: 'crs-commitments',
     title: 'BiOp landing page',
     description:
@@ -125,6 +116,15 @@ export const prototypes: Prototype[] = [
     status: 'in-progress',
   },
   // --- Past explorations (live) ---
+  {
+    slug: 'rme-work-elements',
+    title: 'RM&E landing page',
+    description:
+      "The landing page for RM&E reporting — what BPA's research, monitoring, and evaluation work is and why it exists, then a sub-nav into the views and admin screens underneath it.",
+    route: '/rme-reporting',
+    createdAt: '2026-07-23',
+    status: 'live',
+  },
   {
     slug: 'vendor-dashboard',
     title: 'Vendor dashboard',
