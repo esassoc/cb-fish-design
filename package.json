@@ -9,7 +9,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "predeploy": "handoff check",
-    "deploy": "astro build && gh-pages -d dist --dotfiles",
+    "deploy": "astro build && node scripts/deploy-gh-pages.mjs",
     "handoff:all": "handoff all",
     "doctor": "node ../ecology/scripts/doctor.mjs",
     "handoff:changed": "handoff all --changed",
