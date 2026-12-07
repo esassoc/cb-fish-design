@@ -26,6 +26,15 @@ export interface Prototype {
 export const prototypes: Prototype[] = [
   // --- Active prototypes (in progress) ---
   {
+    slug: 'soy',
+    title: 'Start-of-year (SOY) budgets',
+    description:
+      'The recommended future state of SOY: a cycle overview with next actions by role, a setup wizard, a projects workspace with a side panel, final decisions, transfers with reconciliation, close-out, and activity.',
+    route: '/soy',
+    createdAt: '2026-11-23',
+    status: 'in-progress',
+  },
+  {
     slug: 'project-nav',
     title: 'Project header navigation',
     description:
@@ -89,15 +98,6 @@ export const prototypes: Prototype[] = [
     status: 'in-progress',
   },
   {
-    slug: 'rme-work-elements',
-    title: 'RM&E landing page',
-    description:
-      "The landing page for RM&E reporting — what BPA's research, monitoring, and evaluation work is and why it exists, then a sub-nav into the views and admin screens underneath it.",
-    route: '/rme-reporting',
-    createdAt: '2026-07-23',
-    status: 'in-progress',
-  },
-  {
     slug: 'crs-commitments',
     title: 'BiOp landing page',
     description:
@@ -134,6 +134,15 @@ export const prototypes: Prototype[] = [
     status: 'in-progress',
   },
   // --- Past explorations (live) ---
+  {
+    slug: 'rme-work-elements',
+    title: 'RM&E landing page',
+    description:
+      "The landing page for RM&E reporting — what BPA's research, monitoring, and evaluation work is and why it exists, then a sub-nav into the views and admin screens underneath it.",
+    route: '/rme-reporting',
+    createdAt: '2026-07-23',
+    status: 'live',
+  },
   {
     slug: 'vendor-dashboard',
     title: 'Vendor dashboard',
