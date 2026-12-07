@@ -803,6 +803,12 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 .wz-group-head { font-size: 11px; font-weight: var(--typography-font-weight-bold); color: var(--color-content-default-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
 .wz-group-head.divided { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--color-border-default-subtle); }
 
+/* esa-select's option list is exactly as wide as its button, and the button is
+   only as wide as its text — a short "Select" placeholder left the list too narrow
+   for "Boulders" or "Perennial" (worse once a scrollbar takes its share). A
+   minimum width on the host keeps every option on one line. */
+esa-select.wz-substrate-sel, esa-select.wz-sc-flow-sel { min-width: 9rem; }
+
 /* Metric rows */
 .wz-metric-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: var(--color-background-elevation-raised); border: 1px solid var(--color-border-default-subtle); border-radius: 4px; margin-bottom: 6px; }
 .wz-metric-row[onmouseenter]:hover { background: var(--color-background-brand-subtle); border-color: var(--color-border-default-strong); }

@@ -10520,8 +10520,12 @@ function renderWizardStep() {
     } else if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
       if (subSel) {
-        subSel.options = ['', 'Silt', 'Sand', 'Gravel', 'Cobble', 'Boulders', 'Bedrock']
-          .map(function(o){ return {label: o || '— Select —', value: o}; });
+        // "Select" is the placeholder, not an option: a "— Select —" option wrapped
+        // onto three lines in esa-select's list (as wide as its button) and made
+        // the first row much taller than the rest. See .wz-substrate-sel in map-sow.css.
+        subSel.placeholder = 'Select';
+        subSel.options = ['Silt', 'Sand', 'Gravel', 'Cobble', 'Boulders', 'Bedrock']
+          .map(function(o){ return {label: o, value: o}; });
         var subD = we.ppData['substrate'];
         subSel.value = (subD && subD.value) || '';
       }
@@ -10537,7 +10541,8 @@ function renderWizardStep() {
       var scReachesForSel = we.scReaches || [];
       bodyPanel.querySelectorAll('esa-select.wz-sc-flow-sel').forEach(function(sel){
         var r = scReachesForSel.filter(function(x){ return x.id === sel.dataset.reachId; })[0];
-        sel.options = [{label:'— Select —', value:''}, {label:'Perennial', value:'Perennial'}, {label:'Seasonal', value:'Seasonal'}];
+        sel.placeholder = 'Select'; // placeholder, not a "— Select —" option (see substrate above)
+        sel.options = [{label:'Perennial', value:'Perennial'}, {label:'Seasonal', value:'Seasonal'}];
         sel.value = (r && r.flowType) || '';
       });
     }
