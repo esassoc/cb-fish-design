@@ -476,8 +476,8 @@ function clearColorTokenCache() { _colorTokenCache = {}; }
 
 // ── State ─────────────────────────────────────────────────────────────────
 var map;
-var refImage = null;         // {overlay, bounds, opacity, rotation, fileName, naturalW, naturalH, locked}
-var refImagePositioning = false;
+var refImages = [];          // [{id, overlay, bounds, opacity, rotation, fileName, naturalW, naturalH, locked, visible}] — bottom to top
+var refImagePositioning = null; // the refImages entry being positioned, or null
 var refImageHandles = {};    // {nw,ne,se,sw: L.circleMarker} — only populated while positioning
 var workElements = [];  // [{id, name, types[], ppData{}, sowLayers{}, structures{}, inputVals{}}]
 var activeWEId = null;
@@ -771,11 +771,21 @@ window.onload = function() {
     }
     buildLayerPanel();
 
+    // Cap the panel at the map's remaining height so it scrolls instead of running
+    // off the bottom of the map — each reference image adds a full entry to it.
+    function fitLayerPanel() {
+      if (panel.style.display === 'none') return;
+      var mapRect = document.getElementById('map').getBoundingClientRect();
+      var top = panel.getBoundingClientRect().top;
+      panel.style.maxHeight = Math.max(160, mapRect.bottom - top - 12) + 'px';
+    }
     btn.onclick = function() {
       var open = panel.style.display !== 'none';
       panel.style.display = open ? 'none' : 'block';
       btn.setAttribute('aria-expanded', !open);
+      fitLayerPanel();
     };
+    map.on('resize', fitLayerPanel);
     document.addEventListener('click', function(e) {
       if (!e.target.closest('.layer-control-container')) panel.style.display='none';
     });
@@ -4894,28 +4904,48 @@ function _panShapeMapMousedown(e) {
   document.addEventListener('mouseup', onUp);
 }
 
-// ── Reference image layer ───────────────────────────────────────────────────
-// A single user-uploaded image (site plan, sketch, aerial photo) used as tracing
-// paper under the drawing tools. No georeferencing — the user drags/resizes it
-// by eye against the basemap, then locks it so map clicks pass through to drawing.
-function handleRefImageFile(file) {
-  if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function(e) {
-    var dataUrl = e.target.result;
-    var img = new Image();
-    img.onload = function() {
-      createRefImageOverlay(dataUrl, img.naturalWidth, img.naturalHeight, file.name);
-    };
-    img.src = dataUrl;
+// ── Reference image layers ──────────────────────────────────────────────────
+// User-uploaded images (site plans, sketches, aerial photos) used as tracing paper
+// under the drawing tools. Any number can be loaded; each has its own visibility,
+// opacity, rotation and position. No georeferencing — the user drags/resizes an
+// image by eye against the basemap, then locks it so map clicks pass through to
+// drawing. Only one image is in positioning mode at a time (refImagePositioning).
+// Images added later sit on top of earlier ones.
+var refImageSeq = 0;
+
+function handleRefImageFiles(files) {
+  files = Array.prototype.slice.call(files || []);
+  if (!files.length) return;
+  var settled = 0, created = [], failed = [];
+  var done = function() {
+    if (++settled < files.length) return;
+    if (failed.length) setMapHint('Couldn\'t open ' + failed.join(', ') + ' as an image');
+    // Open positioning on the last image of the batch (the one on top).
+    var last = created.filter(Boolean).pop();
+    if (last) enterRefImagePositionMode(last);
   };
-  reader.readAsDataURL(file);
+  files.forEach(function(file, i) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var dataUrl = e.target.result;
+      var img = new Image();
+      img.onload = function() {
+        // Offset each new image a little so several added at once don't stack exactly.
+        var offset = (refImages.length % 6) * 24;
+        created[i] = createRefImageOverlay(dataUrl, img.naturalWidth, img.naturalHeight, file.name, offset);
+        done();
+      };
+      img.onerror = function() { failed.push(file.name); done(); };
+      img.src = dataUrl;
+    };
+    reader.onerror = function() { failed.push(file.name); done(); };
+    reader.readAsDataURL(file);
+  });
 }
 
-function createRefImageOverlay(dataUrl, natW, natH, fileName) {
-  if (refImage) removeRefImage();
+function createRefImageOverlay(dataUrl, natW, natH, fileName, offsetPx) {
   var mapSize = map.getSize();
-  var centerPt = map.latLngToContainerPoint(map.getCenter());
+  var centerPt = map.latLngToContainerPoint(map.getCenter()).add(L.point(offsetPx || 0, offsetPx || 0));
   var targetW = Math.min(mapSize.x, mapSize.y) * 0.6;
   var targetH = targetW * (natH / natW);
   var nw = map.containerPointToLatLng(L.point(centerPt.x - targetW / 2, centerPt.y - targetH / 2));
@@ -4925,14 +4955,17 @@ function createRefImageOverlay(dataUrl, natW, natH, fileName) {
   var imgEl = overlay.getElement();
   if (imgEl) imgEl.style.pointerEvents = 'none'; // starts locked; enterRefImagePositionMode() opens it up
 
-  refImage = {
+  var ri = {
+    id: 'refimg-' + (++refImageSeq),
     overlay: overlay, bounds: bounds, opacity: 0.85, rotation: 0,
     fileName: fileName, naturalW: natW, naturalH: natH, locked: true, visible: true
   };
-  applyRefImageTransform();
-  if (!refImageZoomHandlerAttached) { map.on('zoom viewreset', applyRefImageTransform); refImageZoomHandlerAttached = true; }
-  attachRefImageBodyDrag();
-  enterRefImagePositionMode();
+  refImages.push(ri);
+  applyRefImageTransform(ri);
+  bumpRefImageZoomHandler();
+  attachRefImageBodyDrag(ri);
+  renderRefImageSection();
+  return ri;
 }
 
 // Leaflet's ImageOverlay positions its own <img> via L.DomUtil.setPosition(), which
@@ -4941,23 +4974,37 @@ function createRefImageOverlay(dataUrl, natW, natH, fileName) {
 // next drag, resize, or map move. Instead we always recompute the combined transform
 // from Leaflet's own last-applied position (img._leaflet_pos, a stable Leaflet
 // internal) plus our rotation, and call this after anything that could trigger either.
-var refImageZoomHandlerAttached = false;
-function applyRefImageTransform() {
-  if (!refImage) return;
-  var imgEl = refImage.overlay.getElement();
+// Each ImageOverlay re-positions its <img> in its own 'zoom'/'viewreset' listener,
+// and listeners run in the order they were added — so the rotation re-apply must
+// be (re)registered AFTER every overlay is added, or a later image's own reset
+// stomps its rotation on the next zoom. bumpRefImageZoomHandler() moves it last.
+function reapplyAllRefImageTransforms() { refImages.forEach(function(r){ applyRefImageTransform(r); }); }
+function bumpRefImageZoomHandler() {
+  map.off('zoom viewreset', reapplyAllRefImageTransforms);
+  map.on('zoom viewreset', reapplyAllRefImageTransforms);
+}
+function applyRefImageTransform(ri) {
+  if (!ri) return;
+  var imgEl = ri.overlay.getElement();
   if (!imgEl) return;
   var pos = imgEl._leaflet_pos;
   var translate = pos ? 'translate3d(' + pos.x + 'px,' + pos.y + 'px,0)' : '';
   imgEl.style.transformOrigin = 'center center';
-  imgEl.style.transform = translate + (refImage.rotation ? ' rotate(' + refImage.rotation + 'deg)' : '');
+  imgEl.style.transform = translate + (ri.rotation ? ' rotate(' + ri.rotation + 'deg)' : '');
 }
 
-function attachRefImageBodyDrag() {
-  if (!refImage) return;
-  var el = refImage.overlay.getElement();
+function setRefImageBounds(ri, newBounds) {
+  ri.bounds = newBounds;
+  ri.overlay.setBounds(newBounds);
+  applyRefImageTransform(ri);
+  positionRefImageHandles(ri);
+}
+
+function attachRefImageBodyDrag(ri) {
+  var el = ri.overlay.getElement();
   if (!el) return;
   L.DomEvent.on(el, 'mousedown', function(e) {
-    if (e.button !== 0 || refImage.locked) return;
+    if (e.button !== 0 || ri.locked) return;
     L.DomEvent.stop(e);
     map.dragging.disable();
     document.body.style.userSelect = 'none';
@@ -4966,15 +5013,11 @@ function attachRefImageBodyDrag() {
       var cur = map.mouseEventToLatLng(domEvt);
       var dLat = cur.lat - start.lat, dLng = cur.lng - start.lng;
       start = cur;
-      var b = refImage.bounds;
-      var newBounds = L.latLngBounds(
+      var b = ri.bounds;
+      setRefImageBounds(ri, L.latLngBounds(
         L.latLng(b.getSouth() + dLat, b.getWest() + dLng),
         L.latLng(b.getNorth() + dLat, b.getEast() + dLng)
-      );
-      refImage.bounds = newBounds;
-      refImage.overlay.setBounds(newBounds);
-      applyRefImageTransform();
-      positionRefImageHandles();
+      ));
     };
     var onUp = function() {
       document.removeEventListener('mousemove', onMove);
@@ -4998,10 +5041,11 @@ function refImageCorners(bounds) {
   };
 }
 
-function buildRefImageHandles() {
+// Corner handles exist only for the image being positioned.
+function buildRefImageHandles(ri) {
   clearRefImageHandles();
-  if (!refImage) return;
-  var corners = refImageCorners(refImage.bounds);
+  if (!ri) return;
+  var corners = refImageCorners(ri.bounds);
   Object.keys(corners).forEach(function(key) {
     var h = L.circleMarker(corners[key], {
       radius: 7, color: '#1a7abf', weight: 2, fillColor: '#fff', fillOpacity: 1,
@@ -5013,9 +5057,9 @@ function buildRefImageHandles() {
       L.DomEvent.stop(e);
       map.dragging.disable();
       document.body.style.userSelect = 'none';
-      var aspect = refImage.naturalW / refImage.naturalH;
+      var aspect = ri.naturalW / ri.naturalH;
       var onMove = function(domEvt) {
-        var anchorLatLng = refImageCorners(refImage.bounds)[REF_IMG_OPPOSITE_CORNER[key]];
+        var anchorLatLng = refImageCorners(ri.bounds)[REF_IMG_OPPOSITE_CORNER[key]];
         var anchorPt = map.latLngToContainerPoint(anchorLatLng);
         var curPt = map.mouseEventToContainerPoint(domEvt);
         var dx = curPt.x - anchorPt.x, dy = curPt.y - anchorPt.y;
@@ -5023,11 +5067,7 @@ function buildRefImageHandles() {
         if (Math.abs(dy) > h2) { h2 = Math.abs(dy); w = h2 * aspect; }
         var signX = dx < 0 ? -1 : 1, signY = dy < 0 ? -1 : 1;
         var newCornerLatLng = map.containerPointToLatLng(L.point(anchorPt.x + signX * w, anchorPt.y + signY * h2));
-        var newBounds = L.latLngBounds(anchorLatLng, newCornerLatLng);
-        refImage.bounds = newBounds;
-        refImage.overlay.setBounds(newBounds);
-        applyRefImageTransform();
-        positionRefImageHandles();
+        setRefImageBounds(ri, L.latLngBounds(anchorLatLng, newCornerLatLng));
       };
       var onUp = function() {
         document.removeEventListener('mousemove', onMove);
@@ -5042,9 +5082,9 @@ function buildRefImageHandles() {
   });
 }
 
-function positionRefImageHandles() {
-  if (!refImage) return;
-  var corners = refImageCorners(refImage.bounds);
+function positionRefImageHandles(ri) {
+  if (!ri || ri !== refImagePositioning) return;
+  var corners = refImageCorners(ri.bounds);
   Object.keys(corners).forEach(function(key) {
     if (refImageHandles[key]) refImageHandles[key].setLatLng(corners[key]);
   });
@@ -5057,13 +5097,18 @@ function clearRefImageHandles() {
   refImageHandles = {};
 }
 
-function enterRefImagePositionMode() {
-  if (!refImage) return;
-  refImagePositioning = true;
-  refImage.locked = false;
-  var imgEl = refImage.overlay.getElement();
-  if (imgEl) { imgEl.style.pointerEvents = 'auto'; imgEl.style.cursor = 'move'; }
-  buildRefImageHandles();
+function setRefImageInteractive(ri, on) {
+  var imgEl = ri.overlay.getElement();
+  if (imgEl) { imgEl.style.pointerEvents = on ? 'auto' : 'none'; imgEl.style.cursor = on ? 'move' : ''; }
+}
+
+function enterRefImagePositionMode(ri) {
+  if (!ri) return;
+  if (refImagePositioning && refImagePositioning !== ri) finishRefImagePositioning();
+  refImagePositioning = ri;
+  ri.locked = false;
+  setRefImageInteractive(ri, true);
+  buildRefImageHandles(ri);
   var bar = document.getElementById('ref-image-position-bar');
   if (bar) bar.classList.add('visible');
   document.getElementById('mapwrap').classList.add('positioning-ref-image');
@@ -5071,12 +5116,14 @@ function enterRefImagePositionMode() {
   renderRefImageSection();
 }
 
+// Called with no argument from the positioning bar's Done button and on wizard
+// step changes: it finishes whichever image is being positioned.
 function finishRefImagePositioning() {
-  if (!refImage) return;
-  refImagePositioning = false;
-  refImage.locked = true;
-  var imgEl = refImage.overlay.getElement();
-  if (imgEl) { imgEl.style.pointerEvents = 'none'; imgEl.style.cursor = ''; }
+  var ri = refImagePositioning;
+  if (!ri) return;
+  refImagePositioning = null;
+  ri.locked = true;
+  setRefImageInteractive(ri, false);
   clearRefImageHandles();
   var bar = document.getElementById('ref-image-position-bar');
   if (bar) bar.classList.remove('visible');
@@ -5084,82 +5131,58 @@ function finishRefImagePositioning() {
   renderRefImageSection();
 }
 
-function removeRefImage() {
-  if (!refImage) return;
-  if (refImagePositioning) finishRefImagePositioning();
-  map.removeLayer(refImage.overlay);
-  refImage = null;
+function removeRefImage(ri) {
+  if (!ri) return;
+  if (refImagePositioning === ri) finishRefImagePositioning();
+  map.removeLayer(ri.overlay);
+  refImages = refImages.filter(function(x){ return x !== ri; });
   renderRefImageSection();
 }
 
-function setRefImageOpacity(v) {
-  if (!refImage) return;
-  refImage.opacity = v;
-  refImage.overlay.setOpacity(v);
+function setRefImageOpacity(ri, v) {
+  ri.opacity = v;
+  ri.overlay.setOpacity(v);
 }
 
-function setRefImageRotation(deg) {
-  if (!refImage) return;
-  refImage.rotation = deg;
-  applyRefImageTransform();
+function setRefImageRotation(ri, deg) {
+  ri.rotation = deg;
+  applyRefImageTransform(ri);
 }
 
-function setRefImageVisible(v) {
-  if (!refImage) return;
-  refImage.visible = v;
+function setRefImageVisible(ri, v) {
+  ri.visible = v;
   if (v) {
-    refImage.overlay.addTo(map); // Leaflet rebuilds the <img> on re-add, so re-apply lock state + drag + rotation
-    var imgEl = refImage.overlay.getElement();
-    if (imgEl) {
-      imgEl.style.pointerEvents = refImage.locked ? 'none' : 'auto';
-      imgEl.style.cursor = refImage.locked ? '' : 'move';
-    }
-    applyRefImageTransform();
-    attachRefImageBodyDrag();
+    // Leaflet rebuilds the <img> on re-add, so re-apply lock state + drag + rotation.
+    // Re-adding also puts it on top of the other images.
+    ri.overlay.addTo(map);
+    bumpRefImageZoomHandler();
+    setRefImageInteractive(ri, !ri.locked);
+    applyRefImageTransform(ri);
+    attachRefImageBodyDrag(ri);
   } else {
-    if (refImagePositioning) finishRefImagePositioning();
-    map.removeLayer(refImage.overlay);
+    if (refImagePositioning === ri) finishRefImagePositioning();
+    map.removeLayer(ri.overlay);
   }
   renderRefImageSection();
 }
 
-function renderRefImageSection() {
-  var wrap = document.getElementById('ref-image-section');
-  if (!wrap) return;
-  wrap.innerHTML = '';
-
-  var title = document.createElement('div');
-  title.className = 'layer-section-title';
-  title.textContent = 'Reference image';
-  title.style.marginTop = '8px';
-  wrap.appendChild(title);
-
-  if (!refImage) {
-    var uploader = document.createElement('esa-file-upload');
-    uploader.setAttribute('label', 'Upload reference image');
-    uploader.setAttribute('accept', 'image/png,image/jpeg,image/webp,image/gif');
-    uploader.setAttribute('max-size-mb', '20');
-    uploader.addEventListener('change', function(e) {
-      var files = e.detail && e.detail.files;
-      if (files && files[0]) handleRefImageFile(files[0]);
-    });
-    wrap.appendChild(uploader);
-    return;
-  }
+function renderRefImageItem(ri) {
+  var item = document.createElement('div');
+  item.className = 'ref-img-item';
 
   var row = document.createElement('label');
   row.className = 'layer-row ref-img-row';
   var visCb = document.createElement('input');
   visCb.type = 'checkbox';
-  visCb.checked = refImage.visible;
-  visCb.onchange = function() { setRefImageVisible(visCb.checked); };
+  visCb.checked = ri.visible;
+  visCb.onchange = function() { setRefImageVisible(ri, visCb.checked); };
   row.appendChild(visCb);
   var nameSpan = document.createElement('span');
   nameSpan.className = 'ref-img-filename';
-  nameSpan.textContent = refImage.fileName;
-  nameSpan.title = refImage.fileName;
+  nameSpan.textContent = ri.fileName;
+  nameSpan.title = ri.fileName;
   row.appendChild(nameSpan);
-  wrap.appendChild(row);
+  item.appendChild(row);
 
   var opSlider = document.createElement('esa-range-slider');
   opSlider.className = 'layer-opacity-slider';
@@ -5168,9 +5191,9 @@ function renderRefImageSection() {
   opSlider.setAttribute('max', '100');
   opSlider.setAttribute('step', '5');
   opSlider.setAttribute('size', 'sm');
-  opSlider.value = Math.round(refImage.opacity * 100);
-  opSlider.addEventListener('change', function(e) { setRefImageOpacity(e.detail.value / 100); });
-  wrap.appendChild(opSlider);
+  opSlider.value = Math.round(ri.opacity * 100);
+  opSlider.addEventListener('change', function(e) { setRefImageOpacity(ri, e.detail.value / 100); });
+  item.appendChild(opSlider);
 
   var rotSlider = document.createElement('esa-range-slider');
   rotSlider.className = 'layer-opacity-slider';
@@ -5179,21 +5202,22 @@ function renderRefImageSection() {
   rotSlider.setAttribute('max', '180');
   rotSlider.setAttribute('step', '1');
   rotSlider.setAttribute('size', 'sm');
-  rotSlider.value = refImage.rotation || 0;
-  rotSlider.addEventListener('change', function(e) { setRefImageRotation(e.detail.value); });
-  wrap.appendChild(rotSlider);
+  rotSlider.value = ri.rotation || 0;
+  rotSlider.addEventListener('change', function(e) { setRefImageRotation(ri, e.detail.value); });
+  item.appendChild(rotSlider);
 
   var actions = document.createElement('div');
   actions.className = 'ref-img-actions-row';
 
+  var positioning = refImagePositioning === ri;
   var repoBtn = document.createElement('button');
   repoBtn.type = 'button';
   repoBtn.className = 'ref-img-action-btn';
-  repoBtn.textContent = refImagePositioning ? 'Positioning…' : 'Reposition';
-  repoBtn.disabled = refImagePositioning;
+  repoBtn.textContent = positioning ? 'Positioning…' : 'Reposition';
+  repoBtn.disabled = positioning;
   repoBtn.onclick = function() {
-    if (!refImage.visible) setRefImageVisible(true);
-    enterRefImagePositionMode();
+    if (!ri.visible) setRefImageVisible(ri, true);
+    enterRefImagePositionMode(ri);
     var panel = document.getElementById('layer-panel');
     if (panel) panel.style.display = 'none';
   };
@@ -5203,10 +5227,45 @@ function renderRefImageSection() {
   removeBtn.type = 'button';
   removeBtn.className = 'ref-img-action-btn ref-img-action-btn--danger';
   removeBtn.textContent = 'Remove';
-  removeBtn.onclick = function() { removeRefImage(); };
+  removeBtn.onclick = function() { removeRefImage(ri); };
   actions.appendChild(removeBtn);
 
-  wrap.appendChild(actions);
+  item.appendChild(actions);
+  return item;
+}
+
+function renderRefImageSection() {
+  var wrap = document.getElementById('ref-image-section');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+
+  var title = document.createElement('div');
+  title.className = 'layer-section-title';
+  title.textContent = 'Reference images';
+  title.style.marginTop = '8px';
+  wrap.appendChild(title);
+
+  refImages.forEach(function(ri) { wrap.appendChild(renderRefImageItem(ri)); });
+
+  // The uploader stays below the list so more images can be added at any time;
+  // `multiple` lets several be picked or dropped at once.
+  var uploader = document.createElement('esa-file-upload');
+  uploader.setAttribute('label', refImages.length ? 'Add more reference images' : 'Upload reference images');
+  uploader.setAttribute('accept', 'image/png,image/jpeg,image/webp,image/gif');
+  uploader.setAttribute('max-size-mb', '20');
+  uploader.setAttribute('multiple', '');
+  // esa-file-upload's 'change' carries EVERY file it holds (it accumulates in
+  // multiple mode, and also fires when one is removed from its list), so only hand
+  // over files this uploader hasn't already passed on. It's rebuilt on each render,
+  // which normally clears it, but a file that fails to load leaves it in place.
+  var handed = [];
+  uploader.addEventListener('change', function(e) {
+    var files = ((e.detail && e.detail.files) || []).filter(function(f){ return handed.indexOf(f) < 0; });
+    handed = handed.concat(files);
+    if (files.length) handleRefImageFiles(files);
+  });
+  if (refImages.length) uploader.classList.add('ref-img-uploader--more');
+  wrap.appendChild(uploader);
 }
 
 // A vertex drag mutates the layer's geometry live \u2014 by the time editing ends there's
