@@ -307,6 +307,9 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
   min-width: 220px;
   max-width: 260px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  /* max-height is set on open from the map's height (fitLayerPanel in map-sow.js) */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .layer-section-title { font-size: 10px; font-weight: var(--typography-font-weight-bold); color: var(--color-content-default-knockout, #fff); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px; }
 .layer-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: rgba(255,255,255,0.75); cursor: pointer; padding: 2px 0; user-select: none; }
@@ -359,6 +362,10 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
   white-space: nowrap;
 }
 .ref-img-actions-row { display: flex; gap: 6px; }
+/* Several reference images stack as entries in the Layers panel: a hairline
+   between entries, and room above the "add more" uploader under the list. */
+.ref-img-item + .ref-img-item { border-top: 1px solid rgba(255,255,255,0.15); margin-top: 10px; padding-top: 8px; }
+#ref-image-section .ref-img-uploader--more { margin-top: 10px; }
 .ref-img-action-btn {
   flex: 1;
   background: rgba(255,255,255,0.08);
