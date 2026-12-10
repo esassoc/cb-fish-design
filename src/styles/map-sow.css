@@ -271,6 +271,10 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 /* ── Map layer controls ───────────────────────────────────────────────────── */
 .leaflet-interactive:focus { outline: none; }
 .layer-control-container { background: transparent; }
+/* The open Layers panel (top-right corner) runs the map's full height, so it draws
+   over the bottom-right zoom badge and scale bar instead of stopping above them —
+   Leaflet gives all four corners the same z-index, and the later corner won. */
+.leaflet-top.leaflet-right { z-index: 1001; }
 .layer-control-btn {
   background: var(--color-background-brand);
   color: var(--color-content-default-knockout, #fff);
@@ -307,10 +311,12 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
   min-width: 220px;
   max-width: 260px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-  /* max-height is set on open from the map's height (fitLayerPanel in map-sow.js) */
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Scrolls only when its contents outgrow the map (.layer-control-panel--scroll,
+     set by fitLayerPanel in map-sow.js). A scrolling panel clips the StreamNet
+     species list, which then needs a second scroll, so the list opens over the
+     map whenever the panel fits. */
 }
+.layer-control-panel--scroll { overflow-y: auto; overscroll-behavior: contain; }
 .layer-section-title { font-size: 10px; font-weight: var(--typography-font-weight-bold); color: var(--color-content-default-knockout, #fff); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px; }
 .layer-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: rgba(255,255,255,0.75); cursor: pointer; padding: 2px 0; user-select: none; }
 .layer-row input[type=radio], .layer-row input[type=checkbox] { accent-color: var(--cbf-blue-500); cursor: pointer; }
@@ -339,6 +345,9 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 /* ── Reference image layer — upload + reposition controls in the Layers panel ── */
 #ref-image-section esa-file-upload {
   display: block;
+  /* A tighter drop zone (its padding is --spacing-600 / --spacing-400) so the
+     Layers panel fits the map without scrolling. */
+  --spacing-600: var(--spacing-300, 12px);
   --color-background-field: transparent;
   --color-background-elevation-raised: transparent;
   --form-border-color: rgba(255,255,255,0.3);

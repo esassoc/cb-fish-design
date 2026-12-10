@@ -292,6 +292,29 @@ function streamnetSpeciesLabel(id) {
   return m ? m.label : '';
 }
 
+// An esa-select inside a scrolling container (the Layers panel) opens its list below
+// the field, and the list can run past the container's bottom edge — the user then
+// has to scroll the container AND the list. When the list opens, scroll the
+// container just enough to show all of it, so only the list itself scrolls.
+// esa-select fires no open event, so watch its shadow root for the list appearing.
+function revealSelectList(sel, scroller) {
+  var reveal = function() {
+    var list = sel.shadowRoot && sel.shadowRoot.querySelector('.dropdown');
+    if (!list) return;
+    var box = scroller.getBoundingClientRect();
+    var below = list.getBoundingClientRect().bottom - box.bottom + 8;
+    if (below <= 0) return;
+    // Never scroll the field itself out of the top of the container.
+    var fieldTop = sel.getBoundingClientRect().top - box.top;
+    scroller.scrollTop += Math.min(below, Math.max(0, fieldTop));
+  };
+  var watch = function() {
+    if (!sel.shadowRoot) return;
+    new MutationObserver(reveal).observe(sel.shadowRoot, {childList: true, subtree: true});
+  };
+  if (sel.shadowRoot) watch(); else customElements.whenDefined('esa-select').then(function(){ sel.updateComplete.then(watch); });
+}
+
 // Runs a distinct-values query against a StreamNet layer. Resolves to the features' attributes.
 function streamnetQuery(layerId, params) {
   var q = Object.assign({
@@ -755,10 +778,12 @@ window.onload = function() {
             map.closePopup();
             renderLegend();
           });
+          revealSelectList(speciesSel, panel);
         }
         cb.onchange = function() {
           if(cb.checked){ overlays[name].addTo(map); slider.style.display='block'; } else { map.removeLayer(overlays[name]); slider.style.display='none'; }
           if (speciesSel) { speciesSel.style.display = cb.checked ? 'block' : 'none'; if (!cb.checked) map.closePopup(); renderLegend(); }
+          fitLayerPanel();
         };
         row.appendChild(cb); row.appendChild(document.createTextNode(' '+name)); panel.appendChild(row);
         if (speciesSel) panel.appendChild(speciesSel);
@@ -775,10 +800,18 @@ window.onload = function() {
     // off the bottom of the map — each reference image adds a full entry to it.
     function fitLayerPanel() {
       if (panel.style.display === 'none') return;
-      var mapRect = document.getElementById('map').getBoundingClientRect();
-      var top = panel.getBoundingClientRect().top;
-      panel.style.maxHeight = Math.max(160, mapRect.bottom - top - 12) + 'px';
+      var bottom = document.getElementById('map').getBoundingClientRect().bottom;
+      var avail = Math.max(160, bottom - panel.getBoundingClientRect().top - 12);
+      // Measure at natural height (an open species list is absolutely positioned,
+      // so it doesn't count), and only scroll when the contents themselves don't fit.
+      panel.classList.remove('layer-control-panel--scroll');
+      panel.style.maxHeight = '';
+      if (panel.offsetHeight > avail) {
+        panel.classList.add('layer-control-panel--scroll');
+        panel.style.maxHeight = avail + 'px';
+      }
     }
+    window.fitLayerPanel = fitLayerPanel;
     btn.onclick = function() {
       var open = panel.style.display !== 'none';
       panel.style.display = open ? 'none' : 'block';
@@ -5266,6 +5299,7 @@ function renderRefImageSection() {
   });
   if (refImages.length) uploader.classList.add('ref-img-uploader--more');
   wrap.appendChild(uploader);
+  if (window.fitLayerPanel) window.fitLayerPanel();
 }
 
 // A vertex drag mutates the layer's geometry live \u2014 by the time editing ends there's
