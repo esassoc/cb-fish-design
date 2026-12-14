@@ -10721,11 +10721,9 @@ function wizardStepStatus(we, stepId) {
       return (logsDrawn || logsCount || (we.fpStructs && we.fpStructs.length > 0)) ? 'done' : 'pending';
     }
     case 'fp_reach_width': {
-      // Connectivity reach/width are auto-calculated from Secondary Channels now (no
-      // action possible on this step for that part) — "done" should reflect the one
-      // thing you can actually still do here: enter the bankfull connectivity fields.
-      var bfDone = ['fp-bankfull-ac','fp-bankfull-2x-ac'].some(function(k){ return we.sowLayers[k] && we.sowLayers[k].value; });
-      return bfDone ? 'done' : 'pending';
+      // Nothing to enter here (the post-project connectivity fields were removed
+      // per tester feedback): the width is calculated from secondary channels.
+      return scAvgWidthFt(we) !== null ? 'done' : 'pending';
     }
     case 'fp_grading': return (fpMultiHasAny(we,'grade') || (we.sowLayers['fp-grade'] && we.sowLayers['fp-grade'].valueM)) ? 'done' : 'pending';
     case 'fp_road': {
@@ -11904,9 +11902,6 @@ function wizardStepBody(we, step, idx) {
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Floodplain width at secondary channels (avg)</span><span class="wz-metric-val">'+Math.round(scAvgW)+' ft</span></div>';
         h += '<div class="wz-status done">&#10003; Calculated from secondary channel data.</div>';
       }
-      h += '<div class="wz-group-head divided">Post-project connectivity</div>';
-      h += wzFPInputRow(we, 'fp-bankfull-ac', 'Floodplain area connected below bankfull (ac)');
-      h += wzFPInputRow(we, 'fp-bankfull-2x-ac', 'Floodplain area connected below 2x bankfull (ac)');
       break;
     }
 
@@ -13001,8 +12996,6 @@ function openSOW() {
       });
       var scWidthFt = scAvgWidthFt(we);
       h+='<tr><td>Floodplain width at secondary channels (avg)</td><td>calc</td><td>'+(scWidthFt!==null ? Math.round(scWidthFt)+' ft' : wAvg2(['fpw1','fpw2','fpw3']))+'</td></tr>';
-      h+='<tr><td>Post-project floodplain area connected below bankfull</td><td>entered</td><td>'+(wVal2('fp-bankfull-ac')!=='—'?wVal2('fp-bankfull-ac')+' acres':'—')+'</td></tr>';
-      h+='<tr><td>Post-project floodplain area connected below 2x bankfull</td><td>entered</td><td>'+(wVal2('fp-bankfull-2x-ac')!=='—'?wVal2('fp-bankfull-2x-ac')+' acres':'—')+'</td></tr>';
       h+='<tr><td>Floodplain grading area</td><td>measured</td><td>'+fpMultiDisplay('grade','polygon','fp-grade')+'</td></tr>';
       h+='<tr><td>Road removed in floodplain</td><td>measured</td><td>'+fpMultiDisplay('road','line','fp-road')+'</td></tr>';
       h+='<tr><td>Road removal volume</td><td>entered</td><td>'+fpMultiVolDisplay('road','fp-road-vol')+'</td></tr>';
