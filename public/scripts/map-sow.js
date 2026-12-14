@@ -507,7 +507,7 @@ var activeWEId = null;
 var activeInnerTab = 'pp';
 var ppDrawing = null, sowDrawing = null, pendingStructPoint = null, pendingGravelPoint = null;
 var drawPts = [], previewPL = null, previewPG = null;
-var legCollapsed = true;
+var legCollapsed = false; // open: it's the shape picker, not just a key
 var weModalEditId = null; // null = new, else id of WE being edited
 var lineEditing = null; // {type:'pp'|'sow', metricId or sowId, weId}
 var chuDrawing = false; // whether we're drawing a CHU split line
@@ -710,7 +710,6 @@ window.onload = function() {
       container.style.position = 'relative';
       container.innerHTML =
         '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" onclick="zoomToActiveWE()">&#8982; Zoom to project</button>' +
-        '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" id="pp-layer-toggle-btn" onclick="togglePPLayers()">Hide pre-project</button>' +
         '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" id="label-toggle-btn" onclick="toggleLabels()">Hide labels</button>' +
         '<button class="layer-control-btn" aria-haspopup="true" aria-expanded="false" id="layer-toggle-btn">&#9864; Layers</button>' +
         '<div class="layer-control-panel" id="layer-panel" style="display:none;position:absolute;right:0;top:32px;z-index:1000;min-width:170px"></div>';
@@ -1068,8 +1067,7 @@ var ppLayersVisible = true;
 
 function setPPLayersVisible(show) {
   ppLayersVisible = show;
-  var btn = document.getElementById('pp-layer-toggle-btn');
-  if (btn) btn.textContent = show ? 'Hide pre-project' : 'Show pre-project';
+  // (The old "Hide pre-project" button is gone: the legend's Pre-project checkbox does this now.)
   var we = getActiveWE(); if (!we) return;
   var ALWAYS_VISIBLE_PP = {perimeter:1, pc_fp:1};
   PP_DEFS.forEach(function(m) {
@@ -1112,7 +1110,6 @@ function updatePPChuVisibility(we) {
   });
 }
 
-function togglePPLayers() { setPPLayersVisible(!ppLayersVisible); }
 
 // Existing Wetland Area shapes (drawn/auto-detected in the pp_wetland pre-project
 // step) clutter the map through primary channel / floodplain work — hide them once
@@ -1183,6 +1180,7 @@ function setLabelsVisible(show) {
     // re-derive both together rather than toggling just this one flag's effect.
     updatePPChuVisibility(we);
   });
+  applyShapeVisibility(); // labels of kinds hidden in the legend stay hidden
 }
 
 function toggleLabels() {
@@ -1318,7 +1316,10 @@ function showInnerTab(t) {
     ppEl.style.display = 'none';
     wkEl.style.display = 'flex'; wkEl.style.flexDirection = 'column'; wkEl.style.flex = '1'; wkEl.style.overflow = 'hidden';
     renderWorkSide();
-    workElements.forEach(function(w){ setPPLayerVisibility(w, false); });
+    // In the wizard the legend's shape picker decides whether pre-project shapes
+    // show. Fading them to opacity 0 here left them "on the map" but invisible, so
+    // a ticked Stream reach showed only its arrows after any design step.
+    workElements.forEach(function(w){ setPPLayerVisibility(w, !!wizardMode); });
   }
 }
 
@@ -10159,41 +10160,247 @@ try{ if(sessionStorage.getItem('msow-expanded')) toggleToolExpanded(true); }catc
 document.querySelectorAll('.msow-crumb-strip .esa-breadcrumbs__item:nth-last-child(2) .esa-breadcrumbs__link')
   .forEach(function(a){ a.title=a.textContent.trim(); });
 
+// ── Shape picker: which drawn shapes are on the map ───────────────────────
+// Testers needed to see earlier shapes on later steps, and per-step rules kept
+// guessing wrong (each special case in applyStepDefaultVisibility exists because
+// someone needed something the blanket rule hid). So the legend lists every kind
+// of shape actually drawn, with a checkbox each:
+//   - a step's own shapes are always shown (checkbox locked) — hiding what you're
+//     working on is never useful;
+//   - every other kind starts at the step's default, and a box the user ticks or
+//     unticks wins from then on, across steps (shapeVisOverride), until
+//     "Reset to step defaults" or Clear all.
+// Kinds are classified by where a shape is stored, not by individual key, with a
+// catch-all row per group so a shape type added later can't escape the picker.
+var shapeVisOverride = {}; // kind id -> true/false: the user's explicit choice
+
+function shapeKindPush(arr, l) { if (l) arr.push(l); }
+
+// Every design-phase sowLayers id that a named kind claims, so the catch-all
+// "Other design shapes" row gets only what's left.
+var FP_WORK_KINDS = [
+  {key:'grade',    label:'Floodplain grading',  steps:['fp_grading']},
+  {key:'road',     label:'Road removal',        steps:['fp_road']},
+  {key:'berm',     label:'Berm removal',        steps:['fp_berm']},
+  {key:'revet',    label:'Revetment removal',   steps:['fp_revetment']},
+  {key:'tailings', label:'Mine tailings removal', steps:['fp_tailings']}
+];
+
+function fpMultiLayers(we, key, out) {
+  ((we.fpMulti && we.fpMulti[key]) || []).forEach(function(item){
+    var sl = we.sowLayers[item.id]; if (!sl) return;
+    shapeKindPush(out.shapes, sl.layer);
+    shapeKindPush(out.labels, sl._labelMarker);
+  });
+}
+
+// [{id, group:'pp'|'design', label, steps:[step ids that work on it], swatch, get(we, out)}]
+// get() fills out.shapes (always follow the checkbox) and out.labels (also need
+// "Show labels" on).
+function shapeKinds() {
+  var dash = 'background:repeating-linear-gradient(90deg,{c} 0 5px,transparent 5px 8px)';
+  function poly(role, dashed) { var c = mapColor(role); return {cls:'leg-poly', style: dashed ? dash.replace('{c}', c) : 'background:' + c}; }
+  function line(c) { return {cls:'leg-line', style:'background:' + c}; }
+  function point(c) { return {cls:'leg-point', style:'background:' + c}; }
+  function pcs(we, fn) { (we.primaryChannels || []).forEach(fn); }
+  var kinds = [
+    // ── Pre-project ──
+    {id:'pp-boundary', group:'pp', label:'Project boundary', steps:['perimeter'], swatch:poly('boundary', true),
+      get:function(we, o){ var d = we.ppData['perimeter']; shapeKindPush(o.shapes, d && d.layer); }},
+    {id:'pp-reach', group:'pp', label:'Stream reach', steps:['reach'], swatch:poly('reach', true),
+      get:function(we, o){
+        var d = we.ppData['reach_len']; if (d) { shapeKindPush(o.shapes, d.layer); (d._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }
+        var v = we.ppData['valley_len']; shapeKindPush(o.shapes, v && v.layer);
+      }},
+    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], swatch:line(mapColor('widthSegments')),
+      get:function(we, o){ var d = we.ppData['ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) { shapeKindPush(o.shapes, l.layer); shapeKindPush(o.labels, l.labelMarker); } }); }},
+    {id:'pp-channel', group:'pp', label:'Channel area', steps:['ch_width'], swatch:poly('channel', true),
+      get:function(we, o){ var d = we.ppData['area_ch']; if (d) { shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); } }},
+    {id:'pp-floodplain', group:'pp', label:'Existing floodplain', steps:['fp_poly', 'buffers'], swatch:poly('floodplain', true),
+      get:function(we, o){
+        ['fp_poly', 'fp_left', 'fp_right', 'area_fp'].forEach(function(id){
+          var d = we.ppData[id]; if (!d) return;
+          shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); shapeKindPush(o.labels, d.labelMarker);
+        });
+      }},
+    {id:'pp-wetlands', group:'pp', label:'Existing wetlands', steps:['pp_wetland'], swatch:poly('wetlandExisting', true),
+      get:function(we, o){ fpMultiLayers(we, 'pp_wetland', o); }},
+    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:poly('chuPool', true),
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }},
+    // ── Design ──
+    {id:'d-channel', group:'design', label:'Primary channel', steps:['pc_reach', 'pc_metrics'], swatch:line(mapColor('reach')),
+      get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
+        shapeKindPush(o.shapes, sl.layer); (sl._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); shapeKindPush(o.labels, sl._labelMarker); }); }},
+    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:poly('channel'),
+      get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-area']; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } }); }},
+    {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplain'),
+      get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_fp']; shapeKindPush(o.shapes, d && d.layer); }); }},
+    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('structMcs')),
+      get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
+    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:poly('chuPool'),
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }); }},
+    // Structure pins already hide with "Hide labels" (setLabelsVisible), so they
+    // count as labels here: shown only when both this box and labels are on.
+    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:point(mapColor('structCms')),
+      get:function(we, o){
+        Object.keys(we.structures || {}).forEach(function(t){ (we.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); });
+        pcs(we, function(pc){ Object.keys(pc.structures || {}).forEach(function(t){ (pc.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); }); });
+      }},
+    {id:'d-secondary', group:'design', label:'Secondary channels', steps:['sc_draw', 'sc_width', 'sc_wood'], swatch:line(mapColor('secondaryChannel')),
+      get:function(we, o){ (we.scReaches || []).forEach(function(r){ shapeKindPush(o.shapes, r.layer); shapeKindPush(o.shapes, r.bufferLayer); (r._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }); }}
+  ];
+  FP_WORK_KINDS.forEach(function(k){
+    kinds.push({id:'d-fp-' + k.key, group:'design', label:k.label, steps:k.steps, swatch:poly('floodplain'),
+      get:function(we, o){ fpMultiLayers(we, k.key, o); }});
+  });
+  kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland enhancement', steps:['fp_wetland_enhance'], swatch:poly('wetlandEnhance'),
+    get:function(we, o){ fpMultiLayers(we, 'fp_wetland_enhance', o); }});
+  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('reach')),
+    get:function(we, o){ Object.keys(we.sowLayers).forEach(function(k){ if (k.indexOf('rr-') === 0) { var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } } }); }});
+  // Catch-all: any design sowLayers entry no kind above claims.
+  kinds.push({id:'d-other', group:'design', label:'Other design shapes', steps:[], swatch:poly('floodplain'),
+    get:function(we, o){
+      var claimed = {};
+      Object.keys(we.fpMulti || {}).forEach(function(key){ (we.fpMulti[key] || []).forEach(function(item){ claimed[item.id] = 1; }); });
+      Object.keys(we.sowLayers).forEach(function(k){
+        if (claimed[k] || k.indexOf('rr-') === 0) return;
+        var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
+      });
+      pcs(we, function(pc){ Object.keys(pc.sowLayers).forEach(function(k){
+        if (k === 'pc-reach' || k === 'pc-area') return;
+        var sl = pc.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
+      }); });
+    }});
+  return kinds;
+}
+
+function shapeKindLayers(we, kind) {
+  var o = {shapes:[], labels:[]};
+  if (we) kind.get(we, o);
+  return o;
+}
+
+function setShapeKindShown(we, kind, show) {
+  var o = shapeKindLayers(we, kind);
+  o.shapes.forEach(function(l){ if (show) { if (!map.hasLayer(l)) map.addLayer(l); } else if (map.hasLayer(l)) map.removeLayer(l); });
+  o.labels.forEach(function(l){ var on = show && labelsVisible; if (on) { if (!map.hasLayer(l)) map.addLayer(l); } else if (map.hasLayer(l)) map.removeLayer(l); });
+}
+
+function currentWizardStep() { return getVisibleSteps()[wizardStep] || null; }
+
+// The step's own guess at what to show — the rules wizardAutoActivate always
+// applied, gathered here so "Reset to step defaults" can re-run them. Starts from
+// "everything drawn is shown" so a reset also undoes the user's hides.
+function applyStepDefaultVisibility(we, step) {
+  if (!we || !step) return;
+  shapeKinds().forEach(function(k){ setShapeKindShown(we, k, true); });
+  if (step.phase === 'pp') setPPLayersVisible(true);
+  else if (step.phase === 'work') setPPLayersVisible(false);
+  updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
+  setGravelMarkersVisible(we, !!(step.types && step.types.indexOf('pc') >= 0));
+  // Pre-project shapes a design step draws against, shown for reference.
+  var REFERENCE = {pc_reach:['pp-reach'], pc_fp:['pp-floodplain']};
+  (REFERENCE[step.id] || []).forEach(function(id){
+    var k = shapeKinds().filter(function(x){ return x.id === id; })[0];
+    if (k) setShapeKindShown(we, k, true);
+  });
+  // The project boundary is always on, as a dotted outline.
+  var perim = we.ppData['perimeter'];
+  if (perim && perim.layer) { if (!map.hasLayer(perim.layer)) map.addLayer(perim.layer); perim.layer.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0}); }
+}
+
+// The user's choices on top of the step defaults, then a fresh legend. Called on
+// step entry and after anything that may re-add shapes (re-renders, zoom, labels).
+function applyShapeVisibility() {
+  var we = getActiveWE(); if (!we || !map) return;
+  var step = currentWizardStep();
+  var locked = (step && step.id) || '';
+  shapeKinds().forEach(function(k){
+    if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
+    else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
+  });
+  renderLegend();
+}
+
+function setShapeKindVisible(id, show) {
+  shapeVisOverride[id] = !!show;
+  applyShapeVisibility();
+}
+
+function setShapeGroupVisible(group, show) {
+  var step = currentWizardStep(), stepId = step ? step.id : '';
+  var we = getActiveWE();
+  shapeKinds().forEach(function(k){
+    if (k.group !== group || k.steps.indexOf(stepId) >= 0) return;
+    if (!shapeKindLayers(we, k).shapes.length && !shapeKindLayers(we, k).labels.length) return;
+    shapeVisOverride[k.id] = !!show;
+  });
+  applyShapeVisibility();
+}
+
+function resetShapeVisibility() {
+  shapeVisOverride = {};
+  applyStepDefaultVisibility(getActiveWE(), currentWizardStep());
+  applyShapeVisibility();
+}
+
+// Legend rows: one per drawn kind, grouped, each an esa-checkbox (runtime-usable
+// Lit lego). Returns '' when nothing is drawn yet.
+function shapePickerHtml() {
+  var we = getActiveWE(); if (!we || !map) return '';
+  var step = currentWizardStep(), stepId = step ? step.id : '';
+  var groups = {pp:{title:'Pre-project', rows:[]}, design:{title:'Design', rows:[]}};
+  shapeKinds().forEach(function(k){
+    var o = shapeKindLayers(we, k);
+    var all = o.shapes.length ? o.shapes : o.labels;
+    if (!all.length) return;
+    var shown = all.some(function(l){ return map.hasLayer(l); });
+    // Label-only kinds (structure pins) read as shown when their box is on but
+    // "Hide labels" has them off — the box is about this kind, not labels.
+    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : true;
+    groups[k.group].rows.push({k:k, shown:shown, locked:k.steps.indexOf(stepId) >= 0});
+  });
+  var h = '';
+  ['pp', 'design'].forEach(function(g){
+    var rows = groups[g].rows; if (!rows.length) return;
+    var nOn = rows.filter(function(r){ return r.shown; }).length;
+    h += '<div class="leg-section msow-shape-group">';
+    h += '<esa-checkbox size="xs" class="msow-shape-group-cb" data-group="' + g + '" label="' + groups[g].title + '"'
+       + (nOn === rows.length ? ' checked' : '') + (nOn > 0 && nOn < rows.length ? ' indeterminate' : '') + '></esa-checkbox>';
+    rows.forEach(function(r){
+      h += '<div class="leg-row msow-shape-row"' + (r.locked ? ' title="Shown while you work on this step"' : '') + '>'
+         + '<esa-checkbox size="xs" data-kind="' + r.k.id + '" label="' + r.k.label + '"' + (r.shown ? ' checked' : '') + (r.locked ? ' disabled' : '') + '></esa-checkbox>'
+         + '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span></div>';
+    });
+    h += '</div>';
+  });
+  if (h && Object.keys(shapeVisOverride).length) {
+    h += '<div class="leg-row msow-shape-reset" role="button" tabindex="0" onclick="resetShapeVisibility()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();resetShapeVisibility();}">Reset to step defaults</div>';
+  }
+  return h;
+}
+
+// One delegated listener on the legend body (it's re-rendered wholesale).
+function wireShapePicker() {
+  var el = document.getElementById('leg-body');
+  if (!el || el._shapePickerWired) return;
+  el._shapePickerWired = true;
+  el.addEventListener('change', function(e){
+    var cb = e.target; if (!cb || cb.tagName !== 'ESA-CHECKBOX') return;
+    var checked = e.detail ? e.detail.checked : cb.checked;
+    if (cb.dataset.kind) setShapeKindVisible(cb.dataset.kind, checked);
+    else if (cb.dataset.group) setShapeGroupVisible(cb.dataset.group, checked);
+  });
+}
+
 // ── Legend ────────────────────────────────────────────────────────────────
 function toggleLegend(){legCollapsed=!legCollapsed;document.getElementById('leg-body').classList.toggle('collapsed',legCollapsed);document.getElementById('leg-toggle').textContent=legCollapsed?'[+]':'[–]';}
 function renderLegend() {
   var el=document.getElementById('leg-body');if(!el)return;
-  // Swatches below read the real per-role color instead of a hand-copied hex —
-  // this legend was itself one more place the old palettes' hex values were
-  // duplicated (see MAP_COLOR_ROLES), so it drifts if and only if the actual
-  // map does too.
-  var dashSwatch = 'background:repeating-linear-gradient(90deg,{c} 0 5px,transparent 5px 8px)';
-  var h='<div class="leg-section"><div class="leg-sec-title">Pre-project <span style="font-weight:400;color:var(--color-text-muted,#888)">(dashed)</span></div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('reach'))+'"></span>Reach</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('channel'))+'"></span>Channel area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('floodplain'))+'"></span>Existing floodplain</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('boundary'))+'"></span>Project boundary</div>';
-  h+='<div class="leg-row"><span style="width:14px;height:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center"><svg width="11" height="13" viewBox="0 0 18 18"><polygon points="9,0 17,18 9,12 1,18" fill="none" stroke="'+mapColor('reach')+'" stroke-width="2" stroke-linejoin="round"/></svg></span>Flow direction</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Design</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('reach')+'"></span>Reach / primary channel</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('channel')+'"></span>Channel area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('floodplain')+'"></span>Designed floodplain</div>';
-  h+='<div class="leg-row"><span style="width:14px;height:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center"><svg width="11" height="13" viewBox="0 0 18 18"><polygon points="9,0 17,18 9,12 1,18" fill="'+mapColor('reach')+'" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></span>Flow direction</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Channel habitat units</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+CHU_COLOR.riffle+'"></span>Riffle</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+CHU_COLOR.pool+'"></span>Pool</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Secondary channels</div>';
-  h+='<div class="leg-row"><span class="leg-line" style="background:'+mapColor('secondaryChannel')+'"></span>Secondary channel</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Wetlands</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+WETLAND_COLOR.existing+'"></span>Existing wetland area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+WETLAND_COLOR.enhance+'"></span>Wetland enhancement</div></div>';
-  // Work Elements section hidden for now — per request, kept for easy restore.
-  // if(workElements.length){
-  //   h+='<div class="leg-section"><div class="leg-sec-title">Work Elements</div>';
-  //   workElements.forEach(function(we,i){h+='<div class="leg-row"><span style="font-size:10px;font-weight:700;color:#1a3a5c;margin-right:2px">WE'+(i+1)+'</span>'+we.name+'</div>';});
-  //   h+='</div>';
-  // }
-  // Only worth calling out when a work element actually has more than one primary channel
+  wireShapePicker();
+  // Drawn shapes, with show/hide checkboxes and their colours (shapePickerHtml).
+  var h = shapePickerHtml();
+  if (!h) h = '<div class="leg-section"><div class="leg-row msow-shape-empty">Shapes you draw are listed here, so you can show or hide them.</div></div>';
   var activeWEForLeg = getActiveWE();
   if (activeWEForLeg && activeWEForLeg.primaryChannels && activeWEForLeg.primaryChannels.length > 1) {
     h+='<div class="leg-section"><div class="leg-sec-title">Primary channels</div>';
@@ -10860,6 +11067,9 @@ function renderWizardStep() {
       }
     }
   }
+  // Step panels re-render shapes they own (pools, structures, buffers...), which
+  // can put back a kind the user hid — re-apply their legend choices.
+  applyShapeVisibility();
 }
 
 function wizardStepBody(we, step, idx) {
@@ -11967,10 +12177,12 @@ function wizardAutoActivate() {
   // (e.g. leaving Stream Reach for another step used to leave its hint banner up).
   setMapHint('');
   // Auto-manage pre-project layer visibility based on phase
-  if (step.phase === 'pp') { setPPLayersVisible(true); }
-  else if (step.phase === 'work') { setPPLayersVisible(false); }
-  updateFpPolyVisibilityForStep(we, step); // must run after setPPLayersVisible(true) above, which would otherwise re-show it
-  setGravelMarkersVisible(we, !!(step.types && step.types.indexOf('pc') >= 0));
+  applyStepDefaultVisibility(we, step);
+  wizardAutoActivateStep(step, we);
+  applyShapeVisibility(); // the user's legend choices win over the step's guesses
+}
+
+function wizardAutoActivateStep(step, we) {
   switch(step.id) {
     case 'perimeter':
       setMapHint('Draw your project boundary polygon on the map');
@@ -12348,6 +12560,7 @@ function wizardRefreshIfActive() {
 // aren't drawn features, and resetting them would just make the user redo them.
 function clearAll() {
   if(!confirm('Clear all drawn features and start over at step 1?'))return;
+  shapeVisOverride = {};
   // Leave any draw/edit/auto-detect mode first, while the work element it acts on
   // still exists (several of these read getActiveWE()).
   cancelAllDrawModes();
