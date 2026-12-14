@@ -12185,19 +12185,45 @@ function wizardRefreshIfActive() {
   }, 80);
 }
 
+// "Clear all" = start over, as if the page had just loaded: every drawn shape off
+// the map, then a fresh work element at step 1.
+//
+// This used to be the retired Expert mode's version, which deleted every work
+// element and showed the "Add a work element" empty state. In the guided wizard
+// (the only mode now) there's no way to add one, so the tool was stranded. It also
+// missed layers allWELayers() doesn't list: the pre-project reach's flow arrows
+// (rebuilt on every zoom from workElements, so once that list was empty nothing
+// would ever remove them) and the pre-project pool/riffle units. Those are removed
+// here, not added to allWELayers(), because showActiveWELayers() restyles every
+// layer in that list.
+//
+// Kept on purpose: map view, basemap, overlays, labels and reference images. They
+// aren't drawn features, and resetting them would just make the user redo them.
 function clearAll() {
-  if(!confirm('Clear all work elements and drawn features?'))return;
+  if(!confirm('Clear all drawn features and start over at step 1?'))return;
+  // Leave any draw/edit/auto-detect mode first, while the work element it acts on
+  // still exists (several of these read getActiveWE()).
+  cancelAllDrawModes();
+  clearEditHandles();
+  clearReachAutoLayers();
+  clearWetlandAutoLayers();
+  function rm(l){ if(l && map.hasLayer(l)) map.removeLayer(l); }
   workElements.forEach(function(we){
-    if(we._labelMarker) map.removeLayer(we._labelMarker);
-    allWELayers(we).forEach(function(l){if(l&&l.remove)l.remove();});
+    rm(we._labelMarker);
+    allWELayers(we).forEach(rm);
+    PP_DEFS.forEach(function(m){ clearFlowArrows(ppOwner(we,m.id).ppData[m.id]); });
+    (we.primaryChannels||[]).forEach(function(pc){
+      Object.keys(pc.sowLayers).forEach(function(k){ clearFlowArrows(pc.sowLayers[k]); });
+    });
+    (we.scReaches||[]).forEach(clearFlowArrows);
+    (we.ppChuUnits||[]).forEach(function(u){ rm(u.layer); rm(u.labelMarker); });
   });
-  workElements=[];activeWEId=null;ppDrawing=null;sowDrawing=null;pendingStructPoint=null;drawPts=[];clearPreview();
-  document.getElementById('mapwrap').classList.remove('drawing');setMapHint('');
-  renderWEList();renderLegend();
-  document.getElementById('sidebar-empty').style.display='flex';
-  document.getElementById('inner-tabbar').style.display='none';
-  document.getElementById('pp-side').innerHTML='';
-  document.getElementById('work-side').innerHTML='';
+  workElements=[];activeWEId=null;drawPts=[];clearPreview();setMapHint('');
+  wizardStep=0;wzOpenSection=null;
+  createDefaultWE();      // renders the WE list and sets it active, as on page load
+  renderWizardStep();
+  wizardAutoActivate();   // step 1's map state: pre-project layers shown, hint set
+  renderLegend();
 }
 
 // ── SOW export ────────────────────────────────────────────────────────────
