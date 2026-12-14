@@ -3100,7 +3100,48 @@ function startPPDraw(metricId,idx) {
 }
 
 // Called by the "Done" button on the map — routes to the active draw finisher
+// Leave a design (sowDrawing) draw without finishing it. startSOWDraw() takes the
+// existing shape off the map (its data stays in sowLayers), so put it back —
+// with its label and, for the primary channel, its flow arrows — instead of
+// leaving a shape that's still in the data but missing from the map. No wizard
+// refresh here; callers do that (cancelAllDrawModes runs mid-render).
+function cancelSOWDraw() {
+  var d = sowDrawing; if (!d) return;
+  sowDrawing = null; drawPts = []; clearPreview();
+  document.getElementById('mapwrap').classList.remove('drawing');
+  document.querySelectorAll('.draw-btn').forEach(function(b){ b.classList.remove('active'); });
+  setMapHint('');
+  var we = getWE(d.weId); if (!we) return;
+  var sl = sowOwner(we, d.id).sowLayers[d.id];
+  if (!sl || !sl.layer) return;
+  if (!map.hasLayer(sl.layer)) map.addLayer(sl.layer);
+  if (sl._labelMarker && labelsVisible && !map.hasLayer(sl._labelMarker)) map.addLayer(sl._labelMarker);
+  if (d.id === 'pc-reach') addPCReachArrow(we);
+}
+
+// Done with too few points used to do nothing at all (both finish functions just
+// return), leaving the user stuck in drawing mode — and Esc had no case for a
+// design draw either. Now: no points yet = cancel (keeps any existing shape);
+// some points = say how many more are needed.
+function drawTooFewPts() {
+  var geo = ppDrawing ? (PP_DEFS.filter(function(x){ return x.id === ppDrawing.metricId; })[0] || {}).geo
+          : sowDrawing ? sowDrawing.geo : null;
+  var need = geo === 'polygon' ? 3 : (geo === 'line' || geo === 'segment') ? 2 : 0;
+  return need && drawPts.length < need ? need : 0;
+}
+
 function finishActiveDraw() {
+  var need = (ppDrawing || sowDrawing) ? drawTooFewPts() : 0;
+  if (need) {
+    if (!drawPts.length) {
+      if (sowDrawing) cancelSOWDraw();
+      else { ppDrawing = null; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); }
+      if (wizardMode) wizardRefreshIfActive();
+    } else {
+      setMapHint('Place at least ' + need + ' points to finish — or press Esc to cancel');
+    }
+    return;
+  }
   if (ppDrawing)   { finishPPDraw(); }
   else if (sowDrawing)  { finishSOWDraw(); }
   else if (chuDrawing)  { commitCHUSplit(); }
@@ -9889,6 +9930,7 @@ document.addEventListener('keydown', function(e) {
     if (chuDrawing) { cancelCHUSplit(); return; }
     if (ppChuDrawing) { cancelPPChuSplit(); return; }
     if (ppDrawing) { ppDrawing=null; drawPts=[]; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); return; }
+    if (sowDrawing) { cancelSOWDraw(); if (wizardMode) wizardRefreshIfActive(); return; }
     // Last: Esc collapses the expanded tool (CBFish's expanded views do the same) —
     // but only when nothing above used it, no dialog is open (esa-dialog closes
     // itself on Esc), and focus isn't in a field or select that closes on Esc.
@@ -11851,7 +11893,7 @@ function wizardSkip() {
 // mode belongs to, matching the wetland behavior this replaces.
 function cancelAllDrawModes(exceptStepId) {
   if (ppDrawing) { ppDrawing = null; drawPts = []; clearPreview(); }
-  if (sowDrawing) { sowDrawing = null; drawPts = []; clearPreview(); }
+  if (sowDrawing) cancelSOWDraw(); // restores the shape a Redraw took off the map
   if (crDrawing) { crDrawing = null; drawPts = []; clearPreview(); }
   pendingStructPoint = null;
   pendingGravelPoint = null;
