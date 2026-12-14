@@ -1763,7 +1763,12 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
     if (hits[h] <= 0 && (neg === null || hits[h] > neg)) neg = hits[h];
     if (hits[h] >= 0 && (pos === null || hits[h] < pos)) pos = hits[h];
   }
-  if (neg === null || pos === null) { neg = hits[0]; pos = hits[hits.length-1]; }
+  // Every crossing on one side means the polygon doesn't straddle the reach here
+  // (e.g. a floodplain drawn along one bank only): there is no cross-section, so
+  // report none. This used to fall back to the first and last crossings, which
+  // measured across whatever part of the polygon the line happened to hit — a
+  // floodplain beside the reach showed 1,373 ft at the start and "—" elsewhere.
+  if (neg === null || pos === null) return null;
   return Math.abs(pos - neg) * 111320;
 }
 
@@ -2421,6 +2426,50 @@ function buildFpFromOuterLine(we, outerPts) {
   return {poly: poly, side: side};
 }
 
+// A floodplain net of its channel: the drawn ring, minus only the part of the
+// channel that lies INSIDE it. Both floodplain commits (fp_poly, pc_fp) use this.
+//
+// They used to subtract the WHOLE channel's area and cut the whole channel ring
+// out as a hole, which assumed the channel sat entirely inside the floodplain.
+// A floodplain drawn beside the channel instead (one bank only) broke all of it:
+// gross minus the full channel area clamped to 0.00 ac, and the out-of-place
+// "hole" rendered as a filled band hugging the reach. Now the hole(s) are the
+// channel ∩ floodplain pieces, so area and map are right for any overlap. The
+// layer keeps its shape — [outer ring, ...holes] — so everything that reads
+// getLatLngs()[0] as the outer ring is unaffected; Leaflet's even-odd fill
+// renders a hole that touches the outer edge correctly.
+//
+// channelCoverage (0–1, or null with no channel) drives the "doesn't cover the
+// channel" warning on both floodplain steps (fpChannelWarningHtml).
+function floodplainNetOfChannel(fpPts, chRing) {
+  var grossM2 = geoAreaM2(fpPts);
+  var res = {latlngs: [fpPts], netM2: grossM2, channelCoverage: null};
+  if (!chRing || chRing.length < 3) return res;
+  var channelM2 = geoAreaM2(chRing);
+  var inside = clipConcave(chRing, fpPts); // channel ∩ floodplain
+  if (inside === null) {
+    // Degenerate geometry clipConcave won't resolve — fall back to all-or-nothing.
+    inside = chRing.every(function(p){ return ptOnOrInsidePoly(p, fpPts); }) ? [chRing] : [];
+  }
+  inside = inside.filter(function(r){ return r && r.length >= 3; });
+  var insideM2 = inside.reduce(function(sum, r){ return sum + geoAreaM2(r); }, 0);
+  res.netM2 = Math.max(0, grossM2 - insideM2);
+  res.latlngs = [fpPts].concat(inside.map(function(r){ return r.slice().reverse(); }));
+  res.channelCoverage = channelM2 > 0 ? Math.min(1, insideM2 / channelM2) : null;
+  return res;
+}
+
+// Warning for a floodplain that covers less than half of its channel: usually one
+// drawn along a single bank (the step asks for one polygon around both), or one
+// that spans only part of the reach. The advice covers both.
+function fpChannelWarningHtml(d) {
+  var cov = d && d._channelCoverage;
+  if (cov === null || cov === undefined || cov >= 0.5) return '';
+  var pct = Math.round(cov * 100);
+  var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
+  return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
+}
+
 function commitFpPoly(we, pts) {
   if (!we || !pts || pts.length < 3) return;
   // Clip to project perimeter. clipConcave() (Weiler-Atherton) is correct for
@@ -2452,7 +2501,6 @@ function commitFpPoly(we, pts) {
     if (pp3.length && Array.isArray(pp3[0])) pp3 = pp3[0];
     d._outsidePerim = pp3.length>=3 && pts.some(function(p){ return !ptOnOrInsidePoly(p, pp3); });
   } else { d._outsidePerim = false; }
-  var grossAreaM2 = geoAreaM2(pts);
   // Get channel buffer ring to subtract as a hole
   var achD = we.ppData['area_ch'];
   var chRing = null;
@@ -2469,18 +2517,12 @@ function commitFpPoly(we, pts) {
   // from it. This layer was missing that dash entirely, so the two looked
   // visually identical on the map — same color, same solid line.
   var col = mapColor('floodplain');
-  if (chRing && chRing.length >= 3) {
-    d.layer = L.polygon([pts, chRing.slice().reverse()], {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
-    }).bindTooltip('Existing floodplain area').addTo(map);
-    var chAreaM2 = geoAreaM2(chRing);
-    d.valueM = Math.max(0, grossAreaM2 - chAreaM2);
-  } else {
-    d.layer = L.polygon(pts, {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
-    }).bindTooltip('Existing floodplain area').addTo(map);
-    d.valueM = grossAreaM2;
-  }
+  var net = floodplainNetOfChannel(pts, chRing);
+  d.layer = L.polygon(net.latlngs, {
+    color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
+  }).bindTooltip('Existing floodplain area').addTo(map);
+  d.valueM = net.netM2;
+  d._channelCoverage = net.channelCoverage;
   var m = PP_DEFS.filter(function(x){return x.id==='fp_poly';})[0];
   if (m) renderPMRow(m);
 }
@@ -2510,7 +2552,6 @@ function commitPCFP(we, pts) {
     if (pp2.length && Array.isArray(pp2[0])) pp2 = pp2[0];
     d._outsidePerim = pp2.length>=3 && pts.some(function(p){ return !ptOnOrInsidePoly(p, pp2); });
   } else { d._outsidePerim = false; }
-  var grossAreaM2 = geoAreaM2(pts);
   var pcAD = getActivePC(we).sowLayers['pc-area'];
   var chRing = null;
   if (pcAD && pcAD.layer) {
@@ -2521,17 +2562,12 @@ function commitPCFP(we, pts) {
   // floodplain hue, not its own separate teal, so pre-project vs. design reads
   // as "the same kind of thing, different phase" rather than two unrelated ones.
   var col = mapColor('floodplain');
-  if (chRing && chRing.length >= 3) {
-    d.layer = L.polygon([pts, chRing.slice().reverse()], {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
-    }).bindTooltip('Designed floodplain').addTo(map);
-    d.valueM = Math.max(0, grossAreaM2 - geoAreaM2(chRing));
-  } else {
-    d.layer = L.polygon(pts, {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
-    }).bindTooltip('Designed floodplain').addTo(map);
-    d.valueM = grossAreaM2;
-  }
+  var net = floodplainNetOfChannel(pts, chRing);
+  d.layer = L.polygon(net.latlngs, {
+    color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
+  }).bindTooltip('Designed floodplain').addTo(map);
+  d.valueM = net.netM2;
+  d._channelCoverage = net.channelCoverage;
   var m = PP_DEFS.filter(function(x){return x.id==='pc_fp';})[0];
   if (m) renderPMRow(m);
 }
@@ -10874,6 +10910,7 @@ function wizardStepBody(we, step, idx) {
         if (dFp._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
+        h += fpChannelWarningHtml(dFp);
         // Cross-sectional widths at start, middle, end of reach
         var fpWS = calcFpCrossWidthFt(we, 0.05);
         var fpWM = calcFpCrossWidthFt(we, 0.5);
@@ -11158,6 +11195,7 @@ function wizardStepBody(we, step, idx) {
         if (dPCFP._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
+        h += fpChannelWarningHtml(dPCFP);
         var pcfpWS = calcPCFPCrossWidthFt(we, 0.05);
         var pcfpWM = calcPCFPCrossWidthFt(we, 0.5);
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
