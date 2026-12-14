@@ -1736,15 +1736,19 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
   var dLat = segB.lat-segA.lat, dLng = (segB.lng-segA.lng)*cosLat;
   var sLen = Math.sqrt(dLat*dLat+dLng*dLng); if (sLen < 1e-10) return null;
   var pLat = -dLng/sLen, pLng = dLat/sLen/cosLat;
-  // Same unbounded-raycast issue as flowArrowCrossSection (see its comment): the
-  // perpendicular line through `pt` is infinite, so if fpPts no longer actually
+  // The perpendicular line through `pt` is infinite, so if fpPts no longer
   // corresponds to the reach here (floodplain drawn before the reach was later
-  // edited/extended), a crossing from a spatially unrelated part of the polygon can
-  // get accepted as "the floodplain edge" and silently produce a wildly wrong width.
-  // MAX_HALF_WIDTH_M is sized for floodplains rather than channels (can legitimately
-  // span a wide valley) but still bounded, so a genuine mismatch reliably fails it.
-  var MAX_HALF_WIDTH_M = 1000;
-  var maxHalfWidthDeg = MAX_HALF_WIDTH_M / 111320;
+  // edited/extended), a crossing from an unrelated part of the polygon could be
+  // taken as "the floodplain edge". That's ruled out by requiring `pt` to be inside
+  // the polygon: then the nearest crossing on each side (below) always bounds the
+  // stretch of floodplain `pt` is in, however wide (even-odd, so this holds for
+  // concave shapes too).
+  //
+  // This replaced a 1,000 m cap on each half-width, which wrongly blanked real
+  // widths: across a tight meander the perpendicular runs through the inside of the
+  // bend, so one floodplain edge was legitimately >1 km away and got dropped — a
+  // floodplain covering 99% of its channel showed "—" from 25% to 75% of the reach.
+  if (!ptOnOrInsidePoly(L.latLng(pt.lat, pt.lng), fpPts)) return null;
   var hits = [];
   var n = fpPts.length;
   for (var k = 0; k < n; k++) {
@@ -1754,7 +1758,7 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
     if (Math.abs(cross) < 1e-14) continue;
     var s = ((A.lat-pt.lat)*edgeLng - (A.lng-pt.lng)*edgeLat) / cross;
     var u = ((A.lat-pt.lat)*pLng    - (A.lng-pt.lng)*pLat)    / cross;
-    if (u >= 0 && u <= 1 && Math.abs(s) <= maxHalfWidthDeg) hits.push(s);
+    if (u >= 0 && u <= 1) hits.push(s);
   }
   if (hits.length < 2) return null;
   hits.sort(function(a,b){return a-b;});
