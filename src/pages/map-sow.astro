@@ -21,6 +21,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import CbfPublicNav from '../components/shared/cbf-public-nav.astro';
 import EsaBreadcrumbs from '@esa/ecology/esa-breadcrumbs.astro';
 import EsaContainer from '@esa/ecology/esa-container.astro';
+import CbfExpandedViewBar from '../components/shared/cbf-expanded-view-bar.astro';
 import CbfMsowToolbar from '../components/map-sow/cbf-msow-toolbar.astro';
 import CbfMsowWizardPanel from '../components/map-sow/cbf-msow-wizard-panel.astro';
 import CbfMsowSidebar from '../components/map-sow/cbf-msow-sidebar.astro';
@@ -60,6 +61,7 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
   layout: esa-container > stack                # page spine — width frame + bordered card
   sections:
     - top nav       -> cbf-public-nav
+    - expanded bar  -> cbf-expanded-view-bar
     - breadcrumbs   -> esa-breadcrumbs
     - toolbar       -> cbf-msow-toolbar
     - wizard column -> cbf-msow-wizard-panel
@@ -82,6 +84,9 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
     <EsaContainer maxWidth="1920px">
 
       <div class="msow-card">
+
+        <!-- Shown only while the tool is expanded to fill the window (toggleToolExpanded in map-sow.js) -->
+        <CbfExpandedViewBar title="Habitat Design Tool" onCollapse="toggleToolExpanded(false)" />
 
         <!-- Gold breadcrumb strip -->
         <div class="msow-crumb-strip">
@@ -209,8 +214,11 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
      when vertical space is tight, leaving the full chrome alone otherwise.
      Scoped to this page via html:has(.msow-page), same pattern as the
      overflow:hidden rules above — a single simple selector inside :has(),
-     see the CSS :has() invalidation note elsewhere in this spoke. */
-  @media (max-height: 800px) {
+     see the CSS :has() invalidation note elsewhere in this spoke.
+     920px, not 800px: the common 864px and 900px laptop heights (1536×864 is a
+     typical Windows laptop at 125% scaling) missed an 800px cut-off and got the
+     full chrome — a SHORTER map than a 768px screen. */
+  @media (max-height: 920px) {
     html:has(.msow-page) .cbf-app-bar--admin { display: none; }
     /* DELIBERATE REACH INTO A PRIVATE HUB TOKEN, and the only one in this spoke.
        The app-bar-pad-y hook was removed (app-bar-hooks-removed) and its replacement
@@ -224,5 +232,54 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
     html:has(.msow-page) .msow-page { padding-block: var(--spacing-200, 8px); }
     html:has(.msow-page) .msow-crumb-strip { padding-block: var(--spacing-200, 8px); }
     html:has(.msow-page) .msow-toolbar { padding-block: var(--spacing-200, 8px); }
+  }
+
+  /* Laptop widths: the container's 32px side gutters are map width this page can't
+     spare, so they drop to 12px. */
+  @media (max-width: 1600px) {
+    html:has(.msow-page) .msow-page .esa-container { padding-inline: var(--spacing-300, 12px); }
+  }
+
+  /* One-line breadcrumb. The trail is long (eight crumbs) and the work element's
+     name is the longest, so it wrapped to two lines on laptop widths and took a
+     row from the map. esa-breadcrumbs has no truncation option, so the trail is
+     kept on one line here and only the work-element crumb (second to last) gives
+     way, with an ellipsis; its full name is its title (set in map-sow.js). */
+  .msow-card .msow-crumb-strip .esa-breadcrumbs__list { flex-wrap: nowrap; }
+  .msow-card .msow-crumb-strip .esa-breadcrumbs__item { flex-shrink: 0; }
+  .msow-card .msow-crumb-strip .esa-breadcrumbs__item:nth-last-child(2) { flex-shrink: 1; min-width: 0; }
+  .msow-card .msow-crumb-strip .esa-breadcrumbs__item:nth-last-child(2) .esa-breadcrumbs__link {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Expanded: the tool card fills the window over the site nav and breadcrumb,
+     topped by cbf-expanded-view-bar (logo, title, Collapse) — CBFish's own
+     Expand pattern for grids and Power BI reports (a fixed full-window layer, see
+     PowerBiDashboardPage.js), done in place rather than in a fullscreen esa-dialog
+     because the tool is live (Leaflet map, drawing state, its own dialogs).
+     Toggled by the toolbar's Expand, the bar's Collapse, and Esc
+     (toggleToolExpanded in map-sow.js). The tool's dialogs are native top-layer
+     <dialog>s, so they still open above it. */
+  .msow-page--expanded .msow-card {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal, 400);
+    border: 0;
+    border-radius: 0;
+  }
+  .msow-page--expanded .msow-crumb-strip { display: none; }
+  /* The bar shows the title, so the toolbar's H1 steps out of sight (it stays the
+     page's heading for screen readers); the contract line under it stays. */
+  .msow-page--expanded .msow-card .msow-tool-title {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

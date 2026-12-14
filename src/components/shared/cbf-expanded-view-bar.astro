@@ -1,0 +1,53 @@
+---
+// cbf-expanded-view-bar — the header bar of CBFish's "expanded view": when a page
+// lets its main content (a grid, a report, a tool) fill the window via an Expand
+// button, this bar sits on top of it with the CBFish logo, the content's title and
+// a Collapse button that returns to the normal page.
+//
+// Port of CBFish's expanded-view bar: .power-bi-header-bar
+// (PowerBiReportConfiguration.MakeIFrameWithExpandableDiv / PowerBiDashboardPage.css),
+// which CBFish keeps identical to its grids' .grid-fullscreen-bar. Like the original,
+// it reads as the site header (brand tone), so the expanded view still says CBFish.
+//
+// Ships hidden. The page that owns the expanded view shows it (remove `hidden`)
+// on Expand and hides it again on Collapse; `onCollapse` is the Collapse button's
+// onclick, e.g. "toggleToolExpanded(false)". Esc-to-collapse, which CBFish also
+// offers, is the owning page's job too, since only it knows what else uses Esc.
+//
+// Collapse has no icon yet: CBFish shows an inward-arrows glyph, and the hub's
+// icon registry has `expand` but no inverse (logged in docs/hub-issues.md).
+//
+// bcn-lego-checked: composed from esa-app-bar (tone brand, as the site header),
+// esa-button (chrome variant, the app-bar text button) and the spoke's cbf-logo —
+// ecology has no expanded-view bar; Beacon is not cloned on this machine; this is
+// the reusable home for CBFish's expanded-view header.
+import EsaAppBar from '@esa/ecology/esa-app-bar.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import CbfLogo from './cbf-logo.astro';
+
+interface Props {
+  /** The expanded content's title, e.g. the page or report name. */
+  title: string;
+  /** onclick for the Collapse button. */
+  onCollapse: string;
+}
+const { title, onCollapse } = Astro.props;
+---
+<div class="cbf-expanded-view-bar" data-expanded-view-bar hidden>
+  <EsaAppBar tone="brand" as="div">
+    <CbfLogo slot="start" />
+    <span class="cbf-expanded-view-bar__title typography-heading-md">{title}</span>
+    <EsaButton slot="end" variant="chrome" size="sm" onclick={onCollapse}>Collapse</EsaButton>
+  </EsaAppBar>
+</div>
+
+<style>
+  .cbf-expanded-view-bar { flex-shrink: 0; }
+  .cbf-expanded-view-bar[hidden] { display: none; }
+  .cbf-expanded-view-bar__title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>

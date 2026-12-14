@@ -4,6 +4,21 @@ Issues found in the hub (`@esa/ecology` components and `@esa/tokens` layout prim
 
 ---
 
+## icon-registry
+
+### No inverse of `expand` for a Collapse control
+
+**Status:** Open — needs upstream change  
+**Affects:** `cbf-expanded-view-bar` (the Collapse button of CBFish's expanded view — map-sow today)
+
+**Problem:**  
+CBFish's Expand / Collapse pair uses two-arrows-outward and two-arrows-inward glyphs (`SvgIcons.MakeExpand` / `MakeCollapse`). The hub registry has Lucide `expand` but not its inverse, so the spoke's Collapse button is text-only.
+
+**Requested change:**  
+Add Lucide `shrink` (the inverse of `expand`) to `ICON_PATHS` in `icon-registry.ts`; the spoke then passes `icon="shrink"` to the Collapse button.
+
+---
+
 ## esa-alert-box
 
 ### `variant` uses `"danger"` instead of `"error"`
