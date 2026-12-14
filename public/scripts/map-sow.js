@@ -9802,6 +9802,14 @@ document.addEventListener('keydown', function(e) {
     if (chuDrawing) { cancelCHUSplit(); return; }
     if (ppChuDrawing) { cancelPPChuSplit(); return; }
     if (ppDrawing) { ppDrawing=null; drawPts=[]; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); return; }
+    // Last: Esc collapses the expanded tool (CBFish's expanded views do the same) —
+    // but only when nothing above used it, no dialog is open (esa-dialog closes
+    // itself on Esc), and focus isn't in a field or select that closes on Esc.
+    if (document.querySelector('.msow-page--expanded')
+        && !document.querySelector('esa-dialog[open]')
+        && !(e.target.closest && e.target.closest('input, textarea, select, esa-select, esa-combobox, esa-text-field, esa-textarea'))) {
+      toggleToolExpanded(false);
+    }
   }
 });
 // ── Map events ────────────────────────────────────────────────────────────
@@ -9944,14 +9952,46 @@ function toggleWizardPanel(){
   if(!layout)return;
   setWizardPanelCollapsed(!layout.classList.contains('wizard-collapsed'));
 }
-// Auto-collapse below ~1200px so the map isn't squeezed on narrower browser
+// Auto-collapse below ~1600px so the map isn't squeezed on laptop-width browser
 // windows (not just short ones — see the max-height compaction in
 // map-sow.astro for the height axis). The manual toggle above still works
 // freely on either side of this breakpoint; crossing it just resets the
 // default, the same way a responsive nav re-snaps its menu on resize.
-var wizardNarrowMQ = window.matchMedia('(max-width: 1200px)');
+// (1600, not 1200: on a 1366–1536px laptop the step list and the current step's
+// panel together took over 40% of the width.)
+var wizardNarrowMQ = window.matchMedia('(max-width: 1600px)');
 wizardNarrowMQ.addEventListener('change', function(e){ setWizardPanelCollapsed(e.matches); });
 setWizardPanelCollapsed(wizardNarrowMQ.matches);
+
+// ── Expand to full screen ────────────────────────────────────────────────────
+// CBFish's Expand pattern for grids and Power BI reports: the toolbar's Expand
+// makes the tool card fill the window over the site nav and breadcrumb
+// (.msow-page--expanded in map-sow.astro), topped by cbf-expanded-view-bar with a
+// Collapse button; Esc also collapses (see the global keyboard handler).
+// Remembered for the browser session so a reload keeps the user's choice.
+function toggleToolExpanded(expanded){
+  var page=document.querySelector('.msow-page');
+  if(!page)return;
+  page.classList.toggle('msow-page--expanded', expanded);
+  var bar=document.querySelector('[data-expanded-view-bar]');
+  if(bar) bar.hidden=!expanded;
+  try{ sessionStorage.setItem('msow-expanded', expanded?'1':''); }catch(e){}
+}
+try{ if(sessionStorage.getItem('msow-expanded')) toggleToolExpanded(true); }catch(e){}
+
+// Leaflet only re-measures on window resize. The map's box also changes when the
+// steps panel collapses, the tool expands, or a breakpoint flips the chrome, so
+// watch the box itself — otherwise new space shows as blank grey tiles.
+(function(){
+  var mapEl=document.getElementById('map');
+  if(!mapEl||!window.ResizeObserver)return;
+  new ResizeObserver(function(){ if(typeof map!=='undefined'&&map) map.invalidateSize(); }).observe(mapEl);
+})();
+
+// The breadcrumb keeps to one line and truncates the long work-element crumb
+// (see map-sow.astro), so give it its full name on hover.
+document.querySelectorAll('.msow-crumb-strip .esa-breadcrumbs__item:nth-last-child(2) .esa-breadcrumbs__link')
+  .forEach(function(a){ a.title=a.textContent.trim(); });
 
 // ── Legend ────────────────────────────────────────────────────────────────
 function toggleLegend(){legCollapsed=!legCollapsed;document.getElementById('leg-body').classList.toggle('collapsed',legCollapsed);document.getElementById('leg-toggle').textContent=legCollapsed?'[+]':'[–]';}
