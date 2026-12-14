@@ -3876,10 +3876,57 @@ function copyPPReachToPrimaryChannel() {
   if (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer) map.removeLayer(pc.sowLayers['pc-reach'].layer);
   var col = pcChannelColor(we, we.activePCId);
   var layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip('Primary channel').addTo(map);
-  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null};
+  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null, _copiedFromPP:true};
+  // A design that follows the existing alignment usually keeps its width and bank
+  // height too, so fill those planned metrics from pre-project — before
+  // updatePCBuffer(), which needs the width to build the channel area. Only empty
+  // fields: never overwrite a value the user already entered.
+  var ppWidthFt = ppAvgChannelWidthFt(we), ppBankFt = ppCalc(we, 'bank_ht');
+  pc._copiedFromPP = {};
+  if (!(pc.inputVals['pc-width'] > 0) && ppWidthFt) {
+    pc.inputVals['pc-width'] = Math.round(ppWidthFt);
+    pc._copiedFromPP.width = pc.inputVals['pc-width'];
+  }
+  if (!(pc.inputVals['pc-bank-height'] > 0) && ppBankFt) {
+    pc.inputVals['pc-bank-height'] = Math.round(ppBankFt * 10) / 10;
+    pc._copiedFromPP.bankHt = pc.inputVals['pc-bank-height'];
+  }
   addPCReachArrow(we);
   updatePCBuffer(we);
+  updateSOWCalcs();
   setTimeout(function(){ fetchSOWElevationProfile(we); }, 300);
+  if (wizardMode) wizardRefreshIfActive();
+}
+
+// Pre-project average channel width (ft): the mean of the drawn width lines, as
+// the Channel width step shows it. null until at least one line is drawn.
+function ppAvgChannelWidthFt(we) {
+  var cw = we && we.ppData['ch_width'];
+  var lines = (cw && cw.lines || []).filter(function(l){ return l && l.lengthM; });
+  if (!lines.length) return null;
+  return lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length * 3.28084;
+}
+
+// "Filled in from the pre-project reach" note for a planned metric, shown only
+// while the value is still the copied one (editing it makes it the user's own).
+function pcCopiedNoteHtml(pc, key, inputKey) {
+  var c = pc && pc._copiedFromPP;
+  if (!c || c[key] === undefined || pc.inputVals[inputKey] !== c[key]) return '';
+  return '<div class="wz-tip">Filled in from the pre-project reach. Change it if the design differs.</div>';
+}
+
+// Seeds the designed floodplain from the existing one, for designs that keep the
+// existing floodplain extent — the counterpart of copyPPReachToPrimaryChannel().
+// commitPCFP() clips it to the boundary and subtracts the DESIGNED channel, so the
+// net area reflects the design, not the pre-project channel.
+function copyPPFloodplainToDesign() {
+  var we = getActiveWE(); if (!we) return;
+  var fp = we.ppData['fp_poly'];
+  var pts = fp && fp._pts;
+  if (!pts || pts.length < 3) return;
+  var pcfp = getActivePC(we).ppData['pc_fp'];
+  if (pcfp && pcfp.layer) { map.removeLayer(pcfp.layer); pcfp.layer = null; }
+  commitPCFP(we, pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); })); // copy points, not a live reference
   if (wizardMode) wizardRefreshIfActive();
 }
 
@@ -11213,7 +11260,11 @@ function wizardStepBody(we, step, idx) {
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'pc_fp\');startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Redraw</button>';
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Draw designed floodplain</button>';
-        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point.</div>';
+        var ppFpForCopy = we && we.ppData['fp_poly'];
+        if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
+          h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
+        }
+        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
       }
       break;
     }
@@ -11238,6 +11289,15 @@ function wizardStepBody(we, step, idx) {
         var pcValleyFt = pcVlM ? Math.round(pcVlM*3.28084).toLocaleString()+' ft' : null;
         var pcSinuosity = (pcRL && pcVlM) ? (pcRL/pcVlM).toFixed(2) : null;
         h += '<div class="wz-status done">&#10003; Primary channel: <b>'+Math.round(pcRL*3.28084).toLocaleString()+' ft</b></div>';
+        // Only while this line is the copied one — a redraw replaces sowLayers['pc-reach'].
+        var pcCopied = (pcSL._copiedFromPP && getActivePC(we)._copiedFromPP) || {};
+        var pcFilled = [];
+        if (pcCopied.width !== undefined) pcFilled.push('channel width (' + pcCopied.width + ' ft)');
+        if (pcCopied.bankHt !== undefined) pcFilled.push('bank height (' + pcCopied.bankHt + ' ft)');
+        if (pcFilled.length) {
+          var pcFilledTxt = pcFilled.join(' and ');
+          h += '<div class="wz-tip">Copied ' + pcFilledTxt + ' from pre-project too. You can change ' + (pcFilled.length > 1 ? 'them' : 'it') + ' in the next step.</div>';
+        }
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Valley length</span><span class="wz-metric-val '+(pcValleyFt?'':'missing')+'">'+(pcValleyFt||'calculating…')+'</span></div>';
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val '+(pcSinuosity?'':'missing')+'">'+(pcSinuosity||'calculating…')+'</span></div>';
         h += buildSOWElevChartHTML(we);
@@ -11267,6 +11327,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcwVal > 0) {
         h += '<div class="wz-status done">&#10003; Primary channel width: <b>'+Math.round(pcwVal)+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'width', 'pc-width');
       }
       var pcBH = we && getActivePC(we).inputVals['pc-bank-height'];
       h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
@@ -11278,6 +11339,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcBH > 0) {
         h += '<div class="wz-status done" style="margin-top:4px">&#10003; Bank height: <b>'+pcBH+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'bankHt', 'pc-bank-height');
       }
       break;
     }
