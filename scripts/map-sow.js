@@ -4677,7 +4677,7 @@ function buildPolyEditHandles(layer, ring) {
   ring.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4734,7 +4734,7 @@ function buildPolyMidHandles(layer, ring) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true; h._isPoly = true;
       h._midAfter = i;
@@ -4811,7 +4811,7 @@ function buildEditHandles(layer) {
   pts.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4868,7 +4868,7 @@ function buildMidHandles(layer) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true;
       h._midAfter = i; // insert after index i
@@ -5118,7 +5118,7 @@ function buildRefImageHandles(ri) {
   Object.keys(corners).forEach(function(key) {
     var h = L.circleMarker(corners[key], {
       radius: 7, color: '#1a7abf', weight: 2, fillColor: '#fff', fillOpacity: 1,
-      interactive: true, bubblingMouseEvents: false
+      interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h.bindTooltip('Drag to resize', {sticky: true, className: 'vertex-tip'});
     h.on('mousedown', function(e) {
@@ -12185,19 +12185,59 @@ function wizardRefreshIfActive() {
   }, 80);
 }
 
+// "Clear all" = start over, as if the page had just loaded: every drawn shape off
+// the map, then a fresh work element at step 1.
+//
+// This used to be the retired Expert mode's version, which deleted every work
+// element and showed the "Add a work element" empty state. In the guided wizard
+// (the only mode now) there's no way to add one, so the tool was stranded. It also
+// missed layers allWELayers() doesn't list: the pre-project reach's flow arrows
+// (rebuilt on every zoom from workElements, so once that list was empty nothing
+// would ever remove them) and the pre-project pool/riffle units. Those are removed
+// here, not added to allWELayers(), because showActiveWELayers() restyles every
+// layer in that list.
+//
+// Kept on purpose: map view, basemap, overlays, labels and reference images. They
+// aren't drawn features, and resetting them would just make the user redo them.
 function clearAll() {
-  if(!confirm('Clear all work elements and drawn features?'))return;
+  if(!confirm('Clear all drawn features and start over at step 1?'))return;
+  // Leave any draw/edit/auto-detect mode first, while the work element it acts on
+  // still exists (several of these read getActiveWE()).
+  cancelAllDrawModes();
+  clearEditHandles();
+  clearReachAutoLayers();
+  clearWetlandAutoLayers();
+  function rm(l){ if(l && map.hasLayer(l)) map.removeLayer(l); }
   workElements.forEach(function(we){
-    if(we._labelMarker) map.removeLayer(we._labelMarker);
-    allWELayers(we).forEach(function(l){if(l&&l.remove)l.remove();});
+    rm(we._labelMarker);
+    allWELayers(we).forEach(rm);
+    PP_DEFS.forEach(function(m){ clearFlowArrows(ppOwner(we,m.id).ppData[m.id]); });
+    (we.primaryChannels||[]).forEach(function(pc){
+      Object.keys(pc.sowLayers).forEach(function(k){ clearFlowArrows(pc.sowLayers[k]); });
+    });
+    (we.scReaches||[]).forEach(clearFlowArrows);
+    (we.ppChuUnits||[]).forEach(function(u){ rm(u.layer); rm(u.labelMarker); });
   });
-  workElements=[];activeWEId=null;ppDrawing=null;sowDrawing=null;pendingStructPoint=null;drawPts=[];clearPreview();
-  document.getElementById('mapwrap').classList.remove('drawing');setMapHint('');
-  renderWEList();renderLegend();
-  document.getElementById('sidebar-empty').style.display='flex';
-  document.getElementById('inner-tabbar').style.display='none';
-  document.getElementById('pp-side').innerHTML='';
-  document.getElementById('work-side').innerHTML='';
+  // Backstop: remove anything drawn that's still on the map. The lists above only
+  // reach layers a work element still references, and a shape that lost its
+  // reference somewhere along the way (a redraw or rebuild that didn't remove
+  // the old one) survived Clear all in testing: a reach line, its channel buffer
+  // and arrows, belonging to no work element. Everything the tool keeps on the
+  // map is a tile layer (basemaps, Layers-panel overlays) or a reference image,
+  // so any other layer is a drawn feature.
+  var keep = refImages.map(function(ri){ return ri.overlay; });
+  var stray = [];
+  map.eachLayer(function(l){
+    if (l instanceof L.TileLayer || l instanceof L.Renderer || keep.indexOf(l) >= 0) return;
+    stray.push(l);
+  });
+  stray.forEach(rm);
+  workElements=[];activeWEId=null;drawPts=[];clearPreview();setMapHint('');
+  wizardStep=0;wzOpenSection=null;
+  createDefaultWE();      // renders the WE list and sets it active, as on page load
+  renderWizardStep();
+  wizardAutoActivate();   // step 1's map state: pre-project layers shown, hint set
+  renderLegend();
 }
 
 // ── SOW export ────────────────────────────────────────────────────────────
