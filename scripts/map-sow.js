@@ -1736,15 +1736,19 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
   var dLat = segB.lat-segA.lat, dLng = (segB.lng-segA.lng)*cosLat;
   var sLen = Math.sqrt(dLat*dLat+dLng*dLng); if (sLen < 1e-10) return null;
   var pLat = -dLng/sLen, pLng = dLat/sLen/cosLat;
-  // Same unbounded-raycast issue as flowArrowCrossSection (see its comment): the
-  // perpendicular line through `pt` is infinite, so if fpPts no longer actually
+  // The perpendicular line through `pt` is infinite, so if fpPts no longer
   // corresponds to the reach here (floodplain drawn before the reach was later
-  // edited/extended), a crossing from a spatially unrelated part of the polygon can
-  // get accepted as "the floodplain edge" and silently produce a wildly wrong width.
-  // MAX_HALF_WIDTH_M is sized for floodplains rather than channels (can legitimately
-  // span a wide valley) but still bounded, so a genuine mismatch reliably fails it.
-  var MAX_HALF_WIDTH_M = 1000;
-  var maxHalfWidthDeg = MAX_HALF_WIDTH_M / 111320;
+  // edited/extended), a crossing from an unrelated part of the polygon could be
+  // taken as "the floodplain edge". That's ruled out by requiring `pt` to be inside
+  // the polygon: then the nearest crossing on each side (below) always bounds the
+  // stretch of floodplain `pt` is in, however wide (even-odd, so this holds for
+  // concave shapes too).
+  //
+  // This replaced a 1,000 m cap on each half-width, which wrongly blanked real
+  // widths: across a tight meander the perpendicular runs through the inside of the
+  // bend, so one floodplain edge was legitimately >1 km away and got dropped — a
+  // floodplain covering 99% of its channel showed "—" from 25% to 75% of the reach.
+  if (!ptOnOrInsidePoly(L.latLng(pt.lat, pt.lng), fpPts)) return null;
   var hits = [];
   var n = fpPts.length;
   for (var k = 0; k < n; k++) {
@@ -1754,7 +1758,7 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
     if (Math.abs(cross) < 1e-14) continue;
     var s = ((A.lat-pt.lat)*edgeLng - (A.lng-pt.lng)*edgeLat) / cross;
     var u = ((A.lat-pt.lat)*pLng    - (A.lng-pt.lng)*pLat)    / cross;
-    if (u >= 0 && u <= 1 && Math.abs(s) <= maxHalfWidthDeg) hits.push(s);
+    if (u >= 0 && u <= 1) hits.push(s);
   }
   if (hits.length < 2) return null;
   hits.sort(function(a,b){return a-b;});
@@ -1797,6 +1801,40 @@ function calcPCFPCrossWidth(we, t) {
   return calcCrossWidthCore(pcReach.layer, fpPts, t);
 }
 function calcPCFPCrossWidthFt(we, t) { var v = calcPCFPCrossWidth(we, t); return v ? Math.round(v*3.28084) : null; }
+
+// Point at arc-length fraction t (0–1) along a polyline layer — the same point
+// calcCrossWidthCore measures across.
+function reachPtAt(reachLayer, t) {
+  var pts = reachLayer.getLatLngs();
+  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+  if (!pts || pts.length < 2) return null;
+  var total = geoLen(pts), target = total * t, cum = 0;
+  for (var i = 0; i < pts.length - 1; i++) {
+    var s = geoLen([pts[i], pts[i+1]]);
+    if (cum + s >= target || i === pts.length - 2) {
+      var f = s > 0 ? Math.min(1, (target - cum) / s) : 0;
+      return L.latLng(pts[i].lat + f*(pts[i+1].lat - pts[i].lat), pts[i].lng + f*(pts[i+1].lng - pts[i].lng));
+    }
+    cum += s;
+  }
+  return null;
+}
+
+// One "Cross-sectional widths" row. A blank width used to show a bare "—" whatever
+// the reason; when it's because the floodplain doesn't reach that part of the
+// channel, say so — a floodplain covering only part of the reach otherwise looks
+// like a calculation bug ("At reach start —" next to real mid and end widths).
+function fpWidthRowHtml(label, widthFt, reachLayer, fpD, t) {
+  var val = '—';
+  if (widthFt) {
+    val = widthFt.toLocaleString() + ' ft';
+  } else if (reachLayer && fpD) {
+    var ring = fpD._pts;
+    var p = reachPtAt(reachLayer, t);
+    if (p && ring && ring.length >= 3 && !ptOnOrInsidePoly(p, ring)) val = 'outside floodplain';
+  }
+  return '<div class="wz-metric-row"><span class="wz-metric-label">' + label + '</span><span class="wz-metric-val ' + (widthFt ? '' : 'missing') + '">' + val + '</span></div>';
+}
 
 function ppLenFt(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*3.28084:null;}
 function ppAcres(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*0.000247105:null;}
@@ -2459,12 +2497,15 @@ function floodplainNetOfChannel(fpPts, chRing) {
   return res;
 }
 
-// Warning for a floodplain that covers less than half of its channel: usually one
+// Warning for a floodplain that misses more than 10% of its channel: usually one
 // drawn along a single bank (the step asks for one polygon around both), or one
-// that spans only part of the reach. The advice covers both.
+// that stops short of the reach's ends. The advice covers both. The threshold was
+// 50%, which let a floodplain missing the first quarter of the reach (78%
+// coverage) through silently — its "At reach start" width just showed blank. 90%
+// leaves room for the channel buffer running slightly past the reach ends.
 function fpChannelWarningHtml(d) {
   var cov = d && d._channelCoverage;
-  if (cov === null || cov === undefined || cov >= 0.5) return '';
+  if (cov === null || cov === undefined || cov >= 0.9) return '';
   var pct = Math.round(cov * 100);
   var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
   return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
@@ -3096,7 +3137,48 @@ function startPPDraw(metricId,idx) {
 }
 
 // Called by the "Done" button on the map — routes to the active draw finisher
+// Leave a design (sowDrawing) draw without finishing it. startSOWDraw() takes the
+// existing shape off the map (its data stays in sowLayers), so put it back —
+// with its label and, for the primary channel, its flow arrows — instead of
+// leaving a shape that's still in the data but missing from the map. No wizard
+// refresh here; callers do that (cancelAllDrawModes runs mid-render).
+function cancelSOWDraw() {
+  var d = sowDrawing; if (!d) return;
+  sowDrawing = null; drawPts = []; clearPreview();
+  document.getElementById('mapwrap').classList.remove('drawing');
+  document.querySelectorAll('.draw-btn').forEach(function(b){ b.classList.remove('active'); });
+  setMapHint('');
+  var we = getWE(d.weId); if (!we) return;
+  var sl = sowOwner(we, d.id).sowLayers[d.id];
+  if (!sl || !sl.layer) return;
+  if (!map.hasLayer(sl.layer)) map.addLayer(sl.layer);
+  if (sl._labelMarker && labelsVisible && !map.hasLayer(sl._labelMarker)) map.addLayer(sl._labelMarker);
+  if (d.id === 'pc-reach') addPCReachArrow(we);
+}
+
+// Done with too few points used to do nothing at all (both finish functions just
+// return), leaving the user stuck in drawing mode — and Esc had no case for a
+// design draw either. Now: no points yet = cancel (keeps any existing shape);
+// some points = say how many more are needed.
+function drawTooFewPts() {
+  var geo = ppDrawing ? (PP_DEFS.filter(function(x){ return x.id === ppDrawing.metricId; })[0] || {}).geo
+          : sowDrawing ? sowDrawing.geo : null;
+  var need = geo === 'polygon' ? 3 : (geo === 'line' || geo === 'segment') ? 2 : 0;
+  return need && drawPts.length < need ? need : 0;
+}
+
 function finishActiveDraw() {
+  var need = (ppDrawing || sowDrawing) ? drawTooFewPts() : 0;
+  if (need) {
+    if (!drawPts.length) {
+      if (sowDrawing) cancelSOWDraw();
+      else { ppDrawing = null; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); }
+      if (wizardMode) wizardRefreshIfActive();
+    } else {
+      setMapHint('Place at least ' + need + ' points to finish — or press Esc to cancel');
+    }
+    return;
+  }
   if (ppDrawing)   { finishPPDraw(); }
   else if (sowDrawing)  { finishSOWDraw(); }
   else if (chuDrawing)  { commitCHUSplit(); }
@@ -3872,10 +3954,57 @@ function copyPPReachToPrimaryChannel() {
   if (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer) map.removeLayer(pc.sowLayers['pc-reach'].layer);
   var col = pcChannelColor(we, we.activePCId);
   var layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip('Primary channel').addTo(map);
-  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null};
+  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null, _copiedFromPP:true};
+  // A design that follows the existing alignment usually keeps its width and bank
+  // height too, so fill those planned metrics from pre-project — before
+  // updatePCBuffer(), which needs the width to build the channel area. Only empty
+  // fields: never overwrite a value the user already entered.
+  var ppWidthFt = ppAvgChannelWidthFt(we), ppBankFt = ppCalc(we, 'bank_ht');
+  pc._copiedFromPP = {};
+  if (!(pc.inputVals['pc-width'] > 0) && ppWidthFt) {
+    pc.inputVals['pc-width'] = Math.round(ppWidthFt);
+    pc._copiedFromPP.width = pc.inputVals['pc-width'];
+  }
+  if (!(pc.inputVals['pc-bank-height'] > 0) && ppBankFt) {
+    pc.inputVals['pc-bank-height'] = Math.round(ppBankFt * 10) / 10;
+    pc._copiedFromPP.bankHt = pc.inputVals['pc-bank-height'];
+  }
   addPCReachArrow(we);
   updatePCBuffer(we);
+  updateSOWCalcs();
   setTimeout(function(){ fetchSOWElevationProfile(we); }, 300);
+  if (wizardMode) wizardRefreshIfActive();
+}
+
+// Pre-project average channel width (ft): the mean of the drawn width lines, as
+// the Channel width step shows it. null until at least one line is drawn.
+function ppAvgChannelWidthFt(we) {
+  var cw = we && we.ppData['ch_width'];
+  var lines = (cw && cw.lines || []).filter(function(l){ return l && l.lengthM; });
+  if (!lines.length) return null;
+  return lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length * 3.28084;
+}
+
+// "Filled in from the pre-project reach" note for a planned metric, shown only
+// while the value is still the copied one (editing it makes it the user's own).
+function pcCopiedNoteHtml(pc, key, inputKey) {
+  var c = pc && pc._copiedFromPP;
+  if (!c || c[key] === undefined || pc.inputVals[inputKey] !== c[key]) return '';
+  return '<div class="wz-tip">Filled in from the pre-project reach. Change it if the design differs.</div>';
+}
+
+// Seeds the designed floodplain from the existing one, for designs that keep the
+// existing floodplain extent — the counterpart of copyPPReachToPrimaryChannel().
+// commitPCFP() clips it to the boundary and subtracts the DESIGNED channel, so the
+// net area reflects the design, not the pre-project channel.
+function copyPPFloodplainToDesign() {
+  var we = getActiveWE(); if (!we) return;
+  var fp = we.ppData['fp_poly'];
+  var pts = fp && fp._pts;
+  if (!pts || pts.length < 3) return;
+  var pcfp = getActivePC(we).ppData['pc_fp'];
+  if (pcfp && pcfp.layer) { map.removeLayer(pcfp.layer); pcfp.layer = null; }
+  commitPCFP(we, pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); })); // copy points, not a live reference
   if (wizardMode) wizardRefreshIfActive();
 }
 
@@ -9838,6 +9967,7 @@ document.addEventListener('keydown', function(e) {
     if (chuDrawing) { cancelCHUSplit(); return; }
     if (ppChuDrawing) { cancelPPChuSplit(); return; }
     if (ppDrawing) { ppDrawing=null; drawPts=[]; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); return; }
+    if (sowDrawing) { cancelSOWDraw(); if (wizardMode) wizardRefreshIfActive(); return; }
     // Last: Esc collapses the expanded tool (CBFish's expanded views do the same) —
     // but only when nothing above used it, no dialog is open (esa-dialog closes
     // itself on Esc), and focus isn't in a field or select that closes on Esc.
@@ -10917,9 +11047,10 @@ function wizardStepBody(we, step, idx) {
         var fpWE = calcFpCrossWidthFt(we, 0.95);
         if (fpWS !== null || fpWM !== null || fpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach start</span><span class="wz-metric-val '+(fpWS?'':'missing')+'">'+(fpWS ? fpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-reach</span><span class="wz-metric-val '+(fpWM?'':'missing')+'">'+(fpWM ? fpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach end</span><span class="wz-metric-val '+(fpWE?'':'missing')+'">'+(fpWE ? fpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var fpReachL = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+          h += fpWidthRowHtml('At reach start', fpWS, fpReachL, dFp, 0.05);
+          h += fpWidthRowHtml('At mid-reach', fpWM, fpReachL, dFp, 0.5);
+          h += fpWidthRowHtml('At reach end', fpWE, fpReachL, dFp, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'fp_poly\');renderWizardStep()">'+(isEditingFpPoly?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'fp_poly\');startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Redraw</button>';
@@ -11201,15 +11332,20 @@ function wizardStepBody(we, step, idx) {
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
         if (pcfpWS !== null || pcfpWM !== null || pcfpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel start</span><span class="wz-metric-val '+(pcfpWS?'':'missing')+'">'+(pcfpWS ? pcfpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-channel</span><span class="wz-metric-val '+(pcfpWM?'':'missing')+'">'+(pcfpWM ? pcfpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel end</span><span class="wz-metric-val '+(pcfpWE?'':'missing')+'">'+(pcfpWE ? pcfpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var pcReachL = getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer;
+          h += fpWidthRowHtml('At channel start', pcfpWS, pcReachL, dPCFP, 0.05);
+          h += fpWidthRowHtml('At mid-channel', pcfpWM, pcReachL, dPCFP, 0.5);
+          h += fpWidthRowHtml('At channel end', pcfpWE, pcReachL, dPCFP, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'pc_fp\');renderWizardStep()">'+(isEditingPCFP?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'pc_fp\');startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Redraw</button>';
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Draw designed floodplain</button>';
-        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point.</div>';
+        var ppFpForCopy = we && we.ppData['fp_poly'];
+        if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
+          h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
+        }
+        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
       }
       break;
     }
@@ -11234,6 +11370,15 @@ function wizardStepBody(we, step, idx) {
         var pcValleyFt = pcVlM ? Math.round(pcVlM*3.28084).toLocaleString()+' ft' : null;
         var pcSinuosity = (pcRL && pcVlM) ? (pcRL/pcVlM).toFixed(2) : null;
         h += '<div class="wz-status done">&#10003; Primary channel: <b>'+Math.round(pcRL*3.28084).toLocaleString()+' ft</b></div>';
+        // Only while this line is the copied one — a redraw replaces sowLayers['pc-reach'].
+        var pcCopied = (pcSL._copiedFromPP && getActivePC(we)._copiedFromPP) || {};
+        var pcFilled = [];
+        if (pcCopied.width !== undefined) pcFilled.push('channel width (' + pcCopied.width + ' ft)');
+        if (pcCopied.bankHt !== undefined) pcFilled.push('bank height (' + pcCopied.bankHt + ' ft)');
+        if (pcFilled.length) {
+          var pcFilledTxt = pcFilled.join(' and ');
+          h += '<div class="wz-tip">Copied ' + pcFilledTxt + ' from pre-project too. You can change ' + (pcFilled.length > 1 ? 'them' : 'it') + ' in the next step.</div>';
+        }
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Valley length</span><span class="wz-metric-val '+(pcValleyFt?'':'missing')+'">'+(pcValleyFt||'calculating…')+'</span></div>';
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val '+(pcSinuosity?'':'missing')+'">'+(pcSinuosity||'calculating…')+'</span></div>';
         h += buildSOWElevChartHTML(we);
@@ -11263,6 +11408,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcwVal > 0) {
         h += '<div class="wz-status done">&#10003; Primary channel width: <b>'+Math.round(pcwVal)+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'width', 'pc-width');
       }
       var pcBH = we && getActivePC(we).inputVals['pc-bank-height'];
       h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
@@ -11274,6 +11420,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcBH > 0) {
         h += '<div class="wz-status done" style="margin-top:4px">&#10003; Bank height: <b>'+pcBH+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'bankHt', 'pc-bank-height');
       }
       break;
     }
@@ -11785,7 +11932,7 @@ function wizardSkip() {
 // mode belongs to, matching the wetland behavior this replaces.
 function cancelAllDrawModes(exceptStepId) {
   if (ppDrawing) { ppDrawing = null; drawPts = []; clearPreview(); }
-  if (sowDrawing) { sowDrawing = null; drawPts = []; clearPreview(); }
+  if (sowDrawing) cancelSOWDraw(); // restores the shape a Redraw took off the map
   if (crDrawing) { crDrawing = null; drawPts = []; clearPreview(); }
   pendingStructPoint = null;
   pendingGravelPoint = null;
