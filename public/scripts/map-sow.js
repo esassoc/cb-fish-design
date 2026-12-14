@@ -1802,6 +1802,40 @@ function calcPCFPCrossWidth(we, t) {
 }
 function calcPCFPCrossWidthFt(we, t) { var v = calcPCFPCrossWidth(we, t); return v ? Math.round(v*3.28084) : null; }
 
+// Point at arc-length fraction t (0–1) along a polyline layer — the same point
+// calcCrossWidthCore measures across.
+function reachPtAt(reachLayer, t) {
+  var pts = reachLayer.getLatLngs();
+  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+  if (!pts || pts.length < 2) return null;
+  var total = geoLen(pts), target = total * t, cum = 0;
+  for (var i = 0; i < pts.length - 1; i++) {
+    var s = geoLen([pts[i], pts[i+1]]);
+    if (cum + s >= target || i === pts.length - 2) {
+      var f = s > 0 ? Math.min(1, (target - cum) / s) : 0;
+      return L.latLng(pts[i].lat + f*(pts[i+1].lat - pts[i].lat), pts[i].lng + f*(pts[i+1].lng - pts[i].lng));
+    }
+    cum += s;
+  }
+  return null;
+}
+
+// One "Cross-sectional widths" row. A blank width used to show a bare "—" whatever
+// the reason; when it's because the floodplain doesn't reach that part of the
+// channel, say so — a floodplain covering only part of the reach otherwise looks
+// like a calculation bug ("At reach start —" next to real mid and end widths).
+function fpWidthRowHtml(label, widthFt, reachLayer, fpD, t) {
+  var val = '—';
+  if (widthFt) {
+    val = widthFt.toLocaleString() + ' ft';
+  } else if (reachLayer && fpD) {
+    var ring = fpD._pts;
+    var p = reachPtAt(reachLayer, t);
+    if (p && ring && ring.length >= 3 && !ptOnOrInsidePoly(p, ring)) val = 'outside floodplain';
+  }
+  return '<div class="wz-metric-row"><span class="wz-metric-label">' + label + '</span><span class="wz-metric-val ' + (widthFt ? '' : 'missing') + '">' + val + '</span></div>';
+}
+
 function ppLenFt(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*3.28084:null;}
 function ppAcres(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*0.000247105:null;}
 function ppMultiAvgFt(we,id){var d=we.ppData[id];if(!d||!d.lines)return null;var lines=d.lines.filter(function(l){return l&&l.lengthM;});return lines.length?lines.reduce(function(a,l){return a+l.lengthM;},0)/lines.length*3.28084:null;}
@@ -2463,12 +2497,15 @@ function floodplainNetOfChannel(fpPts, chRing) {
   return res;
 }
 
-// Warning for a floodplain that covers less than half of its channel: usually one
+// Warning for a floodplain that misses more than 10% of its channel: usually one
 // drawn along a single bank (the step asks for one polygon around both), or one
-// that spans only part of the reach. The advice covers both.
+// that stops short of the reach's ends. The advice covers both. The threshold was
+// 50%, which let a floodplain missing the first quarter of the reach (78%
+// coverage) through silently — its "At reach start" width just showed blank. 90%
+// leaves room for the channel buffer running slightly past the reach ends.
 function fpChannelWarningHtml(d) {
   var cov = d && d._channelCoverage;
-  if (cov === null || cov === undefined || cov >= 0.5) return '';
+  if (cov === null || cov === undefined || cov >= 0.9) return '';
   var pct = Math.round(cov * 100);
   var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
   return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
@@ -11010,9 +11047,10 @@ function wizardStepBody(we, step, idx) {
         var fpWE = calcFpCrossWidthFt(we, 0.95);
         if (fpWS !== null || fpWM !== null || fpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach start</span><span class="wz-metric-val '+(fpWS?'':'missing')+'">'+(fpWS ? fpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-reach</span><span class="wz-metric-val '+(fpWM?'':'missing')+'">'+(fpWM ? fpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach end</span><span class="wz-metric-val '+(fpWE?'':'missing')+'">'+(fpWE ? fpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var fpReachL = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+          h += fpWidthRowHtml('At reach start', fpWS, fpReachL, dFp, 0.05);
+          h += fpWidthRowHtml('At mid-reach', fpWM, fpReachL, dFp, 0.5);
+          h += fpWidthRowHtml('At reach end', fpWE, fpReachL, dFp, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'fp_poly\');renderWizardStep()">'+(isEditingFpPoly?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'fp_poly\');startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Redraw</button>';
@@ -11294,9 +11332,10 @@ function wizardStepBody(we, step, idx) {
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
         if (pcfpWS !== null || pcfpWM !== null || pcfpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel start</span><span class="wz-metric-val '+(pcfpWS?'':'missing')+'">'+(pcfpWS ? pcfpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-channel</span><span class="wz-metric-val '+(pcfpWM?'':'missing')+'">'+(pcfpWM ? pcfpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel end</span><span class="wz-metric-val '+(pcfpWE?'':'missing')+'">'+(pcfpWE ? pcfpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var pcReachL = getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer;
+          h += fpWidthRowHtml('At channel start', pcfpWS, pcReachL, dPCFP, 0.05);
+          h += fpWidthRowHtml('At mid-channel', pcfpWM, pcReachL, dPCFP, 0.5);
+          h += fpWidthRowHtml('At channel end', pcfpWE, pcReachL, dPCFP, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'pc_fp\');renderWizardStep()">'+(isEditingPCFP?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'pc_fp\');startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Redraw</button>';
