@@ -12735,6 +12735,14 @@ function buildSOWMiniMap(containerId, we, mode) {
     mm.invalidateSize();
     if (bounds && bounds.isValid()) mm.fitBounds(bounds, {padding: [14, 14]});
   }, 50);
+  mm._sowBounds = bounds; // printSOW() re-fits after moving the map to the print page
+}
+
+function refitSOWMiniMaps() {
+  sowMiniMaps.forEach(function(mm) {
+    mm.invalidateSize();
+    if (mm._sowBounds && mm._sowBounds.isValid()) mm.fitBounds(mm._sowBounds, {padding: [14, 14]});
+  });
 }
 
 // One line per HIP category an export section's metrics fall under.
@@ -13078,3 +13086,55 @@ function openSOW() {
 }
 
 function closeSOW(){document.getElementById('sowmodal').close();}
+
+// Print / save PDF. window.print() on the page printed only the part of the
+// report scrolled into view: it lives in a modal <dialog> (top layer, max 85vh,
+// scrolling body). So for the print, the live #sowbody element moves out of the
+// dialog into a page-width container that print CSS makes the only thing on the
+// page (body.msow-printing, see map-sow.css), then moves back. Moving, not
+// copying, keeps the canvases (elevation chart, pool/riffle pie) drawn and the
+// mini maps alive; they're re-fitted to the print width and their tiles allowed
+// to load before printing.
+var sowPrinting = false;
+function printSOW() {
+  if (sowPrinting) return;
+  var body = document.getElementById('sowbody'), dlg = document.getElementById('sowmodal');
+  if (!body || !dlg) return;
+  sowPrinting = true;
+  var home = body.parentNode, next = body.nextSibling;
+  var root = document.createElement('div');
+  root.id = 'msow-print-root';
+  root.innerHTML = '<h1 class="msow-print-title">' + (dlg.getAttribute('heading') || 'Statement of work') + '</h1>';
+  root.appendChild(body);
+  document.body.appendChild(root);
+  document.body.classList.add('msow-printing');
+  dlg.close(); // a modal dialog prints on top of everything, even when empty
+  refitSOWMiniMaps();
+
+  var restored = false;
+  function restore() {
+    if (restored) return; restored = true;
+    window.removeEventListener('afterprint', restore);
+    home.insertBefore(body, next && next.parentNode === home ? next : null);
+    root.remove();
+    document.body.classList.remove('msow-printing');
+    dlg.show();
+    setTimeout(refitSOWMiniMaps, 50);
+    sowPrinting = false;
+  }
+  window.addEventListener('afterprint', restore);
+
+  // Wait (up to 3 s) for the re-fitted mini maps' tiles, so the PDF has maps.
+  var started = Date.now();
+  (function waitForTiles() {
+    var loading = sowMiniMaps.some(function(mm) {
+      var busy = false;
+      mm.eachLayer(function(l) { if (l instanceof L.TileLayer && l.isLoading()) busy = true; });
+      return busy;
+    });
+    if (loading && Date.now() - started < 3000) { setTimeout(waitForTiles, 100); return; }
+    // restore() runs on afterprint — not right after print(), which only
+    // blocks in some browsers; elsewhere it would undo the layout mid-print.
+    window.print();
+  })();
+}
