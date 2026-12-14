@@ -12218,6 +12218,20 @@ function clearAll() {
     (we.scReaches||[]).forEach(clearFlowArrows);
     (we.ppChuUnits||[]).forEach(function(u){ rm(u.layer); rm(u.labelMarker); });
   });
+  // Backstop: remove anything drawn that's still on the map. The lists above only
+  // reach layers a work element still references, and a shape that lost its
+  // reference somewhere along the way (a redraw or rebuild that didn't remove
+  // the old one) survived Clear all in testing: a reach line, its channel buffer
+  // and arrows, belonging to no work element. Everything the tool keeps on the
+  // map is a tile layer (basemaps, Layers-panel overlays) or a reference image,
+  // so any other layer is a drawn feature.
+  var keep = refImages.map(function(ri){ return ri.overlay; });
+  var stray = [];
+  map.eachLayer(function(l){
+    if (l instanceof L.TileLayer || l instanceof L.Renderer || keep.indexOf(l) >= 0) return;
+    stray.push(l);
+  });
+  stray.forEach(rm);
   workElements=[];activeWEId=null;drawPts=[];clearPreview();setMapHint('');
   wizardStep=0;wzOpenSection=null;
   createDefaultWE();      // renders the WE list and sets it active, as on page load
