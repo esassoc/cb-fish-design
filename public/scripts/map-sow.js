@@ -4677,7 +4677,7 @@ function buildPolyEditHandles(layer, ring) {
   ring.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4734,7 +4734,7 @@ function buildPolyMidHandles(layer, ring) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true; h._isPoly = true;
       h._midAfter = i;
@@ -4811,7 +4811,7 @@ function buildEditHandles(layer) {
   pts.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4868,7 +4868,7 @@ function buildMidHandles(layer) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true;
       h._midAfter = i; // insert after index i
@@ -5118,7 +5118,7 @@ function buildRefImageHandles(ri) {
   Object.keys(corners).forEach(function(key) {
     var h = L.circleMarker(corners[key], {
       radius: 7, color: '#1a7abf', weight: 2, fillColor: '#fff', fillOpacity: 1,
-      interactive: true, bubblingMouseEvents: false
+      interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h.bindTooltip('Drag to resize', {sticky: true, className: 'vertex-tip'});
     h.on('mousedown', function(e) {

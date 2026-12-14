@@ -454,6 +454,17 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 #mapwrap { flex: 1; position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; }
 #map { width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
 .drawing #map { cursor: crosshair; }
+/* Leaflet gives every clickable shape a pointing-hand cursor (.leaflet-interactive).
+   Testers found the cursor flipping to a hand over drawn shapes confusing — while
+   drawing, a click on a shape still places a vertex, and outside drawing the map
+   still pans from it. So shapes keep the map's own cursor: inherit picks up the
+   crosshair while drawing, and Leaflet's grab/grabbing cursor otherwise. The one
+   exception is the vertex and corner drag handles (.msow-edit-handle), which keep
+   the hand as their "you can drag this" cue — except in pan-shape mode (.drawing),
+   where dragging anywhere moves the shape. */
+#map .leaflet-interactive { cursor: inherit; }
+#map .leaflet-interactive.msow-edit-handle { cursor: pointer; }
+.drawing #map .leaflet-interactive.msow-edit-handle { cursor: inherit; }
 
 /* While actively drawing OR repositioning the reference image, dim everything but the
    map itself (toolbar, breadcrumb, stepper, step panel) as a visual cue to finish that
