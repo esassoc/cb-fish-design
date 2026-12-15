@@ -172,3 +172,36 @@
    spoke wanted — 40px on the admin tray, 64px on the header — is the concrete
    demand recorded against the density variant in docs/hub-issues.md. Restore
    the distinction there, not here. */
+
+/* ── A minimum type size on phones ───────────────────────────────────────────
+   The hub's size steps are fluid: each is a clamp() that falls with the viewport
+   and only reaches its full size at about 1100px wide. For headings that is right.
+   For reading text it is backwards: at 375px body-sm is 11px and body-md 12px, on
+   the screen held furthest from the eye. So at phone width the reading steps stop
+   shrinking and hold their desktop size; the heading steps (400 and up) stay
+   fluid. This is the one place the theme re-points PRIMITIVES rather than the
+   semantic layer: the size steps feed dozens of typography tokens, and the fix
+   belongs in the ramp itself. Logged for the hub in docs/hub-issues.md; delete
+   this block when the hub's ramp stops shrinking reading text. */
+@media (max-width: 600px) {
+  :root {
+    --font-size-050: 0.625rem;
+    --font-size-100: 0.75rem;
+    --font-size-150: 0.875rem;
+    --font-size-200: 0.9375rem;
+    --font-size-250: 1.0625rem;
+    --font-size-300: 1.125rem;
+  }
+}
+
+/* ── No sideways page scroll on phones ───────────────────────────────────────
+   A closed esa-nav-dropdown panel is hidden but still laid out, and near the
+   right edge it reaches past the screen (the contract nav's "Implementation"
+   and "Files" menus do, by 50–110px). A phone browser widens the page to fit
+   that, so every page with the contract nav scrolls sideways and a bottom sheet
+   is cut off at the right. Clipping at the root stops the widening; `clip`, not
+   `hidden`, so sticky headings keep working. Logged in docs/hub-issues.md: the
+   lego should not lay out a closed panel, and should keep an open one on screen. */
+@media (max-width: 600px) {
+  html, body { overflow-x: clip; }
+}

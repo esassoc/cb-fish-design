@@ -21,6 +21,8 @@ interface FindPage {
   hideFor?: string[];
   hideStages?: string[];
   keywords?: string[];
+  /** A page that lives outside `base`. */
+  href?: string;
 }
 interface Props {
   pages: FindPage[];
@@ -59,6 +61,7 @@ const { pages, base } = Astro.props;
     hideFor?: string[];
     hideStages?: string[];
     keywords?: string[];
+    href?: string;
   }
   type Search = HTMLElement & { entities: EsaSearchEntity[]; scopes: EsaSearchScope[]; open: boolean };
   const search = document.querySelector<Search>('[data-find-page]');
@@ -79,7 +82,7 @@ const { pages, base } = Astro.props;
         .map((p) => {
           const aliases = [...(p.keywords ?? []), ...(p.prod && p.prod !== p.label ? [p.prod] : [])];
           const hit = q && !p.label.toLowerCase().includes(q) ? aliases.find((a) => a.toLowerCase().includes(q)) : undefined;
-          return { id: p.slug, title: p.label, scope: p.group, url: `${base}/${p.slug}`, ...(hit ? { subtitle: hit } : {}) };
+          return { id: p.slug, title: p.label, scope: p.group, url: p.href ?? `${base}/${p.slug}`, ...(hit ? { subtitle: hit } : {}) };
         });
     };
     search.addEventListener('input', (e) => {

@@ -13,7 +13,7 @@
 // therefore semantic <table>s that faithfully port the real CBFish tables from
 // the CBF-8204 screenshots. The email "envelope" card is likewise bespoke — no
 // esa-* models a rendered email preview, and Beacon is not on this machine.
-// Everything else IS a lego: tabs = esa-tab-layout; row menus = esa-dropdown-menu
+// Everything else IS a lego: tabs = the contract shell's strip; row menus = esa-dropdown-menu
 // (trigger esa-icon-button); dialogs = esa-dialog; banners/warnings =
 // esa-alert-box; replace-upload = esa-file-upload; Title/Description =
 // esa-text-field/esa-textarea; SOW revision = esa-select; buttons = esa-button;
@@ -21,7 +21,7 @@
 import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaIconButton from '@esa/ecology/esa-button.astro';
-import CbfContractSummary from './cbf-contract-summary.astro';
+import CbfContractOverview from '../contract-shell/cbf-contract-overview.astro';
 import {
   contract,
   documents,
@@ -35,28 +35,26 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
 <section class="cbf-lipd stack" data-gap="md" data-lipd>
   <!-- The editing-state banner lives in the Prototype settings bar (cbf-doc-demo-controls),
        not here — LIB/PI editing is a rare action and shouldn't occupy the contract. -->
-  <!-- The full contract tab strip is built by the script from CONTRACT_TABS; only
-       Documents & Workflow are enabled, and the two panels below are re-slotted to
-       their live index (it shifts when a contract manager loses the COR-only tabs). -->
-  <esa-tab-layout data-lipd-tabs active-index="0" size="md" appearance="underline">
-    <!-- ═══════════════ Summary (enabled — default) ═══════════════ -->
-    <div data-panel="summary" slot="panel-0" class="cbf-lipd__panel stack" data-gap="md">
-      <CbfContractSummary />
+  <!-- The tab strip is the contract shell's (cbf-contract-shell). These three are
+       its Overview, Changes and approvals, and Documents tabs as in-page panels:
+       the script shows the one the strip selects (cbf:contract-tab-change). -->
+  <div data-lipd-panels>
+    <!-- ═══════════════ Overview (default) ═══════════════ -->
+    <div data-panel="summary" class="cbf-lipd__panel stack" data-gap="md">
+      <CbfContractOverview contract="pi" />
     </div>
 
     <!-- ═══════════════ Documents (enabled) ═══════════════ -->
-    <div data-panel="documents" slot="panel-9" class="cbf-lipd__panel stack" data-gap="md">
+    <div data-panel="documents" class="cbf-lipd__panel stack" data-gap="md" hidden>
       <p class="cbf-lipd__intro">
-        Use this area to store and manage document attachments relevant to this contract. When a
-        replacement clears an approval the Contracting Officer's Representative (COR) has given, the
-        COR is notified by email automatically.
+        Store and manage this contract's attachments. Replacing a file the Contracting Officer's
+        Representative (COR) approved clears that approval and emails the COR automatically.
       </p>
 
       <div class="cbf-lipd__toolbar repel">
         <span class="typography-meta">
-          Viewing {documents.length} of {contract.totalDocs} attached documents — filtered to
-          Line Item Budget &amp; Property Inventory (the transmittal memo and design report are shown
-          for contrast).
+          Showing {documents.length} of {contract.totalDocs} documents: Line Item Budget and Property
+          Inventory, plus a design report and transmittal memo for contrast.
         </span>
         <span data-add-doc>
           <EsaButton variant="primary" size="sm" icon="plus">Add…</EsaButton>
@@ -107,8 +105,8 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       </div>
     </div>
 
-    <!-- ═══════════════ Workflow (enabled) ═══════════════ -->
-    <div data-panel="workflow" slot="panel-5" class="cbf-lipd__panel stack" data-gap="md">
+    <!-- ═══════════════ Changes and approvals › Workflow ═══════════════ -->
+    <div data-panel="workflow" class="cbf-lipd__panel stack" data-gap="md" hidden>
       <div class="cbf-lipd__status repel">
         <div class="cbf-lipd__status-facts">
           <span>Contract status: <strong>Issued</strong></span>
@@ -122,7 +120,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       <h3 class="typography-heading-md">Document approval</h3>
       <div data-appr-readonly hidden>
         <EsaAlertBox variant="info" title="Original requisition — read-only">
-          These approvals are the finalized record of the original contract requisition (SOW revision 1) and can't be changed. Switch to the CCR revision to work the current documents.
+          These approvals are the final record of the original requisition (SOW revision 1) and can't be changed. Select the CCR revision to work on current documents.
         </EsaAlertBox>
       </div>
       <div class="cbf-lipd__scroll">
@@ -149,14 +147,14 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
         </table>
       </div>
     </div>
-  </esa-tab-layout>
+  </div>
 
   <!-- ── Edit-properties dialog (the real modal, with the supportive fixes) ── -->
-  <esa-dialog data-edit-dialog size="lg" heading="View and edit the properties of this attachment">
+  <esa-dialog data-edit-dialog size="lg" heading="Edit attachment properties">
     <div class="cbf-edit stack" data-gap="md">
       <p class="cbf-edit__lede">
-        Replace the file or adjust its properties. Everything you don't change is kept exactly as
-        it is — including approvals, unless you upload a new file.
+        Replace the file or edit its properties. Anything you don't change stays as is, including
+        approvals, unless you upload a new file.
       </p>
 
       <section class="cbf-edit__section">
@@ -187,8 +185,8 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
             ></esa-file-upload>
           </div>
           <p class="typography-meta">
-            Uploading a new file replaces the current one when you save — the title, type, authors,
-            and sharing below all stay put.
+            A new file replaces the current one when you save. Its title, type, authors, and
+            sharing stay the same.
           </p>
           <p class="cbf-edit__newfile" data-ed-newfile hidden></p>
           <div data-ed-warning hidden>
@@ -230,7 +228,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
 
     <div slot="footer" class="cbf-edit__footer">
       <span class="typography-meta" data-save-hint>
-        Nothing to save yet — replace the file or edit a property to enable Save.
+        Nothing to save yet. Replace the file or edit a property to enable Save.
       </span>
       <span data-ed-cancel><EsaButton variant="secondary" appearance="outline">Cancel</EsaButton></span>
       <span data-ed-save><EsaButton variant="primary" disabled>Save</EsaButton></span>
@@ -238,11 +236,11 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
   </esa-dialog>
 
   <!-- ── COR notification dialog (shows the email that was just sent) ── -->
-  <esa-dialog data-email-dialog size="md" heading="The COR has been notified">
+  <esa-dialog data-email-dialog size="md" heading="COR notified by email">
     <div class="stack" data-gap="sm">
       <p>
-        Because <strong data-em-doc-title></strong> was already approved by the COR, replacing it
-        cleared that approval — this email went out automatically:
+        Replacing <strong data-em-doc-title></strong> cleared the COR's approval, so CBFish sent
+        this email automatically:
       </p>
       <div data-em-preview></div>
     </div>
@@ -273,7 +271,6 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
 </section>
 
 <script>
-  import '@esa/ecology/esa-tab-layout';
   import '@esa/ecology/esa-dropdown-menu';
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-select';
@@ -291,7 +288,6 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
     APPROVAL_COLS,
     CHECK_SVG,
     editRule,
-    contractTabsFor,
     WORKFLOW_ROWS,
     REV1_APPROVALS,
     SOW_REV2_APPROVALS,
@@ -371,52 +367,30 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
     if (roleToggle) {
       roleToggle.options = ROLES.map((r: any) => ({ label: r.label, value: r.value }));
       roleToggle.value = state.role;
-      // Role also gates which contract tabs are visible, so rebuild the strip.
-      roleToggle.addEventListener('change', () => { state.role = roleToggle.value; buildTabs(); update(); });
+      roleToggle.addEventListener('change', () => { state.role = roleToggle.value; announceRole(); update(); });
     }
 
-    // ── Tabs — the full contract strip, mirroring the live app ───────────────
-    // Only Documents & Workflow are enabled; the rest render disabled for context.
-    // Contract managers don't see the COR-only tabs, so the visible set (and the two
-    // live panels' slot indices) shift with the role — rebuild on every change.
-    const tabsEl = $('[data-lipd-tabs]', root) as any;
-    const summaryPanel = $('[data-panel="summary"]', root)!;
-    const docPanel = $('[data-panel="documents"]', root)!;
-    const wfPanel = $('[data-panel="workflow"]', root)!;
-    let activeKey = 'summary';
-
-    // Keep the trailing breadcrumb in step with the selected tab. (The current crumb
-    // is the last .esa-breadcrumbs__item rendered by the breadcrumbs lego.)
-    const CRUMB_LABEL: Record<string, string> = {
-      summary: 'Contract Summary',
-      workflow: 'Workflow',
-      documents: 'Documents',
-    };
-    // Update ONLY the trailing crumb. The breadcrumbs lego marks every href-less
-    // item as .esa-breadcrumbs__current, so target the last crumb explicitly rather
-    // than the first match (which would clobber "Projects").
-    const syncCrumb = () => {
-      const items = document.querySelectorAll('.esa-breadcrumbs__item');
-      const cur = items[items.length - 1]?.querySelector('.esa-breadcrumbs__current');
-      if (cur && CRUMB_LABEL[activeKey]) cur.textContent = CRUMB_LABEL[activeKey];
-    };
-
-    const buildTabs = () => {
-      const vis = contractTabsFor(state.role);
-      tabsEl.tabs = vis.map((t: any) => ({ label: t.label, disabled: !t.panel }));
-      const idx = (key: string) => vis.findIndex((t: any) => t.key === key);
-      summaryPanel.setAttribute('slot', `panel-${idx('summary')}`);
-      docPanel.setAttribute('slot', `panel-${idx('documents')}`);
-      wfPanel.setAttribute('slot', `panel-${idx('workflow')}`);
-      // Keep whichever enabled tab was active selected across the rebuild.
-      tabsEl.activeIndex = vis.findIndex((t: any) => t.key === activeKey);
-      syncCrumb();
-    };
-    tabsEl.addEventListener('tabchange', (e: any) => {
-      const t = contractTabsFor(state.role)[e.detail.index];
-      if (t?.panel) { activeKey = t.key; syncCrumb(); }
+    // ── Panels — driven by the contract shell's tab strip ────────────────────
+    // The shell owns the strip and the crumb; this only shows the panel for the
+    // selected tab. Tab keys are the shell's (src/data/contract-shell.mjs).
+    const PANEL_FOR: Record<string, string> = { overview: 'summary', changes: 'workflow', documents: 'documents' };
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-panel]'));
+    document.addEventListener('cbf:contract-tab-change', (e: Event) => {
+      const panel = PANEL_FOR[(e as CustomEvent<{ key: string }>).detail?.key];
+      if (!panel) return;
+      panels.forEach((p) => (p.hidden = p.dataset.panel !== panel));
     });
-    buildTabs();
+
+    // ── The shell's role lens ────────────────────────────────────────────────
+    // The shell reads the viewer from <html data-cbf-role> (vendor | cor). The
+    // contract manager is the vendor's side; QC and the F&W approver are BPA, so
+    // they see the BPA side of the header (and the BPA-only pages).
+    const announceRole = () => {
+      const lens = state.role === 'cm' ? 'vendor' : 'cor';
+      document.documentElement.dataset.cbfRole = lens;
+      document.dispatchEvent(new CustomEvent('cbf-role:change', { detail: { role: lens } }));
+    };
+    announceRole();
 
     // ── SOW revision select — drives the approval grid + history per revision ──
     // rev1 = original requisition (locked); rev2 = the CCR (live, editable).
@@ -474,7 +448,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       $('[data-ed-lastby]', root)!.textContent = doc.lastUploadedBy;
       $('[data-ed-newfile]', root)!.hidden = true;
       $('[data-ed-warning]', root)!.hidden = true;
-      setSaveEnabled(false, 'Nothing to save yet — replace the file or edit a property to enable Save.');
+      setSaveEnabled(false, 'Nothing to save yet. Replace the file or edit a property to enable Save.');
       editDialog.show();
     };
 
@@ -497,15 +471,15 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       if (hadAny) {
         const parts: string[] = [];
         if (editingDoc.approvals.cotr)
-          parts.push(`${contract.cor} (COR) approved this document on ${editingDoc.approvals.cotr} — they will be notified by email and asked to re-approve.`);
+          parts.push(`${contract.cor} (COR) approved this document on ${editingDoc.approvals.cotr} and will get an email asking them to re-approve.`);
         const others = APPROVAL_COLS.filter((c: any) => c.key !== 'cotr' && editingDoc.approvals[c.key]);
         if (others.length)
           parts.push(`${others.map((c: any) => c.label).join(', ')} approval${others.length > 1 ? 's' : ''} will also be cleared.`);
         if (state.role === 'qc')
-          parts.push('Since you are QC, your own QC approval is re-applied to your edit automatically.');
+          parts.push('As QC, your own QC approval is reapplied automatically.');
         $('[data-ed-warning-text]', root)!.textContent = parts.join(' ');
       }
-      setSaveEnabled(true, 'Ready to save — the file is replaced and every specification is kept.');
+      setSaveEnabled(true, 'Ready to save. The file will be replaced and its other properties kept.');
     });
 
     // Title/description edits also arm Save (input events are composed).
@@ -513,7 +487,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       if (!editingDoc) return;
       if ((e.target as HTMLElement).closest('[data-ed-title], [data-ed-desc]')) {
         propsDirty = true;
-        if (!pendingFile) setSaveEnabled(true, 'Ready to save your property changes.');
+        if (!pendingFile) setSaveEnabled(true, 'Ready to save your changes.');
       }
     });
 
@@ -563,14 +537,14 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
             to: `${contract.cor} (COR)`,
             sent: now,
             subject: `Action required: ${doc.type} replaced on Contract ${contract.number} (${contract.action})`,
-            p1: `${who} (${roleLabel()}) replaced the file on “${doc.title}” while the SOW was ${stateLabel()}. All document specifications were retained.`,
+            p1: `${who} (${roleLabel()}) replaced the file for “${doc.title}” while the SOW was in ${stateLabel()}. All other document properties are unchanged.`,
             p2: `Your approval of this document (given ${prevCotrDate}) no longer applies. Please review the new file and re-approve it on the contract's Workflow tab.`,
             meta: `Contract ${contract.number} · ${contract.action} · ${doc.file}`,
             docTitle: doc.title,
           };
           showEmailDialog(email);
         } else {
-          toast(`File replaced — all specifications for “${doc.title}” were retained.`);
+          toast(`File replaced for “${doc.title}”. All other properties were kept.`);
         }
       } else if (propsDirty) {
         toast(`Properties of “${doc.title}” saved.`);
@@ -611,7 +585,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       if (!panel) return;
       const reason = menu.dataset.editReason;
       const editBtn = Array.from(panel.querySelectorAll('.esa-dropdown-menu__item')).find(
-        (b: any) => b.textContent.trim().startsWith('Edit Properties'),
+        (b: any) => b.textContent.trim().startsWith('Edit properties'),
       ) as HTMLElement | undefined;
       if (editBtn && reason) {
         editBtn.removeAttribute('disabled');
@@ -633,13 +607,13 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       if (!doc) return;
       switch (e.detail) {
         case 'view':
-          toast('Viewing documents is unchanged by this story — out of scope for the prototype.');
+          toast('Viewing documents is out of scope for this prototype.');
           break;
         case 'copy':
           toast('Attachment link copied (prototype).');
           break;
         case 'delete':
-          toast('Deleting attachments is unchanged by this story — and no longer the only way to swap a file.');
+          toast('Deleting attachments works as it does today. To swap a file, use Edit properties instead.');
           break;
         case 'edit':
           if (editRule(state.award, state.role, doc.kind).allowed) openEdit(doc);
@@ -648,7 +622,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
     });
 
     $('[data-add-doc]')?.querySelector('button')?.addEventListener('click', () =>
-      toast('Adding attachments is unchanged by this story — out of scope for the prototype.'),
+      toast('Adding attachments is out of scope for this prototype.'),
     );
 
     // ── Rendering ───────────────────────────────────────────────────────────
@@ -659,7 +633,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
       const which = rule.allowed ? 'allowed' : rule.tier === 3 ? 'locked' : 'restricted';
       $$('[data-banner]').forEach((b) => { b.hidden = b.dataset.banner !== which; });
       const active = $(`[data-banner="${which}"] [data-banner-text]`)!;
-      active.textContent = `Acting as ${actor()} (${roleLabel()}) · CR/CCR state ${stateLabel()}. ${rule.reason}`;
+      active.textContent = `Acting as ${actor()} (${roleLabel()}) · CR/CCR state: ${stateLabel()}. ${rule.reason}`;
     };
 
     const renderMenus = () => {
@@ -672,10 +646,10 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
         // (see enhanceDisabledEdit) — no separate "why?" menu item needed.
         menu.dataset.editReason = rule.allowed ? '' : rule.reason;
         menu.items = [
-          { label: 'View Document', action: 'view' },
-          { label: 'Edit Properties', action: 'edit', disabled: !rule.allowed },
-          { label: 'Delete Attachment', action: 'delete', variant: 'danger', disabled: !locked.allowed },
-          { label: 'Copy Attachment Link', action: 'copy' },
+          { label: 'View document', action: 'view' },
+          { label: 'Edit properties', action: 'edit', disabled: !rule.allowed },
+          { label: 'Delete attachment', action: 'delete', variant: 'danger', disabled: !locked.allowed },
+          { label: 'Copy attachment link', action: 'copy' },
         ];
         if (menu.hasAttribute('open')) setTimeout(() => enhanceDisabledEdit(menu), 0);
       });
@@ -687,7 +661,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
         : doc.approvals.cotr
           ? checkHtml(doc.approvals.cotr, 'the COR')
           : doc.resetInfo
-            ? '<span class="cbf-reappr" title="A replacement cleared the COR\'s approval — the COR has been notified and must re-approve">Needs re-approval</span>'
+            ? '<span class="cbf-reappr" title="Replacing the file cleared the COR\'s approval. The COR was emailed to re-approve.">Needs re-approval</span>'
             : noneHtml('the COR');
 
     const renderDocRows = () => {
@@ -737,7 +711,7 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
         }).join('');
 
         const flag = reset
-          ? ' <span class="cbf-reappr" title="A replacement cleared the COR\'s approval — the COR has been notified and must re-approve">Needs re-approval</span>'
+          ? ' <span class="cbf-reappr" title="Replacing the file cleared the COR\'s approval. The COR was emailed to re-approve.">Needs re-approval</span>'
           : '';
         return (
           `<tr class="${reset ? 'is-reset' : ''}">` +
@@ -781,6 +755,8 @@ const typeLabel = (d: (typeof documents)[number]) => (d.subtype ? `${d.type}: ${
 
 <style>
   .cbf-lipd__panel { padding-block-start: var(--spacing-400); }
+  /* .stack sets display:flex, which would beat the UA's [hidden] rule. */
+  .cbf-lipd__panel[hidden] { display: none; }
   .cbf-lipd__intro { margin: 0; color: var(--color-content-default-secondary); max-width: 90ch; }
   .cbf-lipd__toolbar { align-items: center; }
   /* Wide workflow tables scroll horizontally. NB: overflow-x:auto forces overflow-y

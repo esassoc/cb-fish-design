@@ -1,0 +1,1301 @@
+---
+/*
+ * cbf-libss-table — the cost lines as a spreadsheet-style table.
+ *
+ * THE BET: a budget line is a record with properties, and the table is one VIEW of
+ * those records. So:
+ *   · a cell reads as plain text until you click it, then it is edited in place;
+ *   · the same lines regroup by category, work element or accounting code (views);
+ *   · every group ends in "New line" and a calculation row (count, sum);
+ *   · a trip is a row with its costs nested under it (sub-items);
+ *   · a line opens as a page in a side peek (cbf-libss-peek) for what a row has no
+ *     room for: exact work-element shares, a published-rate claim, comments;
+ *   · "/" in a new line lists the line types of that category;
+ *   · Amount is a formula property. It is never typed, except on a lump sum.
+ *
+ * A SUBCONTRACT IS A BUDGET INSIDE A LINE. Its row has no quantities; it has a
+ * door, "Open budget", into this same table one level down: the subcontract's
+ * own sections and lines. The store swaps what it holds (enterSub / exitSub), the
+ * page head shows where you are and the way back, and the total comes back up as
+ * the line's amount.
+ *
+ * ONE VALUE PER CELL. Every number a line multiplies is its own property and so
+ * its own cell: a position has Staff, Time budgeted and Time unit; a room has
+ * rooms and nights; a trip has the times it happens. Categories do not share
+ * those properties, so grouped by category each group carries its own column
+ * headings, the way separate sheets do. The views that mix categories show
+ * what every line shares, with the multiplication as one calculated cell.
+ *
+ * State and the table's HTML live in src/lib/lib-spreadsheet-store.ts, shared with the
+ * page head and the peek.
+ *
+ * bcn-lego-checked: the catalog was walked (ls node_modules/@esa/ecology/src/components/).
+ *   · No table / data-grid lego exists, so the table is a semantic <table>, as it
+ *     is on /lib-entry. Its cells are <button>s because a cell
+ *     is the grid's unit of focus and of editing, not an esa-button action.
+ *   · The in-place editor IS esa-text-field (created on click); the view tabs are
+ *     esa-tab-layout; Filter, Sort and New are esa-dropdown-menu over esa-button;
+ *     search is esa-text-field; shortcuts are esa-kbd; the Amount formula is
+ *     esa-tooltip. Budget settings is cbf-lib-settings, reused from /lib-entry.
+ *   · The cell menu (cbf-libss__menu: type picker, work-element picker, row actions,
+ *     the "/" list) is not esa-dropdown-menu or esa-popover: both anchor to a
+ *     trigger slotted INTO them, and this one opens at whichever cell, handle or
+ *     text caret asked, for rows the browser re-renders after every edit.
+ *   · The tags (cbf-libss__tag) are not esa-pill: esa-pill is a server-rendered
+ *     .astro component with scoped styles, and these rows are repainted in the
+ *     browser. Same 4px chip corner and neutral fill.
+ *   Beacon is not cloned on this machine.
+ */
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaKbd from '@esa/ecology/esa-kbd.astro';
+import { tableHtml, defaultView, VIEWS, store } from '../../lib/lib-spreadsheet-store';
+
+const lineCount = store.lines.length;
+---
+
+<section class="cbf-libss stack" data-gap="sm" data-libss data-views={JSON.stringify(VIEWS)} aria-labelledby="cbf-libss-title">
+  <header class="cbf-libss__bar repel" data-gap="sm">
+    <div class="cluster" data-gap="xs">
+      <h3 id="cbf-libss-title" class="cbf-libss__title typography-heading-md">Line items</h3>
+      <span class="cbf-libss__status typography-body-sm" data-status aria-live="polite">{lineCount} line items</span>
+      <span data-clear-wrap hidden>
+        <EsaButton variant="ghost" size="xs" icon="x" data-clear>Clear</EsaButton>
+      </span>
+    </div>
+    <div class="cluster" data-gap="xs">
+      <esa-dropdown-menu position="below-end" data-filter>
+        <EsaButton variant="ghost" size="sm" icon="filter">Filter</EsaButton>
+      </esa-dropdown-menu>
+      <esa-dropdown-menu position="below-end" data-sort>
+        <EsaButton variant="ghost" size="sm" icon="arrow-down">Sort</EsaButton>
+      </esa-dropdown-menu>
+      <esa-text-field class="cbf-libss__search" size="sm" aria-label="Search line items" placeholder="Search" data-search></esa-text-field>
+      <span data-settings-wrap><EsaButton variant="ghost" size="sm" icon="settings" data-settings>Budget settings</EsaButton></span>
+      <esa-dropdown-menu position="below-end" data-new-menu>
+        <EsaButton variant="primary" size="sm" icon="plus" iconRight="chevron-down">New</EsaButton>
+      </esa-dropdown-menu>
+    </div>
+  </header>
+
+  <esa-tab-layout size="sm" data-view-tabs>
+    <p class="cbf-libss__hint typography-body-xs cluster" data-gap="xs">
+      <span>Every value is its own cell. Select one to edit it.</span>
+      <span data-pointer-hint><EsaKbd>Tab</EsaKbd> next cell</span>
+      <span data-pointer-hint><EsaKbd>Enter</EsaKbd> save</span>
+      <span data-pointer-hint><EsaKbd>Esc</EsaKbd> cancel</span>
+      <span>A new line item starts with its name.</span>
+      <span data-pointer-hint>Drag a row by its handle to reorder it.</span>
+      <span data-touch-hint>Tap a row’s handle to move, duplicate or delete it.</span>
+      <span>Values in italics were filled in for you. Check them.</span>
+      <span class="cbf-libss__legend"><span class="cbf-libss__swatch" aria-hidden="true"></span>Shaded cells are calculated or fixed. You can’t type in them.</span>
+    </p>
+    <div class="cbf-libss__scroll">
+      <table class="cbf-libss__table typography-body-sm" data-table data-view="category" set:html={tableHtml(defaultView())}></table>
+    </div>
+  </esa-tab-layout>
+
+  <div class="cbf-libss__menu typography-body-sm" data-menu hidden></div>
+  {/* On a phone the same menu is carried by esa-dialog, which docks to the bottom
+      edge as a sheet at 600px and under. The menu element is moved into it. */}
+  <esa-dialog data-menu-sheet size="sm"></esa-dialog>
+  {/* Deleting a trip takes its line items with it, so it asks first and says how many. */}
+  <esa-confirm-dialog data-libss-confirm variant="danger" cancel-label="Keep trip"></esa-confirm-dialog>
+</section>
+
+<script>
+  import '@esa/ecology/esa-text-field';
+  import '@esa/ecology/esa-dropdown-menu';
+  import '@esa/ecology/esa-tab-layout';
+  import '@esa/ecology/esa-tooltip';
+  import '@esa/ecology/esa-confirm-dialog';
+  import '@esa/ecology/esa-dialog';
+  import * as S from '../../lib/lib-spreadsheet-store';
+
+  const root = document.querySelector<HTMLElement>('[data-libss]');
+  if (root) {
+    const table = root.querySelector<HTMLTableElement>('[data-table]')!;
+    const menu = root.querySelector<HTMLElement>('[data-menu]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const title = root.querySelector<HTMLElement>('#cbf-libss-title')!;
+    const settingsWrap = root.querySelector<HTMLElement>('[data-settings-wrap]')!;
+    const search = root.querySelector<HTMLElement & { value: string }>('[data-search]')!;
+    const clearWrap = root.querySelector<HTMLElement>('[data-clear-wrap]')!;
+    const vs = S.defaultView();
+    /* iOS zooms the page into any input under 16px: a finger gets the full-size search field. */
+    if (matchMedia('(pointer: coarse)').matches) root.querySelector('.cbf-libss__search')?.setAttribute('size', 'md');
+
+    /* ── Painting ──────────────────────────────────────────────────────────── */
+    type Focus = { id?: string; trip?: string; col?: string; sel?: string; edit?: boolean; nav?: 'next' | 'prev' };
+    let editing = false;
+    let after: Focus | null = null;
+
+    /* A travel or vehicle row has no name cell of its own: its first cell is the type. */
+    const cellOf = (id: string, col: string): HTMLButtonElement | null =>
+      table.querySelector<HTMLButtonElement>(`[data-cell][data-id="${CSS.escape(id)}"][data-col="${col}"]`)
+        ?? (col === 'name' ? table.querySelector<HTMLButtonElement>(`[data-cell][data-id="${CSS.escape(id)}"][data-col="type"]`) : null);
+
+    /* Which budget is on screen: the contract's, or a subcontract's own. Going in
+       or coming back out starts the view clean: a search or an undo from one
+       budget means nothing in the other. */
+    let level = '';
+    function render() {
+      if (editing) return;
+      const now = S.store.sub?.sheet.id ?? '';
+      if (now !== level) {
+        level = now;
+        Object.assign(vs, S.defaultView(), { view: vs.view });
+        search.value = '';
+        lastRemoved = null;
+        paintToolbar();
+        dd('[data-new-menu]').items = S.addableCategories().map((c) => ({ label: c.label, action: c.key }));
+        title.textContent = now ? 'Subcontract line items' : 'Line items';
+        settingsWrap.hidden = !!now;
+        root!.querySelector<HTMLElement>('.cbf-libss__scroll')!.scrollTop = 0;
+      }
+      table.innerHTML = S.tableHtml(vs);
+      table.dataset.view = vs.view;
+      paintStatus();
+      if (menuCtx?.rebuild) menuCtx.rebuild();
+      const f = after;
+      after = null;
+      if (!f) return;
+      if (f.sel) { table.querySelector<HTMLElement>(f.sel)?.focus(); return; }
+      let btn = f.id ? cellOf(f.id, f.col ?? 'name')
+        : f.trip ? table.querySelector<HTMLButtonElement>(`[data-trip-cell="${CSS.escape(f.trip)}"][data-col="${f.col ?? 'name'}"]`) : null;
+      if (!btn) return;
+      const typedCell = (b?: HTMLButtonElement | null) => ['text', 'number'].includes(b?.dataset.edit ?? '');
+      if (f.nav) {
+        const cells = [...table.querySelectorAll<HTMLButtonElement>('[data-cell]')];
+        btn = cells[cells.indexOf(btn) + (f.nav === 'next' ? 1 : -1)] ?? btn;
+      }
+      if (f.nav) {
+        if (typedCell(btn)) startEdit(btn);
+        else btn.focus();
+        return;
+      }
+      if (f.edit) startEdit(btn);
+      else btn.focus();
+    }
+    S.subscribe(render);
+
+    function paintStatus() {
+      const n = S.groupsFor(vs).reduce((a, g) => a + g.count, 0);
+      const parts = [`${n} line item${n === 1 ? '' : 's'}`];
+      if (vs.filter === 'attention') parts.push('needs attention only');
+      if (vs.search.trim()) parts.push(`matching "${vs.search.trim()}"`);
+      if (vs.sort !== 'manual') parts.push(vs.sort === 'amount' ? 'largest first' : 'A to Z');
+      status.textContent = parts.join(' · ');
+      clearWrap.hidden = vs.filter === 'all' && vs.sort === 'manual' && !vs.search.trim();
+    }
+
+    /* ── The cell menu ─────────────────────────────────────────────────────── */
+    interface Item { label: string; hint?: string; checked?: boolean; danger?: boolean; run: () => void }
+    /* `tab`: a list of values for a cell. Tab picks the highlighted one and moves on,
+       as it does in any cell; a list of actions (a row's menu) only closes on Tab. */
+    interface MenuCtx { anchor: () => Element | null; items: () => Item[]; title?: string; keep?: boolean; typing?: boolean; tab?: boolean; rebuild?: () => void; active: number }
+    let menuCtx: MenuCtx | null = null;
+    /* ── The menu as a bottom sheet ─────────────────────────────────────────
+       A menu anchored to a cell is a mouse's pattern: on a phone it lands under
+       the thumb that opened it and is clipped by the screen edge. There the same
+       list rises from the bottom in esa-dialog, which is a sheet at this width.
+       The query matches the lego's own breakpoint; keep the two in step.
+       The "/" list is the exception: it accompanies a field the caret is still
+       in, and a modal would take the keyboard away from it. */
+    const sheet = root.querySelector<HTMLElement & { heading: string; show(): void; close(): void; updateComplete: Promise<unknown> }>('[data-menu-sheet]')!;
+    const narrow = matchMedia('(max-width: 600px)');
+    let inSheet = false;
+    let sheetClosing = false;
+    const closeSheet = () => {
+      if (!inSheet) return;
+      inSheet = false;
+      sheetClosing = true;
+      sheet.close();
+      sheetClosing = false;
+    };
+    /* Esc, the scrim, the close button and the platform's back gesture all end here. */
+    sheet.addEventListener('close', (e) => { if (e.target === sheet && !sheetClosing && menuCtx) closeMenu(true); });
+    /** Which way a Tab-pick moves once the value is set. */
+    let pickNav: 'next' | 'prev' | undefined;
+
+    function paintMenu() {
+      if (!menuCtx) return;
+      const items = menuCtx.items();
+      const anchor = menuCtx.anchor();
+      if (!items.length || !anchor) { closeMenu(); return; }
+      menuCtx.active = Math.min(menuCtx.active, items.length - 1);
+      const checks = items.some((i) => i.checked != null);
+      menu.setAttribute('role', 'menu');
+      menu.innerHTML = items.map((it, i) => `
+        <button type="button" class="cbf-libss__item" role="${checks ? 'menuitemcheckbox' : 'menuitem'}" data-i="${i}"
+          ${checks ? `aria-checked="${!!it.checked}"` : ''} ${it.danger ? 'data-danger' : ''} ${i === menuCtx!.active ? 'data-active' : ''} tabindex="-1">
+          ${checks ? `<span class="cbf-libss__check">${it.checked ? S.ico('check') : ''}</span>` : ''}
+          <span class="cbf-libss__itemlabel">${S.esc(it.label)}</span>
+          ${it.hint ? `<span class="cbf-libss__itemhint">${S.esc(it.hint)}</span>` : ''}
+        </button>`).join('');
+      menu.hidden = false;
+      if (inSheet) {
+        /* The dialog opens in its own update; focus has to land after that. */
+        sheet.updateComplete.then(() => menu.querySelector<HTMLElement>('[data-active]')?.focus());
+        return;
+      }
+      placeMenu();
+      if (!menuCtx.typing) menu.querySelector<HTMLElement>('[data-active]')?.focus();
+      else menu.querySelector<HTMLElement>('[data-active]')?.scrollIntoView({ block: 'nearest' });
+    }
+    /* Position only. Kept apart from painting: the page scrolling moves the menu,
+       it must not rebuild it, and the menu's own scrolling must not touch it at all. */
+    function placeMenu() {
+      const anchor = menuCtx?.anchor();
+      if (!anchor) return;
+      const r = anchor.getBoundingClientRect();
+      const w = menu.offsetWidth;
+      const h = menu.offsetHeight;
+      menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+      menu.style.top = `${r.bottom + h + 8 > window.innerHeight && r.top - h - 4 > 0 ? r.top - h - 4 : r.bottom + 4}px`;
+    }
+
+    function openMenu(ctx: Omit<MenuCtx, 'active'>) {
+      /* A list of values opens on the current one, so Enter or Tab straight away
+         keeps it and does not swap it for whatever is first. */
+      menuCtx = { ...ctx, active: ctx.keep ? 0 : Math.max(0, ctx.items().findIndex((i) => i.checked)) };
+      if (ctx.keep) menuCtx.rebuild = paintMenu;
+      if (narrow.matches && !ctx.typing) {
+        if (menu.parentElement !== sheet) sheet.append(menu);
+        menu.setAttribute('data-sheet', '');
+        sheet.heading = ctx.title ?? ctx.anchor()?.getAttribute('aria-label') ?? 'Choose';
+        inSheet = true;
+        sheet.show();
+      } else {
+        closeSheet();
+        if (menu.parentElement !== root) root.append(menu);
+        menu.removeAttribute('data-sheet');
+      }
+      paintMenu();
+    }
+    function closeMenu(refocus = false) {
+      const ctx = menuCtx;
+      menuCtx = null;
+      closeSheet();
+      menu.hidden = true;
+      menu.innerHTML = '';
+      if (refocus) (ctx?.anchor() as HTMLElement | null)?.focus();
+    }
+    function pick(i: number) {
+      const ctx = menuCtx;
+      const it = ctx?.items()[i];
+      if (!ctx || !it) return;
+      ctx.active = i;
+      /* A sheet is modal: what the item does next (an editor, the line's page,
+         another list) must not start until the sheet has closed and handed focus
+         back, or the two fight over it. */
+      const wait = inSheet && !ctx.keep;
+      if (!ctx.keep) closeMenu();
+      if (wait) sheet.updateComplete.then(() => it.run());
+      else it.run();
+    }
+    function moveActive(d: number) {
+      if (!menuCtx) return;
+      const n = menuCtx.items().length;
+      menuCtx.active = (menuCtx.active + d + n) % n;
+      paintMenu();
+    }
+
+    /* mousedown, not click: the "/" list is used while the caret stays in the
+       new-line field, and a click that moved focus would commit the field first. */
+    menu.addEventListener('mousedown', (e) => e.preventDefault());
+    menu.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
+      if (b) pick(Number(b.dataset.i));
+    });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveActive(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveActive(-1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(menuCtx?.active ?? 0); }
+      else if (e.key === 'Tab' && menuCtx?.tab) {
+        e.preventDefault();
+        pickNav = e.shiftKey ? 'prev' : 'next';
+        pick(menuCtx.active);
+        pickNav = undefined;
+      }
+      else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(true); }
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (menuCtx && !inSheet && !menu.contains(e.target as Node) && !(menuCtx.anchor()?.contains(e.target as Node))) closeMenu();
+    });
+    /* A phone fires resize whenever its URL bar slides away. That is not a reason
+       to drop a sheet, which has no anchor to lose. */
+    let lastWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+      const same = window.innerWidth === lastWidth;
+      lastWidth = window.innerWidth;
+      if (!(inSheet && same)) closeMenu();
+    });
+    /* Captured, because the table scrolls inside its own box and scroll does not bubble. */
+    window.addEventListener('scroll', (e) => { if (menuCtx && !inSheet && !menu.contains(e.target as Node)) placeMenu(); }, { passive: true, capture: true });
+
+    /* ── Editing a cell in place ───────────────────────────────────────────── */
+    const inputOf = (field: HTMLElement) => field.shadowRoot?.querySelector<HTMLInputElement>('input') ?? null;
+
+    function mountField(host: HTMLElement, opts: { value: string; label: string; numeric?: boolean; placeholder?: string; select?: boolean }) {
+      const field = document.createElement('esa-text-field') as HTMLElement & { value: string; updateComplete: Promise<unknown> };
+      field.className = 'cbf-libss__editor';
+      /* iOS zooms the page into any input under 16px and never zooms back, so a
+         finger gets the full-size field; a mouse keeps the compact one. */
+      field.setAttribute('size', matchMedia('(pointer: coarse)').matches ? 'md' : 'sm');
+      field.setAttribute('aria-label', opts.label);
+      if (opts.numeric) field.setAttribute('inputmode', 'decimal');
+      if (opts.placeholder) field.setAttribute('placeholder', opts.placeholder);
+      field.value = opts.value;
+      host.after(field);
+      host.hidden = true;
+      field.updateComplete.then(() => {
+        field.focus();
+        const input = inputOf(field);
+        if (!input) return;
+        /* esa-text-field does not forward the host's aria-label to its input
+           (docs/hub-issues.md), and a cell editor has no room for a visible label. */
+        input.setAttribute('aria-label', opts.label);
+        /* A number is typed where it is shown: flush right. The field has no
+           alignment option and its input is in its shadow root, so it is set here. */
+        if (opts.numeric) input.style.textAlign = 'end';
+        if (opts.select) input.select();
+        else input.setSelectionRange(input.value.length, input.value.length);
+      });
+      return field;
+    }
+
+    /* `as` edits a different value than the cell's own: a vehicle type cell that
+       holds the vendor's description of a vehicle the list does not have. */
+    function startEdit(btn: HTMLButtonElement, typed?: string, as?: string) {
+      const { id, edit } = btn.dataset as { id?: string; col: string; edit: string };
+      const col = as ?? btn.dataset.col!;
+      const trip = btn.dataset.tripCell;
+      const line = id ? S.byId(id) : null;
+      if ((!line && !trip) || editing) return;
+      closeMenu();
+      editing = true;
+      btn.closest('td')!.setAttribute('data-editing', '');
+      const before = trip ? S.tripRaw(trip, col) : S.rawOf(line, col);
+      const field = mountField(btn, { value: typed ?? before, label: as === 'vehicleDesc' ? 'Describe the vehicle' : (btn.getAttribute('aria-label') ?? ''),
+        placeholder: as === 'vehicleDesc' ? 'Describe the vehicle' : undefined, numeric: !as && edit === 'number', select: typed == null });
+      let settled = false;
+      const done = (commit: boolean, nav?: 'next' | 'prev', refocus = true) => {
+        if (settled) return;
+        settled = true;
+        editing = false;
+        after = refocus ? { id, trip, col: btn.dataset.col!, nav } : null;
+        const value = field.value ?? '';
+        /* Entering a filled-in value without changing it is the vendor saying it is right. */
+        if (commit && value === before && id && S.isAssumed(S.byId(id), col)) S.confirm(id, col);
+        else if (!commit || value === before) render();
+        else if (trip) S.setTripCell(trip, col, value);
+        else S.patch(id!, S.cellPatch(col, value, S.byId(id!)));
+      };
+      field.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Tab') { e.preventDefault(); done(true, e.shiftKey ? 'prev' : 'next'); }
+        e.stopPropagation();
+      });
+      /* Clicking away saves the cell but must not pull focus back into the table. */
+      field.addEventListener('focusout', () => done(true, undefined, false));
+    }
+
+    const openPeek = (detail: { id?: string; trip?: string; focus?: string }) =>
+      document.dispatchEvent(new CustomEvent('cbf-libss:open', { detail }));
+
+    function activate(btn: HTMLButtonElement, typed?: string) {
+      const { id, col, edit } = btn.dataset as { id?: string; col: string; edit: string };
+      if (btn.dataset.tripCell) { startEdit(btn, typed); return; }
+      const line = id ? S.byId(id) : null;
+      if (!line || !id) return;
+      if (edit === 'sub') S.enterSub(id);
+      else if (edit === 'text' || edit === 'number') startEdit(btn, typed);
+      else if (edit === 'peek') openPeek({ id, focus: col });
+      else if (edit === 'select') {
+        openMenu({
+          tab: true,
+          anchor: () => cellOf(id, col),
+          items: () => S.optionsOf(S.byId(id), col).map((o) => ({
+            label: o.label, checked: o.checked,
+            run: () => {
+              /* Not on the list: the cell turns into a box for the vendor's own words. */
+              const describe = col === 'vehicleType' && o.value === 'custom';
+              after = describe ? null : { id, col, nav: pickNav };
+              S.patch(id, S.selectPatch(S.byId(id), col, o.value));
+              const cell = describe ? cellOf(id, col) : null;
+              if (cell) startEdit(cell as HTMLButtonElement, undefined, 'vehicleDesc');
+            },
+          })),
+        });
+      } else if (edit === 'we') {
+        openMenu({
+          keep: true,
+          anchor: () => cellOf(id, col),
+          items: () => (S.byId(id) ? weItems(id) : []),
+        });
+      }
+    }
+    const weItems = (id: string): Item[] => {
+      const alloc = S.byId(id)?.allocations ?? {};
+      return [
+        ...S.workElements.map((we: any) => ({
+          label: `${we.id}. ${we.code} ${we.title}`,
+          hint: alloc[we.id] ? `${alloc[we.id]}%` : '',
+          checked: !!alloc[we.id],
+          run: () => S.toggleWe(id, we.id),
+        })),
+        { label: 'Set exact shares', hint: 'on the line’s page', run: () => { closeMenu(); openPeek({ id, focus: 'we' }); } },
+      ];
+    };
+
+    /* ── New lines ─────────────────────────────────────────────────────────── */
+    /** Make the line, then move on to its next cell. A line with no name yet starts
+        in its name cell instead. */
+    function create(category: string, seed: Record<string, any>) {
+      vs.collapsed[category] = false;
+      if (seed.trip) vs.closedTrips[seed.trip] = false;
+      /* Adding repaints, and the focus target needs the new line's id: hold the
+         repaint until it is known. */
+      editing = true;
+      const id = S.add(category, seed);
+      editing = false;
+      const unnamed = S.nameTyped(S.byId(id)) && !seed.label;
+      /* Once named, on to the very next cell, whatever it is: a pick list (Type)
+         is not skipped for the first box that takes typing. */
+      after = unnamed ? { id, col: 'name', edit: true } : { id, col: 'name', nav: 'next' };
+      render();
+    }
+
+    /** A new trip starts in its first cell too: where it goes. */
+    function createTrip() {
+      editing = true;
+      const key = S.addTrip();
+      editing = false;
+      after = { trip: key, col: 'name', edit: true };
+      render();
+    }
+
+    /** A new line always starts as its first cell. From the toolbar in a view with
+        no row for that category, the line is made and its first cell opened. */
+    function chooseType(category: string, seed: Record<string, any>, anchor: () => Element | null) {
+      const btn = vs.view === 'category'
+        ? table.querySelector<HTMLButtonElement>(`[data-new="${category}"][data-new-group]`)
+        : (anchor() as HTMLButtonElement | null);
+      if (btn && btn.matches('[data-new]')) inlineNew(btn, category, seed);
+      else create(category, seed);
+    }
+
+    /** "New line" becomes the line's first cell, and nothing else is asked first.
+        Type the name and press Enter. Where the type IS the name (a travel cost, a
+        vehicle cost), what is typed narrows the list of types; elsewhere "/" lists
+        them. */
+    function inlineNew(btn: HTMLButtonElement, category: string, seed: Record<string, any>) {
+      if (editing) return;
+      editing = true;
+      const byType = S.namedByType(category);
+      const templates = () => S.templatesFor(category, { inTrip: !!seed.trip });
+      let picked: Record<string, any> = {};
+      const field = mountField(btn, { value: '', label: byType ? 'Type of the new line item' : 'Name of the new line item',
+        placeholder: byType ? 'Type of line item' : 'Name the line item' });
+      btn.scrollIntoView({ block: 'nearest' });
+      let settled = false;
+      const done = (commit: boolean) => {
+        if (settled) return;
+        settled = true;
+        editing = false;
+        closeMenu();
+        const name = (field.value ?? '').trim();
+        if (commit && !byType && name && !name.startsWith('/')) create(category, { ...seed, ...picked, label: name });
+        else render();
+      };
+      const list = () => {
+        const v = field.value ?? '';
+        if (!byType && !v.startsWith('/')) { if (menuCtx?.typing) closeMenu(); return; }
+        const q = (byType ? v : v.slice(1)).trim().toLowerCase();
+        openMenu({
+          typing: true,
+          anchor: () => field,
+          items: () => templates().filter((t) => !q || t.label.toLowerCase().includes(q)).map((t) => ({
+            label: t.label, hint: t.hint,
+            run: () => {
+              if (byType) {
+                settled = true;
+                editing = false;
+                closeMenu();
+                if (t.trip) createTrip();
+                else create(category, { ...seed, ...t.seed });
+                return;
+              }
+              picked = t.seed ?? {};
+              field.value = '';
+              field.setAttribute('placeholder', `Name the ${t.label.toLowerCase()}`);
+              field.focus();
+            },
+          })),
+        });
+      };
+      field.addEventListener('change', list);
+      if (byType) field.updateComplete.then(list);
+      field.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (menuCtx?.typing) {
+          if (e.key === 'ArrowDown') { e.preventDefault(); moveActive(1); return; }
+          if (e.key === 'ArrowUp') { e.preventDefault(); moveActive(-1); return; }
+          if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(menuCtx.active); return; }
+          if (e.key === 'Escape' && !byType) { e.preventDefault(); closeMenu(); field.value = ''; return; }
+        }
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); after = { sel: `[data-new="${category}"][data-new-group]` }; done(false); }
+      });
+      field.addEventListener('focusout', () => done(true));
+    }
+
+    function startNew(btn: HTMLButtonElement) {
+      const category = btn.dataset.new ?? '';
+      const trip = btn.dataset.newTrip;
+      const groupKey = btn.dataset.newGroup ?? '';
+      const seed = { ...(S.groupsFor(vs).find((g) => g.key === groupKey)?.seed ?? {}), ...(trip ? { trip } : {}) };
+      const anchor = () =>
+        table.querySelector<HTMLElement>(trip ? `[data-new-trip="${CSS.escape(trip)}"]` : `[data-new-group="${CSS.escape(groupKey)}"]`);
+      if (category) { chooseType(category, seed, anchor); return; }
+      /* A group that is not a category (a work element, a code) asks the category
+         first: the new line takes the group's value as well. */
+      openMenu({
+        anchor,
+        items: () => S.addableCategories().map((c) => ({ label: c.label, run: () => chooseType(c.key, seed, anchor) })),
+      });
+    }
+
+    /* ── Row actions ───────────────────────────────────────────────────────── */
+    const snackbar = () => document.querySelector('[data-snackbar]') as any;
+    let lastRemoved: { line: any; index: number } | null = null;
+    let lastTrip: S.RemovedTrip | null = null;
+    const confirmBox = root.querySelector<HTMLElement & { heading: string; message: string; confirmLabel: string; show(): void }>('[data-libss-confirm]');
+    let pendingTrip: string | null = null;
+    /* An empty trip just goes. One with line items says what goes with it first. */
+    function removeTrip(key: string) {
+      const c = S.tripContents(key);
+      if (!c.count || !confirmBox) { finishTrip(key); return; }
+      pendingTrip = key;
+      const items = `${c.count} line item${c.count === 1 ? '' : 's'}`;
+      confirmBox.heading = 'Delete this trip?';
+      confirmBox.message = `Deleting the trip to ${c.name} also deletes its ${items}, ${c.total} in all. You can undo this straight after.`;
+      confirmBox.confirmLabel = 'Delete trip';
+      confirmBox.show();
+    }
+    function finishTrip(key: string) {
+      const c = S.tripContents(key);
+      lastRemoved = null;
+      lastTrip = S.removeTripAll(key);
+      if (lastTrip) snackbar()?.show?.({ message: c.count ? `Deleted the trip to ${c.name} and its ${c.count} line item${c.count === 1 ? '' : 's'}.` : `Deleted the trip to ${c.name}.`, variant: 'info', duration: 7000, action: 'Undo' });
+    }
+    confirmBox?.addEventListener('confirm', () => { if (pendingTrip) finishTrip(pendingTrip); pendingTrip = null; });
+    confirmBox?.addEventListener('cancel', () => { pendingTrip = null; });
+    function removeLine(id: string) {
+      const name = S.nameOf(S.byId(id)) || 'Untitled line item';
+      lastRemoved = S.remove(id);
+      if (lastRemoved) lastTrip = null;
+      if (lastRemoved) snackbar()?.show?.({ message: `Deleted "${name}".`, variant: 'info', duration: 7000, action: 'Undo' });
+    }
+    function undoRemove() {
+      if (lastTrip) { const t = lastTrip; lastTrip = null; after = { trip: t.trip.key, col: 'name' }; S.restoreTrip(t); return; }
+      if (!lastRemoved) return;
+      const r = lastRemoved;
+      lastRemoved = null;
+      after = { id: r.line.id, col: 'name' };
+      S.restore(r);
+    }
+    document.addEventListener('snackbar-action', undoRemove);
+    document.addEventListener('cbf-libss:delete', (e) => {
+      const d = (e as CustomEvent).detail;
+      if (d.trip) removeTrip(d.trip); else removeLine(d.id);
+    });
+    document.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLElement;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && (lastRemoved || lastTrip) && !t.closest('esa-text-field, esa-textarea, input, textarea')) {
+        e.preventDefault();
+        undoRemove();
+      }
+    });
+
+    function rowMenu(id: string) {
+      const sel = `[data-row-menu="${CSS.escape(id)}"]`;
+      openMenu({
+        anchor: () => table.querySelector(sel),
+        items: () => [
+          ...(S.byId(id)?.category === 'subcontracts' ? [{ label: 'Open its budget', run: () => S.enterSub(id) }] : []),
+          { label: 'Open', run: () => openPeek({ id }) },
+          { label: 'Duplicate', run: () => { const copy = S.duplicate(id); if (copy) { after = { id: copy, col: 'name' }; render(); } } },
+          { label: 'Move up', run: () => { after = { sel }; S.move(id, -1); } },
+          { label: 'Move down', run: () => { after = { sel }; S.move(id, 1); } },
+          ...(S.byId(id)?.category === 'travel' && (S.trips.length || S.byId(id)?.trip) ? [{ label: 'Move to a trip', run: () => tripMenu(id) }] : []),
+          { label: 'Delete', danger: true, run: () => removeLine(id) },
+        ],
+      });
+    }
+
+    /* Which trip a travel line item sits under, from the keyboard: the same move
+       as dragging it onto a trip's row. */
+    function tripMenu(id: string) {
+      const sel = `[data-row-menu="${CSS.escape(id)}"]`;
+      const now = S.byId(id)?.trip || null;
+      const to = (key: string | null) => () => { after = { sel }; S.moveToTrip(id, key); };
+      openMenu({
+        anchor: () => table.querySelector(sel),
+        title: 'Move to a trip',
+        items: () => [
+          ...S.trips.map((t: any) => ({ label: S.tripLabel(t), checked: t.key === now, run: to(t.key) })),
+          { label: 'Not part of a trip', checked: !now, run: to(null) },
+        ],
+      });
+    }
+
+    /* ── Dragging a row ────────────────────────────────────────────────────── */
+    /* The handle drags its row to a new place among the lines it sits with. Only
+       in budget order, grouped by category: in a sorted or regrouped view the
+       order on screen is not the budget's order, so there is nothing to drop into.
+       "Move up" and "Move down" in the handle's menu do the same from the keyboard. */
+    let dragId: string | null = null;
+    const clearDrop = () => table.querySelectorAll('[data-drop]').forEach((r) => r.removeAttribute('data-drop'));
+    table.addEventListener('dragstart', (e) => {
+      const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-row-menu]');
+      if (!handle || editing || vs.view !== 'category' || vs.sort !== 'manual') { e.preventDefault(); return; }
+      dragId = handle.dataset.rowMenu!;
+      closeMenu();
+      const row = handle.closest('tr')!;
+      e.dataTransfer!.effectAllowed = 'move';
+      e.dataTransfer!.setData('text/plain', dragId);
+      e.dataTransfer!.setDragImage(row, 16, row.offsetHeight / 2);
+      row.setAttribute('data-dragging', '');
+    });
+    table.addEventListener('dragover', (e) => {
+      if (!dragId) return;
+      /* A trip's own row takes a travel line item into that trip, which is the only
+         way into a trip that is empty or folded. */
+      const tripRow = (e.target as HTMLElement).closest<HTMLElement>('tr[data-trip]');
+      if (tripRow) {
+        if (!S.canJoinTrip(dragId, tripRow.dataset.trip!)) { clearDrop(); return; }
+        e.preventDefault();
+        if (tripRow.dataset.drop !== 'into') { clearDrop(); tripRow.dataset.drop = 'into'; }
+        return;
+      }
+      const row = (e.target as HTMLElement).closest<HTMLElement>('tr[data-id]');
+      if (!row || !S.canDrop(dragId, row.dataset.id!)) { clearDrop(); return; }
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      const where = e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+      if (row.dataset.drop !== where) { clearDrop(); row.dataset.drop = where; }
+    });
+    table.addEventListener('drop', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('tr[data-drop]');
+      if (!row || !dragId) return;
+      e.preventDefault();
+      const id = dragId;
+      dragId = null;
+      after = { sel: `[data-row-menu="${CSS.escape(id)}"]` };
+      if (row.dataset.drop === 'into') S.moveToTrip(id, row.dataset.trip!);
+      else S.moveTo(id, row.dataset.id!, row.dataset.drop === 'after');
+    });
+    table.addEventListener('dragend', () => {
+      dragId = null;
+      clearDrop();
+      table.querySelector('[data-dragging]')?.removeAttribute('data-dragging');
+    });
+
+    /* ── Table events ──────────────────────────────────────────────────────── */
+    table.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const hit = <T extends HTMLElement>(sel: string) => t.closest<T>(sel);
+      let el: HTMLElement | null;
+      if ((el = hit('[data-open]'))) openPeek({ id: el.dataset.open });
+      else if ((el = hit('[data-open-trip]'))) openPeek({ trip: el.dataset.openTrip });
+      else if ((el = hit('[data-row-menu]'))) rowMenu(el.dataset.rowMenu!);
+      else if ((el = hit('[data-toggle-group]'))) {
+        const k = el.dataset.toggleGroup!;
+        vs.collapsed[k] = !vs.collapsed[k];
+        after = { sel: `[data-toggle-group="${CSS.escape(k)}"]` };
+        render();
+      } else if ((el = hit('[data-toggle-trip]'))) {
+        const k = el.dataset.toggleTrip!;
+        vs.closedTrips[k] = !vs.closedTrips[k];
+        after = { sel: `[data-toggle-trip="${CSS.escape(k)}"]` };
+        render();
+      } else if ((el = hit('[data-new]'))) startNew(el as HTMLButtonElement);
+      else if ((el = hit('[data-cell]'))) activate(el as HTMLButtonElement);
+    });
+
+    /* Arrow keys walk the cells; a typed character starts editing with it. */
+    table.addEventListener('keydown', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cell]');
+      if (!btn || editing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const row = btn.closest('tr')!;
+      const inRow = [...row.querySelectorAll<HTMLButtonElement>('[data-cell]')];
+      const rows = [...table.querySelectorAll<HTMLTableRowElement>('tr')].filter((r) => r.querySelector('[data-cell]'));
+      const go = (target?: HTMLElement | null) => { if (target) { e.preventDefault(); target.focus(); } };
+      const vertical = (d: number) => {
+        for (let i = rows.indexOf(row as HTMLTableRowElement) + d; i >= 0 && i < rows.length; i += d) {
+          /* The same property where the row has it; otherwise the cell in the same place. */
+          const cells = [...rows[i].querySelectorAll<HTMLElement>('[data-cell]')];
+          const c = cells.find((x) => x.dataset.col === btn.dataset.col) ?? cells[Math.min(inRow.indexOf(btn), cells.length - 1)];
+          if (c) return c;
+        }
+        return null;
+      };
+      if (e.key === 'ArrowRight') go(inRow[inRow.indexOf(btn) + 1]);
+      else if (e.key === 'ArrowLeft') go(inRow[inRow.indexOf(btn) - 1]);
+      else if (e.key === 'ArrowDown') go(vertical(1));
+      else if (e.key === 'ArrowUp') go(vertical(-1));
+      else if (e.key.length === 1 && e.key !== ' ' && ['text', 'number'].includes(btn.dataset.edit ?? '')) {
+        e.preventDefault();
+        startEdit(btn, e.key);
+      }
+    });
+
+    /* ── Toolbar ───────────────────────────────────────────────────────────── */
+    const dd = (sel: string) => root.querySelector<HTMLElement & { items: any[] }>(sel)!;
+    const paintToolbar = () => {
+      const mark = (on: boolean, label: string) => (on ? `${label} (on)` : label);
+      dd('[data-filter]').items = [
+        { label: mark(vs.filter === 'all', 'All line items'), action: 'all' },
+        { label: mark(vs.filter === 'attention', 'Needs attention'), action: 'attention' },
+      ];
+      dd('[data-sort]').items = [
+        { label: mark(vs.sort === 'manual', 'Budget order'), action: 'manual' },
+        { label: mark(vs.sort === 'amount', 'Largest amount first'), action: 'amount' },
+        { label: mark(vs.sort === 'name', 'Name, A to Z'), action: 'name' },
+      ];
+    };
+    paintToolbar();
+    dd('[data-new-menu]').items = S.addableCategories().map((c) => ({ label: c.label, action: c.key }));
+
+    const setView = (p: Partial<S.ViewState>) => { Object.assign(vs, p); paintToolbar(); render(); };
+    dd('[data-filter]').addEventListener('menu-action', (e) => setView({ filter: (e as CustomEvent).detail }));
+    dd('[data-sort]').addEventListener('menu-action', (e) => setView({ sort: (e as CustomEvent).detail }));
+    const addIn = (category: string) => {
+      const host = dd('[data-new-menu]');
+      if (vs.view === 'category' && vs.collapsed[category]) { vs.collapsed[category] = false; render(); }
+      /* Let the dropdown finish closing before another menu or field takes focus. */
+      requestAnimationFrame(() => chooseType(category, {}, () => host));
+    };
+    dd('[data-new-menu]').addEventListener('menu-action', (e) => addIn((e as CustomEvent).detail as string));
+
+    /* On a phone the three toolbar menus open in the same bottom sheet as the cell
+       menus. The click is taken on the way down, before esa-dropdown-menu's own
+       trigger sees it; at any wider width the lego is left to do its job. */
+    const sheetMenus: [string, string, () => Item[]][] = [
+      ['[data-filter]', 'Filter', () => [
+        { label: 'All line items', checked: vs.filter === 'all', run: () => setView({ filter: 'all' }) },
+        { label: 'Needs attention', checked: vs.filter === 'attention', run: () => setView({ filter: 'attention' }) },
+      ]],
+      ['[data-sort]', 'Sort', () => [
+        { label: 'Budget order', checked: vs.sort === 'manual', run: () => setView({ sort: 'manual' }) },
+        { label: 'Largest amount first', checked: vs.sort === 'amount', run: () => setView({ sort: 'amount' }) },
+        { label: 'Name, A to Z', checked: vs.sort === 'name', run: () => setView({ sort: 'name' }) },
+      ]],
+      ['[data-new-menu]', 'New line item', () => S.addableCategories().map((c) => ({ label: c.label, run: () => addIn(c.key) }))],
+    ];
+    for (const [sel, title, items] of sheetMenus) {
+      const host = dd(sel);
+      host.addEventListener('click', (e) => {
+        if (!narrow.matches) return;
+        e.stopPropagation();
+        openMenu({ anchor: () => host.querySelector('button') ?? host, title, items });
+      }, true);
+    }
+
+    search.addEventListener('change', () => setView({ search: search.value ?? '' }));
+    root.querySelector('[data-clear]')?.addEventListener('click', () => {
+      search.value = '';
+      setView({ filter: 'all', sort: 'manual', search: '' });
+    });
+
+    const tabs = root.querySelector<HTMLElement & { tabs: any[]; activeIndex: number }>('[data-view-tabs]')!;
+    const views: { key: S.ViewKey; label: string }[] = JSON.parse(root.dataset.views || '[]');
+    tabs.tabs = views.map((v) => ({ label: v.label }));
+    tabs.addEventListener('tabchange', (e) => setView({ view: views[(e as CustomEvent).detail.index]?.key ?? 'category' }));
+
+    /* Budget settings is the grid version's own panel (cbf-lib-settings). It speaks
+       in document events: this asks it to open, and applies what it saves. It reads
+       the fringe method off <html>, so that starts as what the budget is. */
+    document.documentElement.dataset.cbfFringe = S.fringeModeNow();
+    root.querySelector('[data-settings]')?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('cbf-lib:open-settings')));
+    document.addEventListener('cbf-fringe:change', (e) => S.setFringe((e as CustomEvent).detail?.value));
+    document.addEventListener('cbf-lib:settings', (e) => S.applySettings((e as CustomEvent).detail ?? {}));
+
+    /* The submit checks (page head) point at the lines that fail them. */
+    document.addEventListener('cbf-libss:show-attention', () => {
+      setView({ filter: 'attention' });
+      root.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  }
+</script>
+
+<style>
+  /* The locked-cell shade is mixed from the text color, so it stays a visible
+     grey step below the white of an editable cell in either theme; the sunken
+     surface token alone was too close to white to read as a difference. */
+  .cbf-libss {
+    position: relative;
+    --cbf-libss-locked: color-mix(in srgb, var(--color-content-default) 7%, var(--color-background-elevation-raised));
+  }
+  .cbf-libss__title { margin: 0; }
+  .cbf-libss__status,
+  .cbf-libss__hint { margin: 0; color: var(--color-content-default-secondary); }
+  .cbf-libss__search { inline-size: 12rem; }
+
+  /* The table scrolls inside its own box, both ways. That box is what the section
+     headings stick to: a sticky cell holds to its nearest scrolling ancestor, and
+     the box has to scroll sideways anyway, so it scrolls down as well. */
+  .cbf-libss__scroll {
+    /* Positioned, so the screen-reader-only text inside the rows (a line's
+       warning) is placed against this box and scrolls with it. Unpositioned, that
+       text was placed against the page at its unscrolled spot, far below the
+       box, and the page grew a long blank tail to reach it. */
+    position: relative;
+    overflow: auto;
+    max-block-size: calc(100dvh - 7rem);
+    --cbf-libss-group-h: 3rem;
+    --cbf-libss-heads-h: 2.25rem;
+  }
+
+  .cbf-libss__table {
+    inline-size: 100%;
+    min-inline-size: 84rem;
+    /* Not collapsed: a collapsed border belongs to the table, so it stays behind
+       when its cell sticks. */
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Rows are painted by the browser after every edit, so they carry no scope
+     attribute: everything inside the table is styled through :global. */
+  .cbf-libss__table :global(th),
+  .cbf-libss__table :global(td) { padding: 0; text-align: start; vertical-align: middle; }
+
+  .cbf-libss__table :global(.cbf-libss__gutter) { inline-size: 2rem; border: 0; }
+  .cbf-libss__table :global(.cbf-libss__th) {
+    padding: var(--spacing-150) var(--spacing-200);
+    color: var(--color-content-default-secondary);
+    font-weight: var(--typography-font-weight-regular);
+    box-sizing: border-box;
+    block-size: var(--cbf-libss-heads-h);
+    border-block: 1px solid var(--color-border-default);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cbf-libss__table :global(.cbf-libss__th > svg + span) { margin-inline-start: var(--spacing-150); }
+  .cbf-libss__table :global(.cbf-libss__th--num),
+  .cbf-libss__table :global(.cbf-libss__cell--num) { text-align: end; }
+  .cbf-libss__table :global(col[data-col='gutter']) { inline-size: 2rem; }
+  .cbf-libss__table :global(col[data-col='name']) { inline-size: 22%; }
+  .cbf-libss__table :global(col[data-col='type']) { inline-size: 9rem; }
+  /* Factor columns alternate number, unit: a number needs little room, a unit a
+     word's worth. */
+  .cbf-libss__table :global(col[data-col='fn']) { inline-size: 6.75rem; }
+  .cbf-libss__table :global(col[data-col='fu']) { inline-size: 6.5rem; }
+  /* The last number column carries the longest headings ("Travel days (75%)"). */
+  .cbf-libss__table :global(col[data-col='fl']) { inline-size: 9.25rem; }
+  .cbf-libss__table :global(col[data-col='calc']) { inline-size: 24%; }
+  .cbf-libss__table :global(col[data-col='rate']) { inline-size: 8.5rem; }
+  .cbf-libss__table :global(col[data-col='amount']) { inline-size: 7.5rem; }
+  .cbf-libss__table :global(col[data-col='acct']) { inline-size: 9.75rem; }
+  .cbf-libss__table :global(.cbf-libss-ico) { vertical-align: -0.15em; flex: none; }
+
+  /* Cells: hairlines between them, no fill, the value as plain text. */
+  .cbf-libss__table :global(.cbf-libss__cell) {
+    block-size: 2.25rem;
+    border-block-end: 1px solid var(--color-border-default-subtle);
+    border-inline-start: 1px solid var(--color-border-default-subtle);
+  }
+  .cbf-libss__table :global(.cbf-libss__cell--name) { border-inline-start: 0; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn),
+  .cbf-libss__table :global(.cbf-libss__ro) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--spacing-100);
+    inline-size: 100%;
+    min-block-size: 2.25rem;
+    padding: var(--spacing-100) var(--spacing-200);
+    font: inherit;
+    color: var(--color-content-default);
+    text-align: inherit;
+    overflow-wrap: anywhere;
+  }
+  .cbf-libss__table :global(.cbf-libss__cell--num .cbf-libss__cellbtn),
+  .cbf-libss__table :global(.cbf-libss__cell--num .cbf-libss__ro) { justify-content: flex-end; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn) { background: none; border: 0; border-radius: 0; cursor: text; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn[data-edit='select']),
+  .cbf-libss__table :global(.cbf-libss__cellbtn[data-edit='we']),
+  .cbf-libss__table :global(.cbf-libss__cellbtn[data-edit='peek']) { cursor: pointer; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn:focus-visible) {
+    outline: 2px solid var(--focus-ring-color, var(--color-background-brand));
+    outline-offset: -2px;
+  }
+  /* Editable against not: a cell you can type in is white and takes an outline on
+     hover; a calculated, fixed or empty-by-design cell is shaded, the way a locked
+     cell is in a spreadsheet. */
+  .cbf-libss__table :global(.cbf-libss__cell) { background: var(--color-background-elevation-raised); }
+  .cbf-libss__table :global(.cbf-libss__cell--ro),
+  .cbf-libss__table :global(.cbf-libss__row[data-derived] .cbf-libss__cell) { background: var(--cbf-libss-locked); }
+  .cbf-libss__legend { display: inline-flex; align-items: center; gap: var(--spacing-150); }
+  .cbf-libss__swatch {
+    inline-size: 1rem; block-size: 1rem;
+    background: var(--cbf-libss-locked);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-sm);
+  }
+  /* The Amount tooltip (esa-tooltip) wraps the cell's content and fills the cell. */
+  .cbf-libss__table :global(.cbf-libss__tip) { display: block; --tooltip-max-width: none; }
+  .cbf-libss__table :global(.cbf-libss__tipbody) { display: flex; }
+  /* A calculated value is quieter than a typed one: it is the table's to state. */
+  .cbf-libss__table :global(.cbf-libss__ro) { color: var(--color-content-default-secondary); }
+  .cbf-libss__table :global([data-col='amount'] .cbf-libss__ro) { color: var(--color-content-default); }
+  .cbf-libss__table :global(.cbf-libss__empty) { color: var(--color-content-default-tertiary); }
+  .cbf-libss__table :global(.cbf-libss__cellbtn .cbf-libss__empty) { visibility: hidden; }
+  /* A number still owed says so without waiting for a hover. */
+  .cbf-libss__table :global(.cbf-libss__cellbtn .cbf-libss__empty--need) { visibility: visible; }
+  /* Filled in by the table, not yet looked at: quieter and underlined with dots
+     until the vendor edits or enters it. */
+  .cbf-libss__table :global(.cbf-libss__cell--assumed .cbf-libss__cellbtn) {
+    color: var(--color-content-default-secondary);
+    font-style: italic;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+  }
+  .cbf-libss__table :global(.cbf-libss__cell--name .cbf-libss__empty),
+  .cbf-libss__table :global(.cbf-libss__cellbtn:focus-visible .cbf-libss__empty) { visibility: visible; }
+
+  /* The editor fills the cell it replaces. */
+  .cbf-libss__table :global(.cbf-libss__editor) { display: block; flex: 1; min-inline-size: 0; margin: var(--spacing-050, 2px); }
+  .cbf-libss__table :global([hidden]) { display: none !important; }
+
+  /* Name cell: the name, its flags, and "Open" on hover. */
+  .cbf-libss__table :global(.cbf-libss__name) { display: flex; align-items: center; gap: var(--spacing-100); min-inline-size: 0; }
+  .cbf-libss__table :global(.cbf-libss__name .cbf-libss__cellbtn) { flex: 1; min-inline-size: 0; font-weight: var(--typography-font-weight-medium); flex-wrap: nowrap; }
+  .cbf-libss__table :global([data-depth='1'] .cbf-libss__name),
+  .cbf-libss__table :global(td[data-depth='1']) { padding-inline-start: var(--spacing-500); }
+  .cbf-libss__table :global(.cbf-libss__sub) { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-regular); }
+  .cbf-libss__table :global(.cbf-libss__trip-name) { margin-inline: var(--spacing-100); white-space: nowrap; }
+  .cbf-libss__table :global(.cbf-libss__sub) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cbf-libss__table :global(.cbf-libss__flag) { display: inline-flex; color: var(--color-content-utility-warning); flex: none; }
+  .cbf-libss__table :global(.cbf-libss__notes) {
+    display: inline-flex; align-items: center; gap: var(--spacing-050, 2px); flex: none;
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-libss__table :global(.cbf-libss__open) {
+    display: inline-flex; align-items: center; gap: var(--spacing-100); flex: none;
+    margin-inline-end: var(--spacing-100);
+    padding: var(--spacing-050, 2px) var(--spacing-150);
+    font: inherit; font-size: 0.75rem; font-weight: var(--typography-font-weight-medium);
+    color: var(--color-content-default-secondary);
+    background: var(--color-background-elevation-raised);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .cbf-libss__table :global(.cbf-libss__open:focus-visible) { opacity: 1; }
+
+  /* A subcontract's door into its own budget: what is in there, and "Open budget"
+     at the far end of the cell. */
+  .cbf-libss__table :global(.cbf-libss__subbtn) { cursor: pointer; flex-wrap: nowrap; gap: var(--spacing-200); color: var(--color-content-default-secondary); }
+  .cbf-libss__table :global(.cbf-libss__subgo) {
+    display: inline-flex; align-items: center; gap: var(--spacing-050, 2px);
+    margin-inline-start: auto;
+    font-weight: var(--typography-font-weight-medium);
+    color: var(--color-content-brand, var(--color-content-default));
+    white-space: nowrap;
+  }
+
+  /* The handle and the trip caret. */
+  .cbf-libss__table :global(.cbf-libss__handle),
+  .cbf-libss__table :global(.cbf-libss__caret) {
+    display: inline-grid; place-items: center; flex: none;
+    inline-size: 1.5rem; block-size: 1.5rem;
+    color: var(--color-content-default-tertiary);
+    background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .cbf-libss__table :global(.cbf-libss__handle) { opacity: 0; cursor: grab; }
+  /* Where a dragged row will land: a line on that edge of the row under the pointer. */
+  .cbf-libss__table :global([data-dragging] .cbf-libss__cell) { opacity: 0.45; }
+  .cbf-libss__table :global([data-drop='before'] .cbf-libss__cell) { box-shadow: inset 0 2px 0 var(--color-background-brand); }
+  .cbf-libss__table :global([data-drop='into'] .cbf-libss__cell) { box-shadow: inset 0 2px 0 var(--color-background-brand), inset 0 -2px 0 var(--color-background-brand); }
+  .cbf-libss__table :global([data-drop='after'] .cbf-libss__cell) { box-shadow: inset 0 -2px 0 var(--color-background-brand); }
+  .cbf-libss__table :global(.cbf-libss__handle:focus-visible) { opacity: 1; }
+  .cbf-libss__table :global(.cbf-libss__caret svg),
+  .cbf-libss__table :global(.cbf-libss__toggle > svg:first-child) { transition: rotate var(--duration-150, 150ms) ease-out; }
+  .cbf-libss__table :global([aria-expanded='true'].cbf-libss__caret svg),
+  .cbf-libss__table :global([aria-expanded='true'].cbf-libss__toggle > svg:first-child) { rotate: 90deg; }
+
+  /* Tags: a type, a work-element share. */
+  .cbf-libss__table :global(.cbf-libss__tag) {
+    display: inline-flex; align-items: center; gap: var(--spacing-100);
+    padding: 0 var(--spacing-150);
+    line-height: 1.5;
+    white-space: nowrap;
+    color: var(--color-content-default);
+    background: var(--color-background-elevation-sunken);
+    border-radius: var(--radius-chip, var(--radius-sm));
+  }
+  .cbf-libss__table :global(.cbf-libss__tag[data-we]) { background: var(--color-background-utility-info-subtle); }
+  .cbf-libss__table :global(.cbf-libss__tag-share) { color: var(--color-content-default-secondary); }
+
+  /* Group header, new line, calculation row. */
+  .cbf-libss__table :global(.cbf-libss__group th) {
+    box-sizing: border-box;
+    block-size: var(--cbf-libss-group-h);
+    padding-block: var(--spacing-200) var(--spacing-100);
+    vertical-align: bottom;
+    border: 0;
+  }
+
+  /* Sticky section headings. While a section is on screen its title and its
+     column headings stay at the top of the box, and the next section's push them
+     out. Grouped by category the title is on top with that section's columns
+     under it; in the other views the one set of columns is on top with the
+     section title under it. */
+  .cbf-libss__table :global(.cbf-libss__group th),
+  .cbf-libss__table :global(.cbf-libss__heads th) {
+    position: sticky;
+    z-index: 2;
+    background: var(--color-background-elevation-raised);
+  }
+  .cbf-libss__table :global(.cbf-libss__group th) { inset-block-start: var(--cbf-libss-heads-h); }
+  .cbf-libss__table :global(.cbf-libss__heads th) { inset-block-start: 0; z-index: 3; }
+  .cbf-libss__table[data-view='category'] :global(.cbf-libss__group th) { inset-block-start: 0; }
+  .cbf-libss__table[data-view='category'] :global(.cbf-libss__heads th) { inset-block-start: var(--cbf-libss-group-h); }
+  /* Every section title is the same height. A stuck cell holds to the table, not
+     to its own section, so the next section's headings do not push the last ones
+     out: they slide over them. That only reads as a hand-over when both sit at
+     exactly the same offsets. */
+  .cbf-libss__table :global(.cbf-libss__grouphead) { display: flex; align-items: center; gap: var(--spacing-200); }
+  .cbf-libss__table :global(.cbf-libss__toggle) {
+    display: inline-flex; align-items: center; gap: var(--spacing-150);
+    padding: var(--spacing-100) var(--spacing-150);
+    font: inherit; font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default);
+    background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .cbf-libss__table :global(.cbf-libss__count),
+  .cbf-libss__table :global(.cbf-libss__groupnote),
+  .cbf-libss__table :global(.cbf-libss__groupsum) { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-regular); }
+  .cbf-libss__table :global(.cbf-libss__groupsum) { margin-inline-start: auto; padding-inline-end: var(--spacing-200); color: var(--color-content-default); }
+  .cbf-libss__table :global(tbody[data-group] > .cbf-libss__group:only-child th) { border-block-end: 1px solid var(--color-border-default-subtle); }
+
+  .cbf-libss__table :global(.cbf-libss__new td) { border-block-end: 1px solid var(--color-border-default-subtle); }
+  .cbf-libss__table :global(.cbf-libss__new .cbf-libss__gutter) { border: 0; }
+  .cbf-libss__table :global(.cbf-libss__newbtn) {
+    display: flex; align-items: center; gap: var(--spacing-150);
+    inline-size: 100%; min-block-size: 2.25rem;
+    padding: var(--spacing-100) var(--spacing-200);
+    font: inherit; text-align: start;
+    color: var(--color-content-default-secondary);
+    background: none; border: 0; cursor: pointer;
+  }
+  .cbf-libss__table :global(.cbf-libss__calc td) {
+    padding: var(--spacing-150) var(--spacing-200) var(--spacing-200);
+    color: var(--color-content-default);
+    white-space: nowrap;
+  }
+  .cbf-libss__table :global(.cbf-libss__calclabel) {
+    margin-inline-end: var(--spacing-100);
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-libss__table :global(.cbf-libss__none) { padding: var(--spacing-600) var(--spacing-200); text-align: center; color: var(--color-content-default-secondary); }
+
+  /* A line that fails a submit check: a quiet tint, never a colored edge. */
+  .cbf-libss__table :global(.cbf-libss__row[data-problem] .cbf-libss__cell--name) { background: var(--color-background-utility-warning-subtle); }
+
+  /* The cell menu. Fixed, so the scrolling table cannot clip it. */
+  .cbf-libss__menu {
+    position: fixed;
+    z-index: 30;
+    min-inline-size: 14rem;
+    max-inline-size: 26rem;
+    max-block-size: 22rem;
+    overflow-y: auto;
+    padding: var(--spacing-100);
+    background: var(--color-background-elevation-floating);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--elevation-3);
+  }
+  .cbf-libss__menu[hidden] { display: none; }
+  .cbf-libss__menu :global(.cbf-libss__item) {
+    display: flex; align-items: center; gap: var(--spacing-200);
+    inline-size: 100%;
+    padding: var(--spacing-150) var(--spacing-200);
+    font: inherit; text-align: start;
+    color: var(--color-content-default);
+    background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .cbf-libss__menu :global(.cbf-libss__item[data-active]) { background: var(--color-background-default-hover); }
+  .cbf-libss__menu :global(.cbf-libss__item:focus-visible) { outline: 2px solid var(--focus-ring-color, var(--color-background-brand)); outline-offset: -2px; }
+  .cbf-libss__menu :global(.cbf-libss__item[data-danger]) { color: var(--color-content-utility-danger); }
+  .cbf-libss__menu :global(.cbf-libss__itemlabel) { flex: 1; }
+  .cbf-libss__menu :global(.cbf-libss__itemhint) { color: var(--color-content-default-secondary); white-space: nowrap; }
+  .cbf-libss__menu :global(.cbf-libss__check) { display: inline-grid; place-items: center; inline-size: 1rem; flex: none; }
+
+  /* ── Pointer capability ────────────────────────────────────────────────────
+     Hover is a mouse's. A touch browser fakes :hover on tap and leaves it stuck
+     until the next tap elsewhere, so every hover style is gated, and nothing is
+     reachable through hover alone: under a finger the handle, "Open" and the
+     empty-cell placeholders are simply always there. */
+  @media (hover: hover) and (pointer: fine) {
+  .cbf-libss__table :global(.cbf-libss__cellbtn:hover) {
+      background: var(--color-background-default-hover);
+      box-shadow: inset 0 0 0 1px var(--color-border-default-strong, var(--color-border-default));
+    }
+  .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__empty) { visibility: visible; }
+  .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__open),
+  .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__handle) { opacity: 1; }
+  .cbf-libss__table :global(.cbf-libss__open:hover),
+  .cbf-libss__table :global(.cbf-libss__handle:hover),
+  .cbf-libss__table :global(.cbf-libss__caret:hover),
+  .cbf-libss__table :global(.cbf-libss__newbtn:hover) { background: var(--color-background-default-hover); color: var(--color-content-default); }
+  .cbf-libss__table :global(.cbf-libss__toggle:hover) { background: var(--color-background-default-hover); }
+  .cbf-libss__menu :global(.cbf-libss__item:hover) { background: var(--color-background-default-hover); }
+  }
+  @media not ((hover: hover) and (pointer: fine)) {
+  .cbf-libss__table :global(.cbf-libss__open),
+  .cbf-libss__table :global(.cbf-libss__handle) { opacity: 1; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn .cbf-libss__empty) { visibility: visible; }
+  }
+
+  /* Press feedback on every input type, on touch-down rather than on release.
+     `manipulation` drops the double-tap-zoom wait so the tap lands at once; the
+     browser's own grey tap flash goes, since :active now does that job. */
+  .cbf-libss__table :global(.cbf-libss__cellbtn),
+  .cbf-libss__table :global(.cbf-libss__open),
+  .cbf-libss__table :global(.cbf-libss__handle),
+  .cbf-libss__table :global(.cbf-libss__caret),
+  .cbf-libss__table :global(.cbf-libss__toggle),
+  .cbf-libss__table :global(.cbf-libss__newbtn),
+  .cbf-libss__menu :global(.cbf-libss__item) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cbf-libss__table :global(.cbf-libss__cellbtn:active),
+  .cbf-libss__table :global(.cbf-libss__open:active),
+  .cbf-libss__table :global(.cbf-libss__handle:active),
+  .cbf-libss__table :global(.cbf-libss__caret:active),
+  .cbf-libss__table :global(.cbf-libss__toggle:active),
+  .cbf-libss__table :global(.cbf-libss__newbtn:active),
+  .cbf-libss__menu :global(.cbf-libss__item:active) { background: var(--color-background-default-hover); }
+  /* A long press on a control must not select its label. Cell VALUES stay
+     selectable: they are the budget, and people copy them. */
+  .cbf-libss__table :global(.cbf-libss__open),
+  .cbf-libss__table :global(.cbf-libss__handle),
+  .cbf-libss__table :global(.cbf-libss__caret),
+  .cbf-libss__table :global(.cbf-libss__toggle),
+  .cbf-libss__table :global(.cbf-libss__newbtn),
+  .cbf-libss__menu :global(.cbf-libss__item) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  /* The open menu scrolls itself, not the page behind it. */
+  .cbf-libss__menu { overscroll-behavior: contain; max-inline-size: min(26rem, calc(100vw - 1rem)); }
+
+  /* A finger pad is about 44px: rows, the handle, the caret and menu items grow
+     to that under a coarse pointer. A mouse keeps the dense 36px grid. */
+  @media (pointer: coarse) {
+  .cbf-libss__table :global(.cbf-libss__cell) { block-size: 2.75rem; }
+  .cbf-libss__table :global(.cbf-libss__cellbtn),
+  .cbf-libss__table :global(.cbf-libss__ro),
+  .cbf-libss__table :global(.cbf-libss__newbtn),
+  .cbf-libss__menu :global(.cbf-libss__item) { min-block-size: 2.75rem; }
+  .cbf-libss__table :global(col[data-col='gutter']),
+  .cbf-libss__table :global(.cbf-libss__gutter) { inline-size: 2.75rem; }
+  .cbf-libss__table :global(.cbf-libss__handle),
+  .cbf-libss__table :global(.cbf-libss__caret) { inline-size: 2.75rem; block-size: 2.75rem; }
+    /* "Open" and the section toggle keep their look; the hit area grows around
+       them, inside the row's own height so it never reaches a neighbor. */
+  .cbf-libss__table :global(.cbf-libss__open),
+  .cbf-libss__table :global(.cbf-libss__toggle) { position: relative; }
+  .cbf-libss__table :global(.cbf-libss__open::before),
+  .cbf-libss__table :global(.cbf-libss__toggle::before) { content: ''; position: absolute; inset: -0.5rem -0.25rem; }
+  }
+
+  /* In the sheet the list is the dialog's body: the dialog is the surface, so the
+     menu drops its own frame and its fixed position. */
+  .cbf-libss__menu[data-sheet] {
+    position: static;
+    min-inline-size: 0;
+    max-inline-size: none;
+    max-block-size: none;
+    overflow: visible;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  /* iOS zooms the page into any input under 16px and does not zoom back. The
+     hub's type ramp is fluid and falls with the viewport (body-md is about 12px
+     at 375px), so no field size clears 16px on a phone by itself: under a finger
+     the fields here are held at 1rem. See docs/hub-issues.md. */
+  /* Hints follow the input: a phone has no Tab or Esc and does not drag rows, so
+     it is told about the handle's menu instead. */
+  [data-touch-hint] { display: none; }
+  @media (pointer: coarse) {
+    [data-pointer-hint] { display: none; }
+    [data-touch-hint] { display: inline; }
+  }
+  @media (pointer: coarse) {
+    .cbf-libss :global(esa-text-field) { --typography-microcopy-md-subtle-font-size: 1rem; --typography-body-md-font-size: 1rem; }
+  }
+
+  /* ── A phone-width table ───────────────────────────────────────────────────
+     The grid still scrolls sideways, but the name stays put so a number can be
+     read against its line. The name column is cut to what a phone can spare,
+     "Open" drops its icon, and a section's title rides along with the
+     scroll instead of leaving with the first column. */
+  @media (max-width: 600px) {
+    .cbf-libss__table { min-inline-size: 70rem; }
+    /* The box is the measure for what rides along with the scroll. */
+    .cbf-libss__scroll { container-type: inline-size; }
+    /* Most categories name a line across the name AND type columns, so the pinned
+       cell is the two together: they are kept to 6.5rem and 5rem, or the pin would leave no
+       room to scroll anything past it. */
+  .cbf-libss__table :global(col[data-col='name']) { inline-size: 6.5rem; }
+  .cbf-libss__table :global(col[data-col='type']) { inline-size: 5rem; }
+    /* One line, cut with an ellipsis: a name that wraps in 6.5rem makes a row five
+       lines tall. The whole name is on the line's page, one tap away. */
+  .cbf-libss__table :global(.cbf-libss__name .cbf-libss__cellbtn) {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.75rem;
+    }
+  .cbf-libss__table :global(.cbf-libss__sub) { display: none; }
+  .cbf-libss__table :global(.cbf-libss__cell--name),
+  .cbf-libss__table :global(.cbf-libss__heads th[data-col='name']) {
+      position: sticky;
+      inset-inline-start: 0;
+      box-shadow: 1px 0 0 var(--color-border-default);
+    }
+  .cbf-libss__table :global(.cbf-libss__cell--name) { z-index: 1; }
+  .cbf-libss__table :global(.cbf-libss__heads th[data-col='name']) { z-index: 4; }
+  .cbf-libss__table :global(.cbf-libss__grouphead) {
+      position: sticky;
+      inset-inline-start: 0;
+      inline-size: max-content;
+      max-inline-size: calc(100cqi - var(--spacing-200));
+    }
+  .cbf-libss__table :global(.cbf-libss__groupnote) { flex: 1; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cbf-libss__table :global(.cbf-libss__toggle) { white-space: nowrap; }
+  .cbf-libss__table :global(.cbf-libss__newbtn) { white-space: nowrap; }
+/* "Open" is the word, not an icon: a word is the bigger target under a thumb. */
+  .cbf-libss__table :global(.cbf-libss__open svg) { display: none; }
+  .cbf-libss__table :global(.cbf-libss__open) { padding: var(--spacing-100) var(--spacing-200); }
+    .cbf-libss__search { inline-size: 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cbf-libss__table :global(.cbf-libss__caret svg),
+    .cbf-libss__table :global(.cbf-libss__toggle > svg:first-child) { transition: none; }
+  }
+</style>

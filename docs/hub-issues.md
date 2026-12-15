@@ -645,6 +645,80 @@ the call sites, since the row itself says a human must decide.
 
 ---
 
+### Nothing detects a stale sibling hub checkout — the same spoke renders opposite-correctly on two machines
+
+**Status:** Open — needs upstream change. Local damage resolved: spoke PRs #41/#43
+(2026-09-09) partially reverted the `1bd8bce` token migration, and PR #44 (2026-09-10)
+reverted both after re-verifying against a current hub (`7700af9`) — including the
+`theme-cb-fish.css` alias fork that would have become self-referential on the next
+codemod run. The tooling gap itself remains; see below.
+**Affects:** Every spoke, on every machine, via the `file:` symlink to the sibling
+`ecology` checkout — worst during a vocabulary flip like the 2026-08-13/16
+property-first rename.
+
+**Problem:**
+A spoke migrated with `migrate-tokens.mjs` is correct only against a hub checkout at
+or after the migration rows it applied — but the `file:` symlink means "the hub" is
+whatever commit each developer last pulled, and **no tool compares the two**.
+
+Concretely, in this spoke: `1bd8bce` (2026-08-19) applied the codemod against a
+current hub, where the components genuinely read the new names (`esa-app-bar` reads
+`--color-background-brand`, `esa-range-slider` reads `--color-content-default` /
+`--color-border-default` / `--color-background-brand`, `esa-button` has
+`variant="chrome"` + `iconRight`). A teammate whose ecology checkout predated
+2026-08-13 then saw **real** regressions on their machine — the pre-flip components
+there still read `--color-primary` / `--color-text-primary` / `--form-bg`, so every
+migrated override was unset and each component fell to its literal fallback
+(`esa-app-bar`'s is `#46a758`: the "green nav"), and pre-fold `esa-button` silently
+ignored `variant="chrome"` / `iconRight` (the "pill buttons, no chevrons").
+
+The resulting fix PRs (#41, #43) diagnosed the codemod as buggy — "renamed to
+invented names that don't exist in the hub" — and restored the pre-migration names.
+Both statements are true on the stale hub and false on a current one. The map-sow
+overrides (#43) **replaced** the new names, so they are inert against a current hub
+and those panels re-break on any machine that has pulled; the theme additions (#41)
+merely duplicate the hub's own deprecated-alias layer. Two machines, opposite
+correct answers, and no error output on either names the actual variable: the hub
+commit under the symlink.
+
+**Requested change:**
+Make the skew loud and named. Either or both:
+1. **Stamp the vocabulary.** `migrate-tokens.mjs --write` records the newest
+   migration `since` date it applied (e.g. `.esa-migrated`, or a field in
+   `package.json`). `doctor.mjs` compares that stamp against the linked hub's
+   `migrations.json` and its declared tokens, and FAILs with the actual instruction —
+   "this spoke's vocabulary is newer than the linked hub checkout: `git pull` in
+   ../ecology" — instead of letting the mismatch surface as per-component visual
+   regressions.
+2. **Upgrade the existing signal.** doctor's "tokens read here that the hub does not
+   declare" list already catches this case, but it is informational and does not say
+   *why* the name is missing. A read whose name appears as a migration **destination**
+   in `migrations.json` but is not declared by the linked hub is, precisely, "your hub
+   is older than your spoke" — worth a dedicated, loud diagnosis distinct from
+   genuinely retired names.
+3. **Guard the rewrite when a rename's DESTINATION is already declared in the same
+   file.** A skew-era "fix" leaves a spoke declaring the hub's own compat alias
+   (`--color-primary: var(--color-background-brand)`) alongside the real
+   `--color-background-brand` override. The next `--write` run renames the alias's
+   declaration into `--color-background-brand: var(--color-background-brand)` — a
+   duplicate declaration of an existing property where the later, **self-referential**
+   one wins the cascade, resolves as a cycle to invalid, and drops the token for every
+   reader (the green-nav failure, reintroduced by the tool on a fully current hub).
+   `findCollapseCollisions` cannot see it: it only checks two *from* names collapsing
+   into one *to*, never "*to* is already declared here." Same value-loss class, same
+   remedy — report it and refuse to rewrite that pair until a human deletes one side.
+
+**Local follow-up (CBFish, not upstream):** done in PR #44 (`git revert -m 1` of the
+#41 and #43 merges, verified against hub `7700af9`): map-sow.css and the nav are back
+on the migrated vocabulary and the `EsaButton variant="chrome"` API, and the theme
+alias fork is gone. The "~30 remaining files" cleanup #41 proposed was correctly
+never applied — those call sites were already right. Remaining crumb: two rows in
+`src/pages/design-system/foundations/color.astro` still document `color-primary` /
+`color-surface-inverse` as the override names (display strings only — no rendering
+or doctor impact).
+
+---
+
 ## @esa/tokens — colour ramps
 
 ### The hub's `--color-gold-*` is Radix gold, and a spoke's same-named ramp vanished into it
@@ -676,3 +750,186 @@ Two things, either of which would have caught it:
    dropped declarations, which is the silent-rendering class the `removed:true` rows
    exist to prevent. A read with a fallback still renders and can stay a warning.
 
+
+## esa-text-field — `type="number"` cannot be valid for a decimal, and the invalid state throws
+
+### No `step` is forwarded, and `syncValidity` passes an empty message to `setValidity`
+
+**Status:** Open. Worked around locally: the LIB indirect-rate field (`cbf-lib-indirect-config`)
+uses `inputmode="decimal"` instead of `type="number"`.
+**Affects:** Any `<esa-text-field type="number">` holding a non-integer value.
+
+**Problem:**
+Two defects that compound:
+1. `esa-text-field` forwards no `step` to its inner `<input>`, so a `type="number"` field
+   takes the browser default of `step="1"`. Its seeded value of `26.75` is therefore a real
+   `stepMismatch` — the field is invalid on load, with no way to declare it otherwise.
+2. `syncValidity()` copies the inner flags and uses `inner.validationMessage` as the
+   message. When the inner input is not being rendered (here, inside a container the COR
+   lens hides with `display: none`), the browser reports an EMPTY validation message, and
+   `ElementInternals.setValidity(flags, '')` throws: *"The second argument should not be
+   empty if one or more flags in the first argument are true."* It surfaces as an uncaught
+   exception from Lit's `updated()` on every update of that field.
+
+**Requested change:**
+- Forward `step` (and `min`/`max`, if not already) like the other constraint attributes.
+- In `syncValidity`, fall back to a non-empty message when `validationMessage` is empty
+  (e.g. `Enter a valid ${label}.`), so an invalid-but-hidden field can never throw.
+
+## esa-icon — no "more actions" glyph
+
+### The registry has no `ellipsis` / `ellipsis-vertical`, and esa-button can't take custom paths
+
+**Status:** Open — request. Worked around locally: the LIB grid's per-row actions menu
+(`cbf-lib-cost-table`) uses the `menu` (hamburger) glyph with an explicit label,
+"Actions for this line — …".
+**Affects:** Any row- or card-level overflow menu built on `esa-dropdown-menu` + an icon-only
+`esa-button`.
+
+**Problem:**
+`icon-registry.ts` carries ~50 Lucide glyphs and none of the overflow ones (`ellipsis`,
+`ellipsis-vertical`). `esa-icon` accepts a `paths` fallback, but `esa-button` only takes an
+icon NAME, so a spoke cannot supply the glyph without hand-rolling a button. The hamburger
+reads as navigation, not as "more actions for this row".
+
+**Requested change:**
+Add `ellipsis` and `ellipsis-vertical` to the registry (Lucide paths: three circles of r=1).
+
+## Form controls — no compact size that keeps readable text
+
+### The size ramp couples padding to type, so density costs legibility
+
+**Status:** Open — request. Worked around locally: the LIB grid (`cbf-lib-cost-table`) runs
+every row control at `sm`, accepting 12px values, because its rows were mostly padding.
+**Affects:** Any dense entry grid built from `esa-text-field`, `esa-select`, `esa-combobox`
+and `esa-button`.
+
+**Problem:**
+Measured on the LIB grid: `md` = 45px tall with 15px text and 12px padding; `sm` = 37px with
+12px text; `xs` = 31px with 10px text. Each step changes padding AND type together, and the
+padding/height tokens were deleted (rightly — px heights can't follow rem text). So a spoke
+that needs a compact row has only two choices: keep readable 14–15px values with 12px of
+padding, or shrink the values below the house's own 14px dense-data floor. There is no
+"less padding, same text" step, and no spoke-level lever (the design rules forbid overriding
+the components' private `--_field-padding-*`).
+
+**Requested change:**
+A density axis independent of type — e.g. a `density="compact"` attribute (or a `compact`
+size) that keeps the `md`/`sm` text composite and drops padding one or two spacing rungs —
+across the field family and `esa-button` together, so sibling controls in a row still match.
+
+## esa-select / esa-button — `sm` does not match `esa-text-field` `sm` in height
+
+**Status:** Open. Accepted locally, not worked around: the LIB grid's row pickers stay on
+`esa-select` (so they keep their chevron), and the rows that carry one are ~7px taller than the
+rest. Swapping them to `esa-combobox mode="autocomplete"` matched the heights but dropped the
+chevron, so a list no longer looked like a list; `mode="select"` is deprecated.
+**Affects:** Any row that mixes a select or a button with text fields at the same size.
+
+**Problem:**
+Measured on the LIB grid at `sm`: `esa-text-field` and `esa-combobox` render 37px, `esa-select`
+renders 42–44px, and `esa-button` renders 34px. `esa-select` also has no `xs` (`SIZES` is
+sm/md/lg), so there is no step at which it lines up with a 37px field. Sibling controls in a row
+are supposed to match exactly; at `sm` they cannot.
+
+**Requested change:**
+Align the select trigger's and the button's padding + type rung with the text field at each
+size, or document the intended pairing (which select size sits beside which field size).
+
+## esa-side-dialog — `position="right"` renders on the left, content-height
+
+**Status:** Open — needs upstream change (2-line fix below). Worked around locally with
+`fixSideDialog()` (`src/lib/side-dialog-fix.ts`), which appends the fix to one instance's
+shadow root. Call sites: `cbf-lib-cost-table` (line-details side peek), `cbf-contract-people`,
+`cbf-lib-indirect-config` (the indirect rate drawer), `cbf-lib-settings` (budget settings). Any `esa-side-dialog` NOT on that list
+still renders pinned left and content-height — add the call, or land the hub fix.
+**Affects:** Every `esa-side-dialog`, in Chromium at least. `position="right"` (the default)
+opens as a short box pinned to the top-left; `position="left"` happens to land on the left but
+is still content-height rather than full-height.
+
+**Problem:**
+`dialog.panel` sets `position: fixed`, `top`/`bottom` and `right` (or `left`), and clears the
+UA's margin/max-width/max-height, but not the UA's `inset-inline-start: 0` /
+`inset-inline-end: 0` or `height: fit-content`. With a fixed width, `left: 0` + `right: 16px`
+is over-constrained and `left` wins in LTR, so a right drawer pins left; and `height:
+fit-content` beats the `top` + `bottom` stretch. Measured: rect `x=0, y=16, w=400, h=614` in a
+1600×1200 viewport, computed `left: 0px; right: 16px`.
+
+**Requested change:**
+```css
+:host([position='right']) dialog.panel { left: auto; height: auto; }
+:host([position='left'])  dialog.panel { right: auto; height: auto; }
+```
+
+---
+
+## esa-popover — no end alignment, no viewport clamp
+
+**Status:** Open — needs upstream change. Worked around in `cbf-contract-goto.astro` with a native `popover` that a small script pins under the trigger (end-aligned, clamped to the viewport). It was briefly an `esa-side-dialog`, but that took the menu away from its button.
+**Affects:** Any `<esa-popover>` whose trigger sits near a viewport edge, or whose panel is wider than the space either side of the trigger's center.
+
+**Problem:**
+`position="bottom"` (and `top`) always centers the panel under the trigger (`left: 50%; transform: translateX(-50%)`), and nothing measures the viewport. A wide panel opened from a trigger at the right edge of the page (the contract shell's Go to menu, ~60rem of link columns) runs off screen. There are no `::part`s, so a spoke can't move the panel box itself.
+
+**Requested change:**
+Add start/end alignment to match `esa-dropdown-menu` (`bottom-start`, `bottom-end`, …), and/or clamp the panel inside the viewport after measuring.
+
+---
+
+## esa-select — `aria-label` on the host does not name the trigger
+
+**Status:** Open — needs upstream change  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-peek`), 2026-12-09  
+**Affects:** Any `<esa-select>` used without a visible `label`
+
+**Problem:**  
+The nameless-control warning accepts `aria-label` as a name (`if (this.label || this.getAttribute('aria-label')) return`), but the rendered trigger only ever gets `aria-labelledby=${this.label ? 'label' : nothing}`. With `aria-label` and no `label`, the warning is silenced and the combobox button still has no accessible name. `esa-text-field` has the same check and the same gap (logged above under "esa-text-field — no accessible name without a VISIBLE label").
+
+**Workaround in the spoke:** every select in the peek carries a visible `label`, so the property list is labeled fields rather than a name-and-value row. The table's in-cell `esa-text-field` sets `aria-label` on the shadow `<input>` itself after first render.
+
+**Requested change:** forward the host's `aria-label` to the trigger (and to the searchable input) when `label` is empty.
+
+---
+
+## esa-dropdown-menu / esa-popover — cannot be opened at an arbitrary anchor
+
+**Status:** Open — enhancement  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-table`), 2026-12-09  
+**Affects:** Tables and lists whose rows are re-rendered in the browser
+
+**Problem:**  
+Both legos anchor to a trigger slotted INTO them, so a menu needs one instance per trigger. A table that repaints its rows after every edit, and opens a menu from any cell, row handle or text caret (a type picker, a multi-select, a "/" list), has no way to use them: there is no `anchor` element or rect, and no imperative `openAt()`.
+
+**Workaround in the spoke:** `cbf-libss__menu`, one fixed-position menu in `cbf-libss-table`, positioned from the asking element's rect.
+
+**Requested change:** an `anchor` property (element or DOMRect) on `esa-dropdown-menu`, or a headless `esa-menu` the two can share. The same gap is why client-rendered rows cannot use `esa-pill` (server-only `.astro` with scoped styles): a `.ts` pill, or the pill styles as a shared stylesheet, would close it.
+
+---
+
+## Type tokens — the fluid ramp puts every field under 16px on a phone
+
+**Status:** Open — needs upstream decision  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-table`, `cbf-libss-peek`), 2026-12-14  
+**Affects:** Every `esa-text-field`, `esa-select` and `esa-textarea` on a phone; all body text
+
+**Problem:**  
+The `--font-size-*` steps are `clamp()`s that fall with the viewport, so text is smallest where it is hardest to read. At 375px `body-sm` (the table's text) is about 11px against 14px on desktop, and the field text is about 12px at `size="md"` and about 14px at `size="lg"`. iOS Safari zooms the page into any input under 16px and does not zoom back out, so no field size avoids the zoom on an iPhone.
+
+**Workaround in the spoke:** under `@media (pointer: coarse)` the spreadsheet's fields are mounted at `size="md"` and their hosts set `--typography-microcopy-md-subtle-font-size` and `--typography-body-md-font-size` to `1rem`. For body text, `theme-cb-fish.css` holds steps 050–300 at their desktop size at 600px and under; headings stay fluid.
+
+**Requested change:** hold field text at 16px or more under a coarse pointer inside the legos, and reconsider whether the body ramp should shrink below its desktop size on narrow viewports at all.
+
+---
+
+## esa-nav-dropdown — a closed panel widens the page on a phone
+
+**Status:** Open — needs upstream change  
+**Found in:** every page with the contract nav (`cbf-contract-frame`), 2026-12-14  
+**Affects:** Any `esa-nav-dropdown` near the right edge of a narrow viewport
+
+**Problem:**  
+The closed `.esa-nav-dropdown__panel` is hidden but still takes part in layout. At 390px wide the contract nav's right-hand menus put their closed panels 50–110px past the viewport, so the document's scroll width becomes 429px or more. Phone browsers widen the layout viewport to fit: the page scrolls sideways, and anything sized to the viewport (an `esa-dialog` bottom sheet) is cut off at the right. An OPEN panel in the same position is off screen too.
+
+**Workaround in the spoke:** `theme-cb-fish.css` sets `overflow-x: clip` on `html, body` at 600px and under.
+
+**Requested change:** take the closed panel out of layout (`display: none` or the popover API), and clamp or flip an open panel so it stays inside the viewport.

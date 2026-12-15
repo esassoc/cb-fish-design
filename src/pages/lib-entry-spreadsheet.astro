@@ -1,0 +1,104 @@
+---
+// /lib-entry-spreadsheet — the second version of the vendor's Line Item Budget entry
+// screen. /lib-entry (grid) is unchanged; this one asks what the budget would be if
+// it worked like a spreadsheet. (The side-sheet and wizard versions were removed.)
+//
+// THE FORK, IN ONE SENTENCE: the grid is a FORM over a budget; this one
+// treats every line as a row whose values are cells, and the budget as the sheet
+// that holds them.
+//
+// WHAT THAT CHANGES
+//   · Cells read as text and are edited in place, one click, no row "edit mode".
+//   · One table schema for every category, regrouped at will: by category, by
+//     work element (each line's share), by accounting code, or flat.
+//   · A line opens as a page in a side peek for the properties a cell cannot hold.
+//   · A trip is a parent row; its costs are sub-items under it.
+//   · "New line" sits at the foot of every group, and "/" lists its line types.
+//   · Amount, fringe and the page's totals are formulas and rollups, never typed.
+//   · The submit gate is a checklist on the page that ticks itself.
+//   · No Save: every change is written as it is made, and a delete can be undone.
+//
+// WHAT IT COSTS
+//   A single schema says a travel line's quantity as a sentence, where the grid
+//   gives each number its own box. The dependency web the grid keeps in view
+//   (fringe follows salary, a phone follows a position's months) is still priced
+//   live, but it is read off the rows rather than shown as controls.
+//
+// NOT CARRIED HERE (they are unchanged on /lib-entry): the COR review lens, the
+// indirect-rate configuration, import and copy, and the published-rate dialog.
+// The indirect rate on file is applied as a rollup.
+//
+// Pricing and every line rule come from src/data/lib-entry.mjs, the same engine
+// the grid uses. State lives in src/lib/lib-spreadsheet-store.ts.
+import CbfContractFrame from '../components/contract-nav/cbf-contract-frame.astro';
+import CbfRecordPageTitle from '../components/contract-nav/cbf-record-page-title.astro';
+import CbfLensSwitch from '../components/shared/cbf-lens-switch.astro';
+import CbfLibViewSwitch from '../components/lib-entry/cbf-lib-view-switch.astro';
+import CbfLibssPageHead from '../components/lib-entry-spreadsheet/cbf-libss-page-head.astro';
+import CbfLibssTable from '../components/lib-entry-spreadsheet/cbf-libss-table.astro';
+import CbfLibSettings from '../components/lib-entry/cbf-lib-settings.astro';
+import CbfLibssPeek from '../components/lib-entry-spreadsheet/cbf-libss-peek.astro';
+import { withBase } from '../lib/base';
+import { VARIANTS } from '../data/contract-nav-v4.mjs';
+import { LIB_PAGE, LIB_RECORD, LIB_STAGES, libTabs } from '../data/lib-entry-nav.mjs';
+
+const tabs = libTabs(withBase('/lib-entry-spreadsheet'));
+const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
+---
+<!-- manifest:
+  layout: cbf-contract-frame > stack(lg)
+  sections:
+    - contract frame     -> cbf-contract-frame         (REUSED from /lib-entry: site nav, record card, "Phases" header, prototype controls)
+    - entry model switch -> cbf-lib-view-switch        (REUSED: grid ⇄ spreadsheet)
+    - stage lens         -> cbf-lens-switch            (shared: prototype device, where the contract is in its life)
+    - page title         -> cbf-record-page-title      (REUSED: SOW over "Line item budget")
+    - page properties    -> cbf-libss-page-head         (NEW: property list with live rollups, the self-ticking submit checklist, submit)
+    - cost lines         -> cbf-libss-table          (NEW: the lines as a spreadsheet-style table: views, in-place cells, sub-items, "/" line types)
+    - line page          -> cbf-libss-peek              (NEW: esa-side-dialog: a line or a trip opened as a page)
+    - budget settings    -> cbf-lib-settings           (REUSED from /lib-entry: fringe method and default rate, capitalization threshold)
+-->
+<CbfContractFrame
+  tabs={tabs}
+  ends={tabs.map((t) => t.key)}
+  header="phases"
+  stages={LIB_STAGES}
+  base={withBase('/contract-nav/v4')}
+  current={LIB_PAGE.slug}
+  crumbs={[{ label: LIB_PAGE.label }]}
+  title="Line item budget entry (spreadsheet)"
+  record={LIB_RECORD}
+  views={[]}
+  activeView={VARIANTS.v4.view}
+  note="The same line item budget as the other versions, entered spreadsheet style. Vendor side only. Contract dates and status are mock."
+>
+  <Fragment slot="controls">
+    <CbfLibViewSwitch active="spreadsheet" />
+    {/* The header's phase line and status follow the contract stage, as on /lib-entry.
+        This page shows a budget still being entered, so it opens on Draft and keeps
+        its own choice rather than sharing /lib-entry's. */}
+    <CbfLensSwitch
+      options={LIB_STAGES.map((st) => ({ key: st.key, label: st.label }))}
+      label="Contract stage"
+      attr="cbf-stage"
+      param="stage"
+      storageKey="cbf-libss-stage"
+      event="cbf-stage:change"
+      initial="setup"
+    />
+  </Fragment>
+
+  <div class="stack" data-gap="lg">
+    <CbfRecordPageTitle section={sowLabel} title={LIB_PAGE.label} />
+    <CbfLibssPageHead />
+    <CbfLibssTable />
+  </div>
+
+  <CbfLibssPeek />
+  <CbfLibSettings />
+
+  <esa-snackbar-container data-snackbar></esa-snackbar-container>
+
+  <script>
+    import '@esa/ecology/esa-snackbar-container';
+  </script>
+</CbfContractFrame>

@@ -3,8 +3,8 @@
    tree, drag-handle or table component, and this is the CHROME of a gesture
    (grab handle, insertion marker, drop-into tint) rather than a control. What IS
    a control stays a lego: the handle itself is esa-icon-button, rendered by
-   cbf-drag-handle.astro. Shared by all three LIB surfaces on purpose — three
-   copies would give the prototype three different drag feels. Beacon is not
+   cbf-drag-handle.astro. Shared rather than owned by one LIB surface on purpose — a
+   copy per surface would give the prototype different drag feels. Beacon is not
    cloned on this machine.
 
    Global rather than component-scoped because the marker and the live region are
@@ -26,7 +26,7 @@
   transition: opacity 120ms ease-out;
 }
 .cbf-drag-handle:where(:hover, :focus-within),
-:where(tr, .cbf-libwl):where(:hover, :focus-within) .cbf-drag-handle,
+:where(tr):where(:hover, :focus-within) .cbf-drag-handle,
 .is-dragging .cbf-drag-handle,
 .is-lifted .cbf-drag-handle {
   opacity: 1;

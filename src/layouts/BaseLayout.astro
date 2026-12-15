@@ -25,7 +25,9 @@ const { title = 'Columbia Basin Fish & Wildlife Program' } = Astro.props;
 <html lang="en" data-theme="cb-fish">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- interactive-widget: on Android the on-screen keyboard resizes the page instead of
+         covering it, so a field at the bottom of a sheet or table stays in view. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

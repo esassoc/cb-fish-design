@@ -135,6 +135,13 @@ const hasWho = options.some((o) => o.who);
       if (el.value && options.some((o) => o.key === el.value)) apply(el.value, true);
     });
 
+    // A lens can also be set by the screen itself (the LIB start screen asks the
+    // vendor how they budget fringe), so the control follows its own event.
+    document.addEventListener(eventName, (e: any) => {
+      const v = e.detail?.value;
+      if (control && v && control.value !== v && options.some((o) => o.key === v)) control.value = v;
+    });
+
     // Announce the lens the inline script already set, so every listener starts from
     // the same state whichever order the scripts happen to run in.
     apply(current());

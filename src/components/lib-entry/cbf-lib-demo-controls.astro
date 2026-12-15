@@ -64,7 +64,7 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
 
 <div class="cluster" data-gap="2xs" data-lib-demo>
   <span data-demo-cleared hidden>
-    <EsaBadge value="Cleared — no sample data" variant="warning" size="sm" />
+    <EsaBadge value="Cleared, no sample data" variant="warning" size="sm" />
   </span>
   <span data-demo-reset>
     <EsaButton size="sm" variant="secondary" appearance="outline" icon="rotate-ccw">
@@ -76,15 +76,20 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
       Clear all entries
     </EsaButton>
   </span>
+  <span data-demo-subs>
+    <EsaButton size="sm" variant="secondary" appearance="soft" icon="handshake">
+      Load 15 subcontracts
+    </EsaButton>
+  </span>
 </div>
 
 <!-- Both actions throw away whatever was typed, so both ask first — the message
      says what is about to be lost, which is the fact that decides it. -->
-<esa-confirm-dialog data-demo-confirm cancel-label="Keep what's on screen"></esa-confirm-dialog>
+<esa-confirm-dialog data-demo-confirm cancel-label="Keep what’s on screen"></esa-confirm-dialog>
 
 <script>
   import '@esa/ecology/esa-confirm-dialog';
-  import { BLANK_KEY, isBlank } from '../../data/lib-demo.mjs';
+  import { BLANK_KEY, SUBS_KEY, isBlank, isAllSubs } from '../../data/lib-demo.mjs';
   import { REVIEW_KEY } from '../../data/lib-review.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-lib-demo]');
@@ -103,20 +108,26 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
       reset: {
         heading: 'Reset to the sample budget?',
         message:
-          'The seeded budget comes back exactly as it ships. Every line typed, added or '
-          + 'deleted since the page loaded is discarded, and so is any review mark made in '
-          + 'the BPA COR lens.',
+          'You’ll lose every line typed, added or deleted since the page loaded, and any '
+          + 'review marks made as the BPA COR. The sample budget comes back as it ships.',
         confirmLabel: 'Reset the budget',
         variant: 'warning',
       },
       clear: {
         heading: 'Clear every entry?',
         message:
-          'The screen comes back with no cost lines, no trips, no indirect rate and no BPA '
-          + 'review on it — a budget a vendor is starting from scratch. “Reset to sample '
-          + 'data” brings the seeded budget back afterwards.',
+          'You’ll lose every cost line, trip, indirect rate and BPA review, and see the '
+          + 'budget as a new vendor does. “Reset to sample data” brings the sample back.',
         confirmLabel: 'Clear the budget',
         variant: 'danger',
+      },
+      subs: {
+        heading: 'Load the 15-subcontract budget?',
+        message:
+          'You’ll lose what’s on screen and see a contract that is entirely subcontracts: '
+          + '15 of them and no other section. “Reset to sample data” brings the sample back.',
+        confirmLabel: 'Load 15 subcontracts',
+        variant: 'warning',
       },
     };
 
@@ -126,8 +137,12 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
     const apply = (kind: string) => {
       try {
         window.sessionStorage?.removeItem(REVIEW_KEY);
-        if (kind === 'clear') window.sessionStorage?.setItem(BLANK_KEY, '1');
+        /* A fresh run asks the fringe question again at the first salary line. */
+        window.sessionStorage?.removeItem('cbf-lib-fringe-chosen');
+        if (kind === 'clear' || kind === 'subs') window.sessionStorage?.setItem(BLANK_KEY, '1');
         else window.sessionStorage?.removeItem(BLANK_KEY);
+        if (kind === 'subs') window.sessionStorage?.setItem(SUBS_KEY, '1');
+        else window.sessionStorage?.removeItem(SUBS_KEY);
       } catch {
         /* a blocked store means the reload just re-renders the seeded budget */
       }
@@ -150,6 +165,7 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
       const t = e.target as HTMLElement;
       if (t.closest('[data-demo-reset]')) ask('reset');
       else if (t.closest('[data-demo-clear]')) ask('clear');
+      else if (t.closest('[data-demo-subs]')) ask('subs');
     });
 
     dialog?.addEventListener('confirm', () => {
@@ -164,6 +180,8 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
     const blank = isBlank();
     const cleared = root.querySelector<HTMLElement>('[data-demo-cleared]');
     if (cleared) cleared.hidden = !blank;
+    const clearedText = cleared?.querySelector('.esa-badge__text');
+    if (blank && isAllSubs() && clearedText) clearedText.textContent = '15 subcontracts, no other section';
 
     if (blank) {
       // DOMContentLoaded, not this script's own frame: every LIB surface clears

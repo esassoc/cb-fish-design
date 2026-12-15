@@ -38,6 +38,12 @@
 
 /** sessionStorage key: '1' while the LIB screen is showing a CLEARED budget. */
 export const BLANK_KEY = 'cbf-lib-blank';
+/** Set with BLANK_KEY: the cleared budget is then filled with the worst case
+ *  the SME review asked to test — a contract that is entirely subcontracts. */
+export const SUBS_KEY = 'cbf-lib-all-subs';
+export const isAllSubs = () => {
+  try { return window.sessionStorage?.getItem(SUBS_KEY) === '1'; } catch { return false; }
+};
 
 /**
  * True when THIS page is rendering the cleared budget — i.e. the demo controls'
@@ -56,6 +62,9 @@ export function isBlank() {
  * priceLines() takes it without a special case.
  */
 export const blankConfig = () => ({
+  rateIds: [],
+  subawardCap: false,
+  base: '',
   rate: 0,
   referenceDoc: '',
   effectiveStart: '',

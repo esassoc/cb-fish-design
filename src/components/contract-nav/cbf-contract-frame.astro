@@ -9,6 +9,10 @@
  * at /contract-nav/v2, round 5 "Areas" at /contract-nav/v3), so they differ only in
  * the data they pass and `header`: 'lifecycle' puts the phases in a navigable track
  * under the title, 'areas' puts every menu in one row and the phases in a status line.
+ *
+ * A built page of another contract (/lib-entry) sits in the same frame: it passes its
+ * own `record` and, in the `controls` slot, its own prototype controls in place of
+ * the nav prototype's.
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import CbfPublicNav from '../shared/cbf-public-nav.astro';
@@ -90,8 +94,14 @@ interface Props {
   views: View[];
   activeView: string;
   header?: 'lifecycle' | 'areas' | 'phases';
+  /** Another contract's identity, in place of the nav prototype's CR-387553. */
+  record?: { number: string; project: string; title: string };
+  /** The prototype controls' note, when the page slots its own `controls`. */
+  note?: string;
 }
-const { tabs, ends, stages, base, current, crumbs, title, pageHideFor, pageHideStages, views, activeView, header = 'lifecycle' } = Astro.props;
+const { tabs, ends, stages, base, current, crumbs, title, pageHideFor, pageHideStages, views, activeView, header = 'lifecycle', record, note } = Astro.props;
+const rec = record ?? { number: contract.number, project: contract.project, title: header === 'phases' ? QA_CONTRACT_TITLE : contract.title };
+const ownControls = Astro.slots.has('controls');
 
 const homeIcon =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>';
@@ -99,9 +109,9 @@ const allCrumbs = [
   { label: 'Home', href: withBase('/home'), icon: homeIcon },
   // Links above the contract leave this prototype; they go to Home as stand-ins.
   { label: 'Projects', href: withBase('/home') },
-  { label: contract.project, href: withBase('/project-nav/summary') },
+  { label: rec.project, href: withBase('/project-nav/summary') },
   { label: 'Contracts', href: withBase('/home') },
-  { label: contract.number, href: `${base}/summary` },
+  { label: rec.number, href: `${base}/summary` },
   ...crumbs,
 ];
 const endTabs = ends.map((k) => tabs.find((t) => t.key === k)!);
@@ -114,14 +124,14 @@ const stageKeys = stages.map((st) => st.key);
 const stagesHiddenFor = (t: Tab) => tabHiddenStages(t, stageKeys);
 // Round 6: find page lists every page under its menu; the steps drawer hides a step's
 // link from roles that can't open its page.
-const findPages = CONTRACT_TABS_V4.flatMap((t) =>
-  t.pages.map((p: any) => ({ slug: p.slug, label: p.label, group: t.label, prod: p.prod, hideFor: p.hideFor, hideStages: p.hideStages, keywords: (PAGE_KEYWORDS_V4 as Record<string, string[]>)[p.slug] })),
+const findPages = (header === 'phases' ? tabs : CONTRACT_TABS_V4).flatMap((t) =>
+  t.pages.map((p: any) => ({ slug: p.slug, label: p.label, group: t.label, prod: p.prod, href: p.href, hideFor: p.hideFor, hideStages: p.hideStages, keywords: (PAGE_KEYWORDS_V4 as Record<string, string[]>)[p.slug] })),
 );
 const pageHideForV4 = Object.fromEntries(ALL_PAGES_V4.map((p: any) => [p.slug, p.hideFor ?? []]));
 const endsLabel = `Contract ${endTabs.map((t) => t.label).join(', ').replace(/, ([^,]*)$/, ' and $1')}`;
 ---
 
-<BaseLayout title={`${contract.number}: ${title} — Columbia Basin Fish & Wildlife Program`}>
+<BaseLayout title={`${rec.number}: ${title} — Columbia Basin Fish & Wildlife Program`}>
   <CbfPublicNav />
 
   <main class="cbf-contract-frame">
@@ -129,7 +139,7 @@ const endsLabel = `Contract ${endTabs.map((t) => t.label).join(', ').replace(/, 
       <CbfAppPanel crumbs={allCrumbs} overflow="visible">
         <CbfPortfolioReturn name={PORTFOLIO.name} href={withBase('/home')} />
         {/* Round 6 shows today's pages, so its header names the real CR-387553 as QA does. */}
-        <CbfRecordHeader eyebrow={`Contract ${contract.number}`} title={header === 'phases' ? QA_CONTRACT_TITLE : contract.title} gap={header === 'phases' ? 'md' : 'lg'}>
+        <CbfRecordHeader eyebrow={`Contract ${rec.number}`} title={rec.title} gap={header === 'phases' ? 'md' : 'lg'}>
           {stages.map((st) => (
             <span slot="status" data-hide-stages={stageKeys.filter((k) => k !== st.key).join(' ')}>
               <EsaBadge value={st.status} variant={st.variant as any} size="md" />
@@ -193,8 +203,9 @@ const endsLabel = `Contract ${endTabs.map((t) => t.label).join(', ').replace(/, 
           the panel floats bottom right. */}
       <CbfPrototypeStrip
         placement="float"
-        note={header === 'phases' ? 'Contract dates and status are mock. Page bodies are screenshots of today’s pages on QA.' : 'Contract dates and status are mock.'}
+        note={note ?? (header === 'phases' ? 'Contract dates and status are mock. Page bodies are screenshots of today’s pages on QA.' : 'Contract dates and status are mock.')}
       >
+        {ownControls ? <slot name="controls" /> : <Fragment>
         <CbfRouteSwitch views={views} active={activeView} label="Header" />
         <CbfRoleSwitch roles={NAV_ROLES} storageKey={NAV_ROLE_KEY} />
         <CbfLensSwitch
@@ -214,6 +225,7 @@ const endsLabel = `Contract ${endTabs.map((t) => t.label).join(', ').replace(/, 
           storageKey={NAV_ARRIVAL_KEY}
           event="cbf-arrival:change"
         />
+        </Fragment>}
       </CbfPrototypeStrip>
     </EsaContainer>
   </main>
