@@ -56,6 +56,7 @@ const fy = '2026';
 
 // Cache-bust the vanilla JS in dev so browsers don't serve stale versions
 const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now();
+const gisImportSrc = import.meta.env.BASE_URL + 'scripts/map-sow-gis-import.js?v=' + Date.now();
 ---
 <!-- manifest:
   layout: esa-container > stack                # page spine — width frame + bordered card
@@ -135,6 +136,7 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
   </script>
   <script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script is:inline src={mapSowSrc}></script>
+  <script is:inline src={gisImportSrc}></script>
 
   <script>
     import '@esa/ecology/esa-text-field';
@@ -144,6 +146,18 @@ const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now(
     import '@esa/ecology/esa-select';
     import '@esa/ecology/esa-tab-layout';
     import '@esa/ecology/esa-file-upload';
+    import '@esa/ecology/esa-radio-group';
+
+    // GIS import (public/scripts/map-sow-gis-import.js) reads zipped shapefiles
+    // and KMZ with these. Loaded on first use, as separate chunks, so the page
+    // doesn't carry them; the promise is cached so it loads once.
+    let gisLibs: Promise<unknown> | null = null;
+    (window as any).msowLoadGisLibs = () =>
+      (gisLibs ??= Promise.all([import('shpjs'), import('fflate')]).then(([shp, fflate]) => ({
+        shp: shp.default,
+        unzipSync: fflate.unzipSync,
+        strFromU8: fflate.strFromU8,
+      })));
     import '@esa/ecology/esa-range-slider';
   </script>
 

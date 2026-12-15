@@ -11104,9 +11104,11 @@ function wizardStepBody(we, step, idx) {
         var perimAc = ((we.ppData['perimeter'].valueM||0)*0.000247105).toFixed(2);
         h += '<div class="wz-status done">&#10003; Project boundary drawn — <b>'+perimAc+' ac</b></div>';
         h += '<button class="wz-action-btn secondary" onclick="wizardRedraw(\'perimeter\')">&#8635; Redraw boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('perimeter'):'');
       } else {
         h += '<div class="wz-status pending">&#9654; Click the button below, then click on the map to place polygon vertices. Double-click to finish.</div>';
         h += '<button class="wz-action-btn" onclick="wizardDraw(\'perimeter\')">&#9632; Draw project boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('perimeter'):'');
       }
       break;
 
@@ -11128,6 +11130,7 @@ function wizardStepBody(we, step, idx) {
         h += buildElevChartHTML(we.id);
         h += '<button class="wz-action-btn secondary" style="margin-top:12px" onclick="startReachAutoDetect();renderWizardStep()">&#127760; Re-detect from map</button>';
         h += '<button class="wz-action-btn secondary" onclick="wizardRedraw(\'reach_len\')">&#128207; Redraw manually</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('reach_len'):'');
         h += '<button class="wz-action-btn secondary" onclick="startLineEdit(\'pp\',\'reach_len\');renderWizardStep()">&#9998; Edit vertices</button>';
         h += '<button class="wz-action-btn secondary" onclick="flipReachDirection();renderWizardStep()">&#8646; Flip flow direction</button>';
         h += '<div class="wz-tip">Flow direction is normally set from elevation data — flip it manually if that\'s unavailable or looks wrong.</div>';
@@ -11144,6 +11147,7 @@ function wizardStepBody(we, step, idx) {
       } else {
         h += '<button class="wz-action-btn" onclick="startReachAutoDetect();renderWizardStep()">&#127760; Auto-detect from map</button>';
         h += '<button class="wz-action-btn secondary" onclick="wizardDraw(\'reach_len\')">&#128207; Draw manually</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('reach_len'):'');
         h += '<div class="wz-tip">Auto-detect queries the NHD stream network — click on the stream to detect it.</div>';
       }
       break;
@@ -11262,8 +11266,10 @@ function wizardStepBody(we, step, idx) {
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'fp_poly\');renderWizardStep()">'+(isEditingFpPoly?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'fp_poly\');startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Redraw</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Draw existing floodplain boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
         h += '<div class="wz-tip">Draw the outer boundary of the active floodplain — include both banks in one polygon. Clicks outside the project boundary snap to the nearest boundary point.</div>';
       }
       break;

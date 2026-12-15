@@ -77,6 +77,22 @@ import EsaButton from '@esa/ecology/esa-button.astro';
   </div>
 </esa-dialog>
 
+<!-- Import from file — a drawing step's GIS import (public/scripts/map-sow-gis-import.js
+     fills #gis-import-body with esa-file-upload, an esa-radio-group of the file's
+     features and a preview map, and sets the heading per step). -->
+<esa-dialog id="gis-import-modal" heading="Import from file" size="lg" show-close-button>
+  <div id="gis-import-body"></div>
+
+  <div slot="footer">
+    <span onclick="closeGisImport()">
+      <EsaButton variant="ghost" appearance="outline">Cancel</EsaButton>
+    </span>
+    <span id="gis-import-confirm" onclick="confirmGisImport()">
+      <EsaButton variant="primary">Import</EsaButton>
+    </span>
+  </div>
+</esa-dialog>
+
 <!-- Map color editor — a prototyping tool for exploring which design token
      paints which map feature (see MAP_COLOR_ROLES in map-sow.js), opened from
      the legend's "Edit Map Colors" link. Started as inline legend content but

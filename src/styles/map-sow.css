@@ -918,6 +918,17 @@ esa-select.wz-substrate-sel, esa-select.wz-sc-flow-sel { min-width: 9rem; }
   body.msow-printing #sowbody * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
+/* bcn-lego-checked: layout only for the Import from file dialog
+   (public/scripts/map-sow-gis-import.js). Its controls are esa-dialog,
+   esa-file-upload and esa-radio-group; these rules put the feature list beside a
+   Leaflet preview map, which no esa- lego renders (same as .sow-mini-map above).
+   Checked Beacon: no GIS import to port. */
+.msow-gis-import-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; margin-top: 12px; align-items: start; }
+.msow-gis-import-cols[hidden] { display: none; }
+.msow-gis-import-list { max-height: 340px; overflow-y: auto; }
+.msow-gis-preview { height: 340px; border: 1px solid var(--color-border-default); border-radius: 4px; background: var(--color-background-elevation-sunken); }
+#gis-import-status:not(:empty) { margin-top: 10px; }
+
 /* ── Accessibility ───────────────────────────────────────────────────────── */
 .skip-link { position: absolute; top: -40px; left: 0; background: var(--color-background-brand-muted); color: var(--color-content-default-knockout, #fff); padding: 8px 12px; z-index: 9999; font-size: 13px; font-weight: var(--typography-font-weight-bold); border-radius: 0 0 4px 0; transition: top 0.1s; }
 .skip-link:focus { top: 0; }

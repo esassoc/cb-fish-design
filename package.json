@@ -23,7 +23,9 @@
     "ag-charts-community": "^14.2.0",
     "ag-grid-community": "^35.3.1",
     "astro": "^5.0.0",
-    "lit": "^3.3.3"
+    "fflate": "^0.8.4",
+    "lit": "^3.3.3",
+    "shpjs": "^6.2.0"
   },
   "devDependencies": {
     "@esa/design-layer": "file:../ecology/packages/design-layer",
