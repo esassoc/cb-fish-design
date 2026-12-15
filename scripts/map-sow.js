@@ -11104,9 +11104,11 @@ function wizardStepBody(we, step, idx) {
         var perimAc = ((we.ppData['perimeter'].valueM||0)*0.000247105).toFixed(2);
         h += '<div class="wz-status done">&#10003; Project boundary drawn — <b>'+perimAc+' ac</b></div>';
         h += '<button class="wz-action-btn secondary" onclick="wizardRedraw(\'perimeter\')">&#8635; Redraw boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('perimeter'):'');
       } else {
         h += '<div class="wz-status pending">&#9654; Click the button below, then click on the map to place polygon vertices. Double-click to finish.</div>';
         h += '<button class="wz-action-btn" onclick="wizardDraw(\'perimeter\')">&#9632; Draw project boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('perimeter'):'');
       }
       break;
 
@@ -11128,6 +11130,7 @@ function wizardStepBody(we, step, idx) {
         h += buildElevChartHTML(we.id);
         h += '<button class="wz-action-btn secondary" style="margin-top:12px" onclick="startReachAutoDetect();renderWizardStep()">&#127760; Re-detect from map</button>';
         h += '<button class="wz-action-btn secondary" onclick="wizardRedraw(\'reach_len\')">&#128207; Redraw manually</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('reach_len'):'');
         h += '<button class="wz-action-btn secondary" onclick="startLineEdit(\'pp\',\'reach_len\');renderWizardStep()">&#9998; Edit vertices</button>';
         h += '<button class="wz-action-btn secondary" onclick="flipReachDirection();renderWizardStep()">&#8646; Flip flow direction</button>';
         h += '<div class="wz-tip">Flow direction is normally set from elevation data — flip it manually if that\'s unavailable or looks wrong.</div>';
@@ -11144,6 +11147,7 @@ function wizardStepBody(we, step, idx) {
       } else {
         h += '<button class="wz-action-btn" onclick="startReachAutoDetect();renderWizardStep()">&#127760; Auto-detect from map</button>';
         h += '<button class="wz-action-btn secondary" onclick="wizardDraw(\'reach_len\')">&#128207; Draw manually</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('reach_len'):'');
         h += '<div class="wz-tip">Auto-detect queries the NHD stream network — click on the stream to detect it.</div>';
       }
       break;
@@ -11170,6 +11174,7 @@ function wizardStepBody(we, step, idx) {
           h += '</div>';
         }
       }
+      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('ch_width'):'');
       if (chLines.length > 0) {
         var avgFt = Math.round(chLines.reduce(function(a,l){return a+l.lengthM;},0)/chLines.length*3.28084);
         h += '<div class="wz-tip">Average channel width: <b>'+avgFt+' ft</b></div>';
@@ -11262,8 +11267,10 @@ function wizardStepBody(we, step, idx) {
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'fp_poly\');renderWizardStep()">'+(isEditingFpPoly?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'fp_poly\');startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Redraw</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Draw existing floodplain boundary</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
         h += '<div class="wz-tip">Draw the outer boundary of the active floodplain — include both banks in one polygon. Clicks outside the project boundary snap to the nearest boundary point.</div>';
       }
       break;
@@ -11480,7 +11487,7 @@ function wizardStepBody(we, step, idx) {
     case 'pc_gravel': {
       h += '<div class="wz-step-desc">Drop a pin for each gravel placement, then enter its length and depth.</div>';
       var gPlacements = getActivePC(we).gravelPlacements || [];
-      h += '<div style="margin:2px 0 10px"><button class="pm-draw-btn" onclick="wizardAddGravelPlacement()">&#43; Add gravel placement</button></div>';
+      h += '<div style="margin:2px 0 10px"><button class="pm-draw-btn" onclick="wizardAddGravelPlacement()">&#43; Add gravel placement</button>' + (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('gravel','add'):'') + '</div>';
       if (!gPlacements.length) {
         h += '<div class="wz-status pending">&#9654; No placements yet.</div>';
       }
@@ -11547,8 +11554,10 @@ function wizardStepBody(we, step, idx) {
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'pc_fp\');renderWizardStep()">'+(isEditingPCFP?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'pc_fp\');startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Redraw</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc_fp'):'');
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Draw designed floodplain</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc_fp'):'');
         var ppFpForCopy = we && we.ppData['fp_poly'];
         if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
           h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
@@ -11591,11 +11600,13 @@ function wizardStepBody(we, step, idx) {
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val '+(pcSinuosity?'':'missing')+'">'+(pcSinuosity||'calculating…')+'</span></div>';
         h += buildSOWElevChartHTML(we);
         h += '<button class="wz-action-btn secondary" style="margin-top:8px" onclick="startSOWDraw(\'pc-reach\',\'line\',\'Primary Channel\');renderWizardStep()">&#128207; Redraw</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc-reach'):'');
         h += '<button class="wz-action-btn secondary" onclick="startLineEdit(\'sow\',\'pc-reach\');renderWizardStep()">&#9998; Edit vertices</button>';
         h += '<button class="wz-action-btn secondary" onclick="flipPCReachDirection();renderWizardStep()">&#8646; Flip flow direction</button>';
         h += '<div class="wz-tip">Flow direction is normally set from elevation data — flip it manually if that\'s unavailable or looks wrong.</div>';
       } else {
         h += '<button class="wz-action-btn" onclick="startSOWDraw(\'pc-reach\',\'line\',\'Primary Channel\');renderWizardStep()">&#128207; Draw primary channel</button>';
+        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc-reach'):'');
         if (we && we.ppData['reach_len'] && we.ppData['reach_len'].layer) {
           h += '<button class="wz-action-btn secondary" onclick="copyPPReachToPrimaryChannel()">&#8942; Copy pre-project reach</button>';
         }
@@ -11728,6 +11739,7 @@ function wizardStepBody(we, step, idx) {
       h += '<div style="margin-bottom:14px">';
       h += '<button class="pm-draw-btn" style="height:var(--form-height-sm,32px);padding:0 12px" ';
       h += 'onclick="wizardAddStructure(\'cms\',\'Channel Margin\')">&#43; Add structure</button>';
+      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('structures','add'):'');
       h += '</div>';
 
       // Flat structure list — same source as expert mode renderAllStructures()
@@ -11799,6 +11811,7 @@ function wizardStepBody(we, step, idx) {
       var scReaches = we.scReaches || [];
       h += '<div class="wz-step-desc">Draw each secondary channel and enter its width. The area buffer will appear automatically once a width is entered.</div>';
       h += '<button class="wz-action-btn'+(scReaches.length>0?' secondary':'')+'" onclick="showInnerTab(\'work\');startSCReachDraw()">&#128207; '+(scReaches.length>0?'Add another':'Draw secondary channel')+'</button>';
+      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('sc'):'');
       if (scReaches.length > 0) {
         scReaches.forEach(function(r, i) {
           var ft = r.valueM ? Math.round(r.valueM*3.28084).toLocaleString()+' ft' : '—';
@@ -11866,6 +11879,7 @@ function wizardStepBody(we, step, idx) {
 
       h += '<div style="margin:2px 0 10px">';
       h += '<button class="pm-draw-btn" onclick="wizardAddFPStructure()">&#43; Add structure</button>';
+      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_structs','add'):'');
       h += '</div>';
       var fpStructs = (we && we.fpStructs) || [];
       if (!fpStructs.length) {
@@ -12432,6 +12446,7 @@ function wzFPDrawRow(we, id, geo, label) {
   h += '<span class="wz-metric-val' + (displayVal ? '' : ' missing') + '">' + (displayVal || 'not drawn') + '</span>';
   h += '<button style="background:' + (displayVal ? '#f3f7fc' : '#1e5386') + ';color:' + (displayVal ? '#3d3d3d' : '#fff') + ';border:1px solid ' + (displayVal ? '#dcdcdc' : 'transparent') + ';padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;margin-left:8px" ';
   h += 'onclick="startSOWDraw(&apos;' + id + '&apos;,&apos;' + geo + '&apos;,&apos;' + label + '&apos;)">' + (displayVal ? 'redo' : 'draw') + '</button>';
+  if (typeof gisRowImportHtml === 'function') h += gisRowImportHtml(id, geo, label);
   h += '</div>';
   return h;
 }
@@ -12483,6 +12498,7 @@ function wzFPMultiSection(we, key, geo, label, hasVolume) {
   var items = (we && we.fpMulti && we.fpMulti[key]) || [];
   var h = '<div style="margin:2px 0 10px">';
   h += '<button class="pm-draw-btn" onclick="wizardAddFPMultiItem(\'' + key + '\',\'' + geo + '\',\'' + label + '\')">&#43; Add ' + label + '</button>';
+  if (typeof gisMultiImportHtml === 'function') h += gisMultiImportHtml(key, geo, label);
   h += '</div>';
   if (!items.length) {
     h += '<div class="wz-status pending">&#9654; None added yet.</div>';
