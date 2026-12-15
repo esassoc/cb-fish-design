@@ -14,6 +14,8 @@ interface Page {
   hideFor?: string[];
   hideStages?: string[];
   group?: string;
+  /** A page that lives outside `base` (a built prototype of its own). */
+  href?: string;
 }
 interface Props {
   pages: Page[];
@@ -34,7 +36,7 @@ const { pages, current, base, layout = 'list' } = Astro.props;
         <li class="cbf-page-menu__group typography-label-sm" role="presentation">{p.group}</li>
       )}
       <li data-hide-for={(p.hideFor ?? []).join(' ') || undefined} data-hide-stages={(p.hideStages ?? []).join(' ') || undefined}>
-        <a href={`${base}/${p.slug}`} aria-current={p.slug === current ? 'page' : undefined}>{p.label}</a>
+        <a href={p.href ?? `${base}/${p.slug}`} aria-current={p.slug === current ? 'page' : undefined}>{p.label}</a>
       </li>
     </>
   ))}

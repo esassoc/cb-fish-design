@@ -240,7 +240,7 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
         <div data-rp-empty hidden={review.flags.length > 0}>
           <EsaEmptyState
             title="No lines are marked"
-            description="Nothing on this budget is flagged. Use the flag button on a row to mark a line that has to change."
+            description="Use the flag button on a row to mark a line that has to change."
             size="sm"
           />
         </div>
@@ -308,7 +308,7 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
     const role = () => (document.documentElement.dataset.cbfRole === 'cor' ? 'cor' : 'vendor');
 
     const lineOf = (id: string) => costLines.find((l: any) => l.id === id);
-    const lineLabel = (id: string) => lineOf(id)?.label || '(untitled line)';
+    const lineLabel = (id: string) => lineOf(id)?.label || 'Untitled line';
     const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
 
     const setText = (el: Element | null, text: string) => {
@@ -407,7 +407,7 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
           ? `Approval is blocked by ${blocking} required change${blocking === 1 ? '' : 's'}. You can still return the budget.`
           : counts.total === 0
             ? 'Nothing is marked. Approving accepts the budget as submitted.'
-            : 'Only questions are outstanding — you can approve or return.',
+            : 'Only questions are outstanding. You can approve or return the budget.',
       );
 
       // What the vendor does next.
@@ -416,8 +416,8 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
         review.status === 'approved'
           ? 'Nothing further is needed on this budget.'
           : counts.outstanding === 0
-            ? 'Every item is marked addressed. Resubmit the budget under Reconciliation.'
-            : `Fix each line, then mark it addressed. Resubmitting unlocks when all ${counts.total} are cleared.`,
+            ? 'Every marked line is addressed. Resubmit the budget under Reconciliation.'
+            : `Fix each line, then mark it addressed. You can resubmit once all ${counts.total} are addressed.`,
       );
     };
 
@@ -471,7 +471,7 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
       if (t.closest('[data-rp-approve]')) {
         review.status = 'approved';
         commit();
-        toast('Line item budget approved. The vendor is notified.', 'success');
+        toast('Line item budget approved. The vendor has been notified.', 'success');
         return;
       }
       if (t.closest('[data-rp-reopen]')) {
@@ -527,7 +527,9 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
   .cbf-lrp[data-status='approved'] [data-rp-when='approved'] { display: block; }
   :global(html[data-cbf-role='cor']) .cbf-lrp [data-rp-when='in-review'] { display: none; }
 
-  /* The vendor sees nothing of an unfinished review — not the memo, not the marks. */
+  /* The vendor sees nothing of an unfinished review — not the memo, not the marks,
+     not even how many there are (the counts would leak the review's shape). */
+  :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] .cbf-lrp__counts,
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-list-wrap],
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-memo-wrap],
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-next] {

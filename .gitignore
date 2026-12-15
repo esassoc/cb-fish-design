@@ -8,3 +8,6 @@ dist/
 # Client-sensitive material (proposals, pricing, contacts) — NEVER committed;
 # these repos and their deployed sites are public.
 /docs/private/
+
+# LIB planning documents kept at the repo root for reference — local only.
+/LIB Implementation*

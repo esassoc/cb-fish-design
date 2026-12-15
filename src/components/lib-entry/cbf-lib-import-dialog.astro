@@ -48,7 +48,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
       <li class="stack" data-gap="2xs">
         <span class="typography-title">Download the template</span>
         <span class="cbf-imp__note typography-body-sm">
-          One row per cost line. Row 2 explains each column, and the sample rows show each kind.
+          One row per cost line. Row 2 explains each column, and the sample rows show each kind of line.
           Save it as CSV when you’re done.
         </span>
         <span>
@@ -61,7 +61,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
         <span class="typography-title">Upload your budget</span>
         <esa-file-upload data-imp-file label="Drop a CSV here, or browse" accept=".csv,.xlsx,.xls" max-size-mb="5"></esa-file-upload>
         <p class="cbf-imp__note typography-body-sm" data-imp-xlsx hidden>
-          Upload a CSV — this version can’t read .xlsx yet. In Excel, choose File → Save a copy → CSV.
+          This version can’t read .xlsx yet. In Excel, choose File → Save a copy → CSV, then upload that file.
         </p>
         <span>
           <EsaButton size="sm" variant="ghost" data-imp-sample>Use a sample file</EsaButton>
@@ -79,7 +79,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
           <table class="cbf-imp__table">
             <thead>
               <tr>
-                <th scope="col">Category</th>
+                <th scope="col">Section</th>
                 <th scope="col">Line</th>
                 <th scope="col">Quantity</th>
                 <th scope="col" class="cbf-imp__num">Rate or amount</th>
@@ -234,7 +234,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
     document.addEventListener('cbf-lib:imported', (e: any) => {
       const n = e.detail?.count ?? 0;
       const host: any = document.querySelector('[data-snackbar]');
-      host?.show?.({ message: `${n} line${n === 1 ? '' : 's'} added. The submit checks now include ${n === 1 ? 'it' : 'them'}.`, variant: 'success' });
+      host?.show?.({ message: `${n} line${n === 1 ? '' : 's'} added. Check ${n === 1 ? 'it' : 'them'} under “Before you submit”.`, variant: 'success' });
     });
   }
 </script>

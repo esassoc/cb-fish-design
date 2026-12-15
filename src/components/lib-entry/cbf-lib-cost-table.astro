@@ -97,28 +97,20 @@
  *     $155 ceiling: danger badge + esa-field-error naming ceiling and overage.
  *   · matches-schedule — every other schedule-rated line renders the PASSING
  *     side of the same gate ("Matches GSA schedule"), so it is legible either way.
- *   · no-allocation — sal-4 Administrative Specialist reads "Not allocated" in
- *     the warning tone with an esa-field-error. Added rows start `allocations:{}`
- *     — correctly unallocated, which moves the gate the moment a line is added.
- *     Its FRINGE row reads unallocated too, and says so by naming the salary
- *     line: an inherited split cannot be fixed where it is inherited. That pair
- *     used to be able to disagree — the seed data shipped a fringe line fully
- *     allocated to work element A off a salary line allocated to nothing, and no
- *     check looked at the two together.
  *   · capitalization threshold — tested in BOTH directions and shown failing on
  *     load: sup-f4, a $6,200 trap assembly, is filed under Supplies and belongs
  *     in Capital Equipment. The failing row offers the MOVE, not just a verdict,
  *     because the item is correct — only its category is wrong, and retyping it
- *     elsewhere would lose its work-element split.
+ *     elsewhere would lose what was already entered.
  *   · contract period — every salary line tests its months against the
  *     12-month period, passing on load and failing live past it.
  *
  * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
  * DISPATCH 'cbf-lib:totals' — on mount and after EVERY recompute
  *   detail: { total, direct, indirect, indirectBase, remaining, pctOfValue,
- *             failing, unallocated, capitalFailing, monthsFailing }
+ *             failing, unallocated (always 0), capitalFailing, monthsFailing }
  *   failing        = gsaFailingLines(lines).length
- *   unallocated    = unallocatedLines(lines).length
+ *   unallocated    = 0 — the budget carries no work element allocation
  *   capitalFailing = overrides + untestable lumps        // what the sort can't settle
  *   monthsFailing  = monthsOverPeriod(lines).length
  * NAVIGATES to /lib-entry/subcontract/<sheet> (was 'cbf-lib:open-subcontract') — a subcontracts row's jump-out
@@ -181,7 +173,6 @@ import {
   baseLabelFor,
   gsaRate,
   isScheduleRated,
-  workElements,
   weLabel,
   contract,
   contractMonths,
@@ -330,7 +321,6 @@ const fringeFactText = V.fringeFactText;
 const derivedRow = V.derivedRow;
 const fringeSrcText = (l: any) => V.fringeSrcText(l, lines);
 const fringeRateText = (l: any) => V.fringeRateText(l, lines);
-const derivedAllocErrText = (l: any) => V.derivedAllocErrText(l, lines);
 
 const identOf = V.identOf;
 const displayLabel = (l: any) => V.displayLabel(l, lines);
@@ -341,14 +331,8 @@ const lockedUnit2 = V.lockedUnit2;
 const unitPicked = V.unitPicked;
 const unitStatic = V.unitStatic;
 
-const allocEntries = V.allocEntries;
-const allocSum = V.allocSum;
-const allocSummary = V.allocSummary;
-const allocTitle = V.allocTitle;
-const allocErrText = (l: any) => V.allocErrText(l, lines);
-const allocFactText = V.allocFactText;
 const qtyFactText = (l: any) => V.qtyFactText(l, lines);
-const rowFlag = (l: any) => V.rowFlag(l, lines, A, { allocate: !isSub });
+const rowFlag = (l: any) => V.rowFlag(l, lines, A, { allocate: false });
 
 const excludedLabels = V.excludedLabels;
 const scopeText = V.scopeText;
@@ -379,10 +363,12 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 ---
 
 <section class="cbf-lct stack" data-gap="md" data-lct data-budget={B.id} data-budget-kind={B.kind}>
-  {heading && (
+  {/* The toolbar always renders; only the title is optional. */}
+  {(
     <header class="repel" data-gap="sm">
       <span class="stack" data-gap="3xs">
-        <h2 class="typography-heading-md">{heading}</h2>
+        {/* A page that already titles this budget passes none. */}
+        {heading && <h2 class="typography-heading-md">{heading}</h2>}
         {lede && <p class="cbf-lct__lede">{lede}</p>}
       </span>
       {/* ── Two ways in, and neither is the fallback ──────────────────────────
@@ -392,9 +378,36 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           menu: a vendor who budgets in a workbook brings it here, and the lines
           land in this same grid, where every check runs on them. */}
       <span class="cluster" data-gap="xs">
+        {/* Entry or summary (SME review, 3.1 — proposed): the summary is the
+            summary tab of a vendor's workbook, one total per section. */}
+        {!isSub && <esa-button-toggle size="sm" aria-label="View" data-view-toggle></esa-button-toggle>}
         {/* Folding every section at once — the overview, or the whole budget. */}
-        <span data-unfold-all><EsaButton size="sm" variant="ghost" icon="chevron-down">Expand all</EsaButton></span>
-        <span data-fold-all><EsaButton size="sm" variant="ghost" icon="chevron-up">Collapse all</EsaButton></span>
+        <span data-unfold-all data-entry-only><EsaButton size="sm" variant="ghost" icon="chevron-down">Expand all</EsaButton></span>
+        <span data-fold-all data-entry-only><EsaButton size="sm" variant="ghost" icon="chevron-up">Collapse all</EsaButton></span>
+        {/* One way to add anything: every line type, by section. A section with
+            no lines is not on the budget (SME review, 3.1); picking one of its
+            line types is what brings it on. */}
+        <span class="cluster" data-vendor-only data-entry-only>
+          {/* The button is the recognisable add action; pressing it swaps in the
+              search box, which gives way to the button again once it is left. */}
+          <EsaButton size="sm" variant="secondary" appearance="outline" icon="plus" data-add-any-open>Add line</EsaButton>
+          <esa-combobox
+            size="sm"
+            mode="autocomplete"
+            data-add-any
+            hidden
+            placeholder="Search line types"
+            aria-label="Add a line"
+          ></esa-combobox>
+        </span>
+        {/* The one door to everything the budget is configured with (cbf-lib-settings). */}
+        {!isSub && (
+          <span data-vendor-only>
+            <EsaButton size="sm" variant="secondary" appearance="outline" icon="settings" data-open-settings>
+              Budget settings
+            </EsaButton>
+          </span>
+        )}
         <span data-vendor-only>
           <EsaButton size="sm" variant="secondary" appearance="outline" icon="upload" data-open-import>
             Import from Excel
@@ -409,7 +422,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
        absolutely and cannot escape a clipping ancestor (same finding as
        cbf-lib-pi-documents). Narrow viewports fall back to horizontal scrolling
        and accept the clipping. -->
-  <div class="cbf-lct__scroll">
+  <div class="cbf-lct__scroll" data-view="entry">
     <!-- There is deliberately NO global <thead>. One header for nine categories
          forced every section to answer to the same three words, and "Quantity"
          means months here, nights there, and nothing at all in Fringe. Each
@@ -442,11 +455,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                   <span data-cat-toggle>
                     <EsaButton variant="chrome" size="xs" iconOnly icon="chevron-down" label={`Show or hide ${cat.label}`} aria-expanded="false" />
                   </span>
-                  {cat.icon && (
-                    <span class="cbf-lct__cat-icon" aria-hidden="true">
-                      <EsaIcon name={cat.icon} paths={cat.iconPaths} size="sm" />
-                    </span>
-                  )}
+{/* No icon before the name: nine different glyphs said nothing the names don't. */}
                   <span class="cbf-lct__cat-label">{cat.label}</span>
                   <span class="cbf-lct__note" data-cat-count></span>
                   {/* What a folded section still has to say: something inside it
@@ -454,6 +463,14 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                       panel lists. */}
                   <span data-cat-issues hidden>
                     <EsaBadge value="Needs attention" variant="warning" size="sm" />
+                  </span>
+                  {/* Whether the indirect rate reaches this section, said and
+                      switched on its own head (SME review, 3.4) — so nobody
+                      scrolls to the indirect block to find out. */}
+                  {/* On a subcontract too: it shows once the subcontract's own
+                      vendor brings a rate (SME review, 3.11). */}
+                  <span data-cat-indirect hidden>
+                    <EsaButton size="xs" variant="ghost" label={`Indirect on ${cat.label}`} aria-pressed="false">Indirect applied</EsaButton>
                   </span>
                   {/* Said only when it is news: a budget default fringe other
                       than the system's own. At the system default, nothing. */}
@@ -464,7 +481,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                   )}
                   {cat.note && (
                     <esa-popover position="right" trigger="click" offset="6" data-cat-note>
-                      <EsaButton size="xs" variant="ghost" icon="info" label={`Learn more about ${cat.label}`}>Learn more</EsaButton>
+                      <EsaButton size="xs" variant="ghost" iconOnly icon="info" label={`About ${cat.label}`} />
                       <div slot="content" class="cbf-lct__cat-note">{cat.note}</div>
                     </esa-popover>
                   )}
@@ -478,6 +495,9 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                     settings that change once a budget. Now they are changed from
                     the section's three-dot menu, and the head states what they are
                     set to in one line — for both lenses. */}
+                {cat.key === 'personnel-salary' && !isSub && (
+                  <span class="cbf-lct__note" data-fringe-summary></span>
+                )}
                 {cat.key === 'supplies' && (
                   <span class="cbf-lct__note" data-cat-summary={cat.key}>{V.sectionSummary(cat.key, lines)}</span>
                 )}
@@ -490,7 +510,15 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                    owes the vendor is not "Add line" but where the lines come
                    from — so the cell says that instead of offering a control
                    that would create a row the next recompute deletes. */
-                <span class="cbf-lct__note">Edit fringe on the salary lines.</span>
+                <>
+                  <span class="cbf-lct__note" data-fringe-when="percent">Set fringe on each salary line.</span>
+                  {/* Benefit categories are typed: one total per category, for all staff. */}
+                  <span data-fringe-when="categories" data-vendor-only>
+                    <esa-dropdown-menu position="below-end" data-add-menu={cat.key}>
+                      <EsaButton size="sm" variant="primary" appearance="outline" icon="plus">Add benefit</EsaButton>
+                    </esa-dropdown-menu>
+                  </span>
+                </>
               ) : cat.key === 'travel' ? (
                 /* Two entry points, because travel is two things. A TRIP is a
                    container: it carries the destination and the occurrence
@@ -514,6 +542,15 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                 <esa-dropdown-menu position="below-end" data-add-menu={cat.key}>
                   <EsaButton size="sm" variant="primary" appearance="outline" icon="plus">Add line</EsaButton>
                 </esa-dropdown-menu>
+              ) : cat.key === 'subcontracts' ? (
+                /* A subcontract is an action, not a kind of line (SME review, 3.11). */
+                <EsaButton
+                  size="sm"
+                  variant="primary"
+                  appearance="outline"
+                  icon="plus"
+                  data-add-line={`${cat.key}||${cat.shapes[0]}`}
+                >Add subcontract</EsaButton>
               ) : (
                 <EsaButton
                   size="sm"
@@ -569,7 +606,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
               </>
             )}
             <th scope="col" class="cbf-lct__col-num">Amount</th>
-            <th scope="col" class="cbf-lct__col-act"><span class="cbf-lct__sr">Row actions</span></th>
+            <th scope="col" class="cbf-lct__col-act"><span class="cbf-lct__sr">Line actions</span></th>
           </tr>
 
           {itemsFor(cat).map((item: any) =>
@@ -631,7 +668,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           <esa-text-field
                             class="cbf-lct__field cbf-lct__field--trip"
                             size="sm"
-                            label="Times it happens"
+                            label="Number of trips"
                             data-trip-field="occurrences"
                             value={String(item.block.trip.occurrences)}
                           ></esa-text-field>
@@ -645,10 +682,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           label="Purpose of travel"
                           data-trip-field="purpose"
                           value={item.block.trip.purpose ?? ''}
-                          placeholder="What the trip is for"
+                          placeholder="e.g. Quarterly co-manager meeting"
                         ></esa-text-field>
                         <span data-trip-dest-err hidden={!!(item.block.trip.locality ?? '').trim()}>
-                          <EsaFieldError message="Add a destination — every trip needs one." icon />
+                          <EsaFieldError message="Add a destination. Every trip needs one." icon />
                         </span>
                         {/* COR lens: the trip as facts, not as an editor. */}
                         <span class="cbf-lct__fact" data-trip-fact>
@@ -753,8 +790,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           class="cbf-lct__select"
                           size="sm"
                           data-meeting-kind-select
-                          placeholder="Pick a kind"
-                          aria-label={`Kind of training cost — ${item.line.label || 'new line'}`}
+                          placeholder="Select a type"
+                          aria-label={`Type of training cost — ${item.line.label || 'new line'}`}
                         ></esa-select>
                       </span>
                       <span data-kind-pick="other" hidden={item.line.category !== 'other'}>
@@ -762,8 +799,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           class="cbf-lct__select"
                           size="sm"
                           data-other-kind-select
-                          placeholder="Pick a kind"
-                          aria-label={`Kind of cost — ${item.line.label || 'new line'}`}
+                          placeholder="Select a type"
+                          aria-label={`Type of cost — ${item.line.label || 'new line'}`}
                         ></esa-select>
                       </span>
                       <esa-text-field
@@ -771,7 +808,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                         size="sm"
                         data-field="label"
                         value={item.line.label}
-                        placeholder="Describe this cost line"
+                        placeholder="Describe this cost"
                         aria-label={`Cost line description — ${item.line.label || 'new line'}`}
                       ></esa-text-field>
                     </span>
@@ -812,8 +849,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                         class="cbf-lct__select"
                         size="sm"
                         data-travel-kind-select
-                        placeholder={travelKind(item.line.travelKind)?.label ?? 'Pick a travel kind'}
-                        aria-label={`Travel kind — ${displayLabel(item.line) || 'new line'}`}
+                        placeholder={travelKind(item.line.travelKind)?.label ?? 'Select a type'}
+                        aria-label={`Type of travel cost — ${displayLabel(item.line) || 'new line'}`}
                       ></esa-select>
                       {/* ── Destination, for a line outside a trip ─────────────
                           Stays on the row, not in the side panel: it is required,
@@ -828,12 +865,12 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           data-field="locality"
                           data-place
                           data-value={item.line.locality ?? ''}
-                          placeholder="Destination — search a town or county"
+                          placeholder="Search a town or county"
                           aria-label={`Destination — ${displayLabel(item.line) || 'new line'}`}
                         ></esa-combobox>
                         <span class="cbf-lct__note" data-dest-basis>{localityBasis(item.line.locality)}</span>
                         <span data-dest-err hidden={!!(item.line.locality ?? '').trim()}>
-                          <EsaFieldError message="Add a destination — every travel cost needs one." icon />
+                          <EsaFieldError message="Add a destination. Every travel cost needs one." icon />
                         </span>
                       </span>
                     </span>
@@ -844,8 +881,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                         class="cbf-lct__select"
                         size="sm"
                         data-vehicle-kind-select
-                        placeholder={vehicleKind(item.line.vehicleKind)?.label ?? 'Pick a vehicle kind'}
-                        aria-label={`Vehicle kind — ${displayLabel(item.line) || 'new line'}`}
+                        placeholder={vehicleKind(item.line.vehicleKind)?.label ?? 'Select a type'}
+                        aria-label={`Type of vehicle cost — ${displayLabel(item.line) || 'new line'}`}
                       ></esa-select>
                       {/* ── The vehicle TYPE stays on the row ─────────────────
                           Not a detail for the side panel: for a GSA lease or
@@ -860,11 +897,21 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           size="sm"
                           mode="autocomplete"
                           data-vehicle-type-select
-                          placeholder="Pick the vehicle type"
+                          placeholder="Select a vehicle type"
                           search-placeholder="Search vehicle types…"
                           aria-label={`Vehicle type — ${displayLabel(item.line) || 'new line'}`}
                         ></esa-combobox>
                       </span>
+                      {/* Every vehicle line has a description on the row — the
+                          pick list is not a substitute (SME review, 3.7). */}
+                      <esa-text-field
+                        class="cbf-lct__field cbf-lct__field--label"
+                        size="sm"
+                        data-field="desc"
+                        value={item.line.desc ?? ''}
+                        placeholder="Describe this vehicle or cost"
+                        aria-label={`Description — ${displayLabel(item.line) || 'new line'}`}
+                      ></esa-text-field>
                     </span>
 
                     {/* Fringe names itself after the position it is a percentage
@@ -884,6 +931,12 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                     <span data-vendor-badge hidden={!V.vendorDefined(item.line)}>
                       <EsaBadge value="Vendor-defined" variant="info" size="sm" />
                     </span>
+
+                    {/* Every line has a free-text description beside whatever its
+                        pick list says (SME review, 3.1). Typed in the line's
+                        details; read here. */}
+                    <span class="cbf-lct__note" data-fact="desc" hidden></span>
+                    <span class="cbf-lct__note" data-fact="loaded" hidden>Loaded rate: it includes fringe and indirect, so neither is added.</span>
 
                     {/* No second line under the name. The slot used to carry two
                         unrelated things — a kind's RULE on travel and vehicle
@@ -930,6 +983,28 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                       </span>
                     </span>
                   </div>
+                  {/* ── The vendor's accounting code, on the line it books ─────
+                      It used to be reachable only from the line's details panel,
+                      which hid the one value a vendor's finance office checks
+                      line by line. A code is typed once and then PICKED: the box
+                      offers every code already on this budget, and a term that
+                      matches none offers to become a new one (the position
+                      title's pattern). A fringe row takes its salary lines'
+                      code, so it states it and offers nothing to pick. */}
+                  <div class="cbf-lct__acct">
+                    <span data-acct-edit hidden={derivedRow(item.line)}>
+                      <esa-combobox
+                        class="cbf-lct__select"
+                        size="sm"
+                        mode="autocomplete"
+                        data-acct-combo
+                        placeholder="Code"
+                        aria-label={`Accounting code — ${displayLabel(item.line) || 'new line'}`}
+                      ></esa-combobox>
+                    </span>
+                    <span class="cbf-lct__note" data-acct-derived hidden={!derivedRow(item.line)}>{V.acctFactText(item.line, lines)}</span>
+                    <span class="cbf-lct__fact" data-fact="acct" hidden={derivedRow(item.line)}>{V.acctFactText(item.line, lines)}</span>
+                  </div>
                   </div>
                 </td>
 
@@ -939,7 +1014,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                 {item.line.shape === SHAPES.LUMP ? (
                   <td class="cbf-lct__cell cbf-lct__cell--void" colspan={ENTRY_COLUMNS - 1}>
                     <div class="stack" data-gap="2xs">
-                      <span class="cbf-lct__note" data-lump-note>{item.line.category === 'subcontracts' ? 'From its own LIB — BPA doesn’t accept a lump sum.' : 'No quantity, no rate — one amount.'}</span>
+                      <span class="cbf-lct__note" data-lump-note>{item.line.category === 'subcontracts' ? 'Priced on its own budget. BPA doesn’t accept a lump sum.' : 'One amount, no quantity or rate.'}</span>
                       {/* ── The one way left to defeat the sort ────────────────
                           Equipment files itself from its per-item cost, and a
                           lump has none — so a lump is where a capitalizable item
@@ -960,7 +1035,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                           icon="external-link"
                           data-open-sheet={item.line.sheet ?? ''}
                           data-open-sheet-line={item.line.id}
-                        >Open subcontract LIB</EsaButton>
+                        >Open subcontract budget</EsaButton>
                       </span>
                     </div>
                   </td>
@@ -1260,6 +1335,12 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                         <span data-cap-against hidden={!V.capAgainst(item.line, A)}>
                           <EsaBadge value="Moved by hand" variant="info" size="sm" />
                         </span>
+                        {/* Crossing the threshold no longer moves a line (SME
+                            review, 3.8) — it asks, and the vendor answers. */}
+                        <span class="stack" data-gap="2xs" data-cap-ask hidden>
+                          <span class="cbf-lct__note" data-cap-ask-text></span>
+                          <span data-cap-ask-move><EsaButton size="xs" variant="ghost" icon="arrow-right">Move line</EsaButton></span>
+                        </span>
                       </span>
                     </div>
                   </td>
@@ -1501,7 +1582,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                       something the line cannot do. */}
                   {/* ── Open the line's details (Notion's "open as side peek") ──
                       The grid keeps the numbers; the rest of the line — code,
-                      work-element split, destination and purpose, vehicle type,
+                      destination and purpose, vehicle type,
                       description, trip link, and every note about it — is one
                       click away in the side panel. Both lenses can open it; the
                       COR reads it, the vendor edits it. */}
@@ -1534,14 +1615,14 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
                       </span>
 
                       <div slot="content" class="cbf-lct__markform stack" data-gap="sm" data-mark-panel>
-                        <span class="cbf-lct__alloc-head">Mark this line for the vendor</span>
+                        <span class="cbf-lct__markform-head">Mark this line for the vendor</span>
                         <span class="cbf-lct__note" data-mark-form-line>{displayLabel(item.line)}</span>
                         <esa-radio-group data-mark-sev-input size="md" label="Type of mark"></esa-radio-group>
                         <esa-select
                           data-mark-reason-input
                           size="md"
                           label="Reason"
-                          placeholder="Pick a reason"
+                          placeholder="Select a reason"
                         ></esa-select>
                         <esa-textarea
                           data-mark-note-input
@@ -1576,11 +1657,11 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
              This is the same number the hidden section subtotals to; it just
              reports where the money went instead of listing the rows. The COR,
              who reads the section itself, does not need it repeated. */}
-        <tr data-fringe-rollup>
+        <tr data-fringe-rollup hidden>
           <th scope="row" colspan={ENTRY_COLUMNS}>
             Personnel — fringe
             <span class="cbf-lct__note">
-              Generated from the salary lines above, at the fringe rate on each.
+              Calculated from the salary lines above, at each line’s fringe rate.
             </span>
           </th>
           <td class="cbf-lct__cell cbf-lct__cell--num">
@@ -1591,12 +1672,11 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         <tr>
           <th scope="row" colspan={ENTRY_COLUMNS}>
             Direct cost
-            <span class="cbf-lct__note">Sum of every cost line above.</span>
           </th>
           <td class="cbf-lct__cell cbf-lct__cell--num"><span data-total="direct">{usd(t0.direct)}</span></td>
           <td class="cbf-lct__cell"></td>
         </tr>
-        <tr data-indirect-row hidden={isSub}>
+        <tr data-indirect-row data-indirect-only hidden={isSub}>
           <th scope="row" colspan={ENTRY_COLUMNS}>
             Indirect base
             <span class="cbf-lct__note" data-indirect-scope>{scopeText(indirectConfig)}</span>
@@ -1604,7 +1684,9 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           <td class="cbf-lct__cell cbf-lct__cell--num"><span data-total="indirectBase">{usd(t0.indirectBase)}</span></td>
           <td class="cbf-lct__cell"></td>
         </tr>
-        <tr data-indirect-row hidden={isSub}>
+        {/* One indirect line per rate period is cloned in above this row by the
+            script (SME review, 3.4); this row is their total. */}
+        <tr data-indirect-row data-indirect-only data-indirect-total-row hidden={isSub}>
           <th scope="row" colspan={ENTRY_COLUMNS}>
             Indirect at <span data-indirect-rate>{pct(indirectConfig.rate)}</span>
             <span class="cbf-lct__note" data-indirect-ref>{indirectConfig.referenceDoc}</span>
@@ -1627,6 +1709,27 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           <td class="cbf-lct__cell"></td>
         </tr>
       </tfoot>
+    </table>
+  </div>
+
+  {/* ── Summary view: one total per section ─────────────────────────────────
+      The summary tab of a vendor's workbook. Read-only — every number here is
+      the entry view's own, repainted on the same recompute.
+      bcn-lego-checked: same semantic table as the grid above; rows are built by
+      the script from the priced sections, no lego is a table. */}
+  <div class="cbf-lct__scroll" data-view="summary" hidden>
+    <table class="cbf-lct__table cbf-lct__summary" aria-label="Line item budget summary by section">
+      <thead>
+        <tr>
+          <th scope="col">Section</th>
+          <th scope="col" class="cbf-lct__sum-num">Lines</th>
+          <th scope="col">Indirect</th>
+          <th scope="col" class="cbf-lct__sum-num">Amount</th>
+          <th scope="col" class="cbf-lct__sum-num">Share of direct</th>
+        </tr>
+      </thead>
+      <tbody data-summary-body></tbody>
+      <tfoot data-summary-foot></tfoot>
     </table>
   </div>
 </section>
@@ -1662,7 +1765,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     <div class="stack" data-gap="xs" data-peek-issues hidden></div>
 
     <div class="stack" data-gap="sm" data-peek-sec="travel" hidden>
-      <esa-text-field data-peek-field="purpose" size="md" label="Purpose of travel" placeholder="What the trip is for"></esa-text-field>
+      <esa-text-field data-peek-field="purpose" size="md" label="Purpose of travel" placeholder="e.g. Quarterly co-manager meeting"></esa-text-field>
     </div>
 
     <div data-peek-sec="desc" hidden>
@@ -1671,21 +1774,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
     <div data-peek-sec="trip-link" hidden>
       <esa-select data-peek-trip-link size="md" label="Trip" placeholder="Not linked to a trip"
-        help-text="The trip's header then shows its full cost, travel and meeting together."></esa-select>
+        help-text="The trip’s header then shows its full cost, travel and meeting together."></esa-select>
     </div>
 
     <div class="stack" data-gap="2xs" data-peek-sec="code">
       <esa-text-field data-peek-field="acctCode" size="md" label="Accounting code" placeholder="Your GL or cost code"
         help-text="So invoices can be matched to this line."></esa-text-field>
       <p class="cbf-lct__note" data-peek-code-derived hidden></p>
-    </div>
-
-    <div class="stack" data-gap="2xs" data-peek-sec="split">
-      <span class="typography-label-md">Work-element split</span>
-      <span class="cbf-lct__peek-value" data-peek-split></span>
-      <span data-peek-split-edit data-vendor-only>
-        <EsaButton size="sm" variant="secondary" appearance="outline">Edit split…</EsaButton>
-      </span>
     </div>
 
     <div class="stack" data-gap="2xs" data-peek-sec="notes" hidden>
@@ -1725,14 +1820,32 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   </div>
 </esa-dialog>
 
+{/* ── Moving a line to another section (SME review, 3.1) ───────────────────
+    Lines move between sections. What a section can hold differs — a travel
+    line has a kind and a count, a supply has a quantity and a cost each — so a
+    line that changes section keeps its name, description, amount and accounting
+    code, and takes the new section's own fields. */}
+<esa-dialog data-move-dialog size="sm" heading="Move to another section">
+  <div class="stack" data-gap="sm">
+    <esa-select data-move-target size="md" label="Section"></esa-select>
+    <p class="cbf-lct__note" data-move-note></p>
+  </div>
+  <div slot="footer" class="cluster cbf-lct__dialog-actions" data-gap="sm">
+    <span data-move-save><EsaButton size="sm" variant="primary">Move line</EsaButton></span>
+    <span data-move-cancel><EsaButton size="sm" variant="secondary" appearance="outline">Cancel</EsaButton></span>
+  </div>
+</esa-dialog>
+
+<esa-confirm-dialog data-section-confirm cancel-label="Keep section"></esa-confirm-dialog>
+
 <esa-dialog data-del-trip-dialog size="sm" heading="Delete this trip?">
   <p data-del-trip-body></p>
   <div slot="footer" class="cluster" data-gap="sm">
     <span data-del-trip-cancel>
-      <EsaButton size="sm" variant="secondary" appearance="outline">Keep the trip</EsaButton>
+      <EsaButton size="sm" variant="secondary" appearance="outline">Keep trip</EsaButton>
     </span>
     <span data-del-trip-keep>
-      <EsaButton size="sm" variant="secondary" appearance="soft">Delete trip, keep the lines</EsaButton>
+      <EsaButton size="sm" variant="secondary" appearance="soft">Delete trip, keep lines</EsaButton>
     </span>
     <span data-del-trip-confirm>
       <EsaButton size="sm" variant="danger" icon="trash-2">Delete trip and its lines</EsaButton>
@@ -1752,6 +1865,14 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   import '@esa/ecology/esa-radio-group';
   import '@esa/ecology/esa-textarea';
   import { subcontractSheets, subSheetIssues, subLineProblem, budgetRules, activateBudget, placeOptions, localityBasis } from '../../data/lib-entry.mjs';
+  import {
+    FRINGE_MODES, FRINGE_BENEFITS, fringeBenefit, fringeMode, setFringeMode, seedBenefitLines, isBenefitLine, indirectScopes,
+    resolveIndirect as resolveRates, CARRIED_DISCLAIMER,
+    isCapitalLine,
+    travelOccurrences, travelDuration, staffOf,
+  } from '../../data/lib-entry.mjs';
+  import '@esa/ecology/esa-button-toggle';
+  import '@esa/ecology/esa-confirm-dialog';
   import { withBase } from '../../lib/base';
   import { fixSideDialog } from '../../lib/side-dialog-fix';
   import {
@@ -1782,7 +1903,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     gsaRate,
     isScheduleRated,
     weLabel,
-    unallocatedLines,
     gsaFailingLines,
     thresholdMisfiled,
     untestableEquipmentLumps,
@@ -1857,7 +1977,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     acctCodeOf,
 } from '../../data/lib-entry.mjs';
   import { initRowReorder, moveInList } from '../../lib/row-reorder';
-  import { isBlank, blankConfig } from '../../data/lib-demo.mjs';
+  import { isAllSubs, isBlank, blankConfig } from '../../data/lib-demo.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-lct]');
   if (root) init(root);
@@ -1936,7 +2056,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     const derivedRow = V.derivedRow;
     const fringeSrcText = (l: any) => V.fringeSrcText(l, lines);
     const fringeRateText = (l: any) => V.fringeRateText(l, lines);
-    const derivedAllocErrText = (l: any) => V.derivedAllocErrText(l, lines);
 
     const identOf = V.identOf;
     const displayLabel = (l: any) => V.displayLabel(l, lines);
@@ -1947,12 +2066,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     const unitPicked = V.unitPicked;
     const unitStatic = V.unitStatic;
 
-    const allocEntries = V.allocEntries;
-    const allocSum = V.allocSum;
-    const allocSummary = V.allocSummary;
-    const allocTitle = V.allocTitle;
-    const allocErrText = (l: any) => V.allocErrText(l, lines);
-    const allocFactText = V.allocFactText;
     const qtyFactText = (l: any) => V.qtyFactText(l, lines);
 
     const excludedLabels = V.excludedLabels;
@@ -1969,7 +2082,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
        showing. A personnel line is excluded: its label IS the typed position
        title, so writing displayLabel back over it is a no-op at best. */
     const syncLabel = (l: any) => {
-      if (l.shape === SHAPES.TRAVEL || l.category === 'personnel-fringe' || l.category === 'vehicles') {
+      if (l.shape === SHAPES.TRAVEL || isDerivedFringe(l) || l.category === 'vehicles') {
         l.label = displayLabel(l);
       }
     };
@@ -2025,6 +2138,21 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       if (!t) return opts;
       const exists = opts.some((o: any) => o.label.toLowerCase() === t.toLowerCase());
       return exists ? opts : [{ label: `Use \u201c${t}\u201d`, value: NEW_POS + t }, ...opts];
+    };
+    /* The accounting codes already on this budget, for every row's code box:
+       typed once, picked after that. Same "create is an option" device as the
+       position title, for the same reason. */
+    const NEW_ACCT = '__new-code__:';
+    const acctOptions = () =>
+      [...new Set(lines.map((l) => String(l.acctCode ?? '').trim()).filter(Boolean))]
+        .sort()
+        .map((c) => ({ label: c, value: c }));
+    const acctOptionsFor = (term: string) => {
+      const opts = acctOptions();
+      const t = (term ?? '').trim();
+      if (!t) return opts;
+      const exists = opts.some((o) => o.label.toLowerCase() === t.toLowerCase());
+      return exists ? opts : [{ label: `Use \u201c${t}\u201d`, value: NEW_ACCT + t }, ...opts];
     };
     /** Re-seed every personnel combobox \u2014 the roster is shared across the rows. */
     const refreshPositionOptions = () => {
@@ -2091,7 +2219,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       if (band) band.dataset.sev = f?.severity ?? '';
       if (f) {
         setText($('[data-mark-reason]', tr), reasonLabel(f.reason));
-        setText($('[data-mark-note]', tr), f.note || 'No note written.');
+        setText($('[data-mark-note]', tr), f.note || 'No note.');
         setText($('[data-mark-by]', tr), `${f.author} · ${f.date}`);
       }
       show($('[data-mark-state="off"]', tr), !f);
@@ -2137,8 +2265,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         const btn = $('[data-open-sheet-line]', tr);
         if (btn) { btn.dataset.openSheetLine = line.id; btn.dataset.openSheet = line.sheet ?? ''; }
         setText($('[data-lump-note]', tr), isSub
-          ? 'From its own LIB — BPA doesn’t accept a lump sum.'
-          : 'No quantity, no rate — one amount.');
+          ? 'Priced on its own budget. BPA doesn’t accept a lump sum.'
+          /* The column caption already says a benefit is one total for all staff. */
+          : isBenefitLine(line) ? ''
+          : 'One amount, no quantity or rate.');
       }
 
       /* ── Reconcile the cell COUNT before touching any value ────────────────
@@ -2209,9 +2339,14 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const items: any[] = [];
       const add = (label: string, act: string) => items.push({ label, action: `row|${act}` });
       if (isSalaryLine(line)) {
-        add('Add another rate', 'rate-step');
-        if (V.fringeOverridden(line)) add(V.fringeResetText(), 'fringe-reset');
-        else add('Override fringe rate', 'fringe-override');
+        /* A rate per position; the percentage on it exists only where the
+           budget states fringe that way. */
+        if (fringeMode.mode === 'percent' && !line.loaded) {
+          if (V.fringeOverridden(line)) add(V.fringeResetText(), 'fringe-reset');
+          else add('Set a fringe rate for this line', 'fringe-override');
+        }
+        /* Professional services often bill one loaded hourly rate. */
+        add(line.loaded ? 'Add fringe and indirect to this rate' : 'Mark as a loaded rate (no fringe or indirect)', 'loaded');
       }
       if (line.shape === SHAPES.TRAVEL && canClaimStandard(line)) {
         if (claimsStandard(line)) add('Use my own rate', 'standard-toggle');
@@ -2232,6 +2367,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       }
       if (line.qtyFrom) add('Use my own quantity', 'detach-qty');
       else if (line.qtyFromWas && lineById(line.qtyFromWas)) add(`Follow ${labelOfId(line.qtyFromWas)}`, 'refollow-qty');
+      if (canMove(line)) add('Move to another section…', 'move-section');
       if (items.length) items.push({ divider: true });
       items.push({ label: 'Delete line', action: 'row|delete', variant: 'danger' });
       return items;
@@ -2249,7 +2385,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           const cur = el.getAttribute(attr);
           if (!cur || !cur.includes(' — ')) return;
           const next = cur.startsWith('Reorder ')
-            ? `Reorder ${name} — press Space to lift it, then use the arrow keys`
+            ? `Reorder ${name}. Press Space to lift it, then use the arrow keys.`
             : `${cur.split(' — ')[0]} — ${name}`;
           if (next !== cur) el.setAttribute(attr, next);
         });
@@ -2260,7 +2396,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       if (!tr) return;
       relabelRow(tr, line);
       const a = priced.amounts;
-      const sum = allocSum(line);
       const over = gsaOver(line);
 
       /* Basis — shape C shows its resolved base dollars, which is the whole point:
@@ -2290,6 +2425,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
          Accounting code, vendor-defined badge, the kind pickers that only some
          categories show, and the travel line's own destination and purpose. */
       show($('[data-acct-edit]', tr), !derivedRow(line));
+      /* Not while the vendor is typing in it: re-seeding would drop the
+         "use what I typed" option their search just produced. */
+      const acct: any = $('[data-acct-combo]', tr);
+      if (acct && !acct.matches(':focus-within')) { acct.options = acctOptions(); acct.value = line.acctCode ?? ''; }
       show($('[data-acct-derived]', tr), derivedRow(line));
       setText($('[data-acct-derived]', tr), acctFactText(line));
       show($('[data-fact="acct"]', tr), !derivedRow(line));
@@ -2302,6 +2441,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       show(tripFact, line.category === 'meetings' && !!line.linkedTrip);
       setText(tripFact, line.linkedTrip && tripOf(line.linkedTrip) ? `Travel: ${tripLabel(tripOf(line.linkedTrip))} trip` : '');
       $$('[data-desc]', tr).forEach((el) => show(el, V.takesDesc(line)));
+      /* The description, where the row has no field of its own for it. */
+      const descFact = $('[data-fact="desc"]', tr);
+      const descText = !V.takesDesc(line) && !derivedRow(line) && line.category !== 'vehicles' ? String(line.desc ?? '').trim() : '';
+      show(descFact, !!descText);
+      setText(descFact, descText);
+      show($('[data-fact="loaded"]', tr), isSalaryLine(line) && !!line.loaded);
+      tr.toggleAttribute('data-loaded', isSalaryLine(line) && !!line.loaded);
       show($('[data-vehicle-type]', tr), V.takesVehicleType(line));
       show($('[data-vehicle-type-err]', tr), !!vehicleKind(line.vehicleKind)?.needsType && !line.vehicleType);
       if (line.shape === SHAPES.TRAVEL) {
@@ -2328,9 +2474,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
       /* A derived row owns none of its own cells. */
       const derived = derivedRow(line);
-      show($('[data-alloc-derived]', tr), derived);
-      show($('[data-alloc-editor]', tr), !derived);
-      show($('[data-fact="alloc"]', tr), !derived);
       show($('[data-row-menu-wrap]', tr), !derived);
       const rowMenu: any = $('[data-row-menu]', tr);
       if (rowMenu && !derived) rowMenu.items = rowMenuItems(line, a);
@@ -2446,7 +2589,16 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const capWrap = $('[data-cap-wrap]', tr);
       if (capWrap) {
         const ovr = thresholdTested(line) && capOverride(line);
-        show(capWrap, ovr);
+        const ask = thresholdTested(line) && !ovr && V.capAgainst(line, a);
+        show(capWrap, ovr || ask);
+        show($('[data-cap-ask]', tr), ask);
+        if (ask) {
+          show($('[data-cap-against]', tr), false);
+          setText($('[data-cap-ask-text]', tr), isCapitalLine(line)
+            ? `Is this capital? Each item is under the ${usd(contract.capitalizationThreshold)} threshold.`
+            : `Is this capital? Each item is at or over the ${usd(contract.capitalizationThreshold)} threshold.`);
+          setText($('[data-cap-ask-move] .esa-button__label', tr), capToggleText(line));
+        }
         if (ovr) {
           show($('[data-cap-against]', tr), V.capAgainst(line, a));
           setText($('[data-cap-err]', tr), capOverrideText(line, a));
@@ -2465,18 +2617,9 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       setText($('[data-cell="amount"]', tr), usd(a[line.id] ?? 0));
       setText($('[data-fact="amount"]', tr), usd(a[line.id] ?? 0));
 
-      /* Work element — unfinished must READ unfinished. */
-      show($('[data-alloc-state="set"]', tr), sum === 100);
-      show($('[data-alloc-state="unset"]', tr), sum !== 100);
-      setBtnLabel($('[data-alloc-state="set"]', tr), allocSummary(line), allocTitle(line));
-      setBtnLabel($('[data-alloc-state="unset"]', tr), allocSummary(line), allocTitle(line));
-      const rErr = $('[data-alloc-row-err]', tr);
-      show(rErr, sum !== 100);
-      if (sum !== 100) setErrText(rErr, allocErrText(line));
-
       /* Inline background tint — never a colored left border — and only for the
          states that BLOCK submission. See V.rowFlag. */
-      const flag = V.rowFlag(line, lines, a, { allocate: budgetRules.allocate }) ?? (lineIssues(line, a).errors.length ? 'alloc' : '');
+      const flag = V.rowFlag(line, lines, a, { allocate: false }) ?? (lineIssues(line, a).errors.length ? 'issue' : '');
       if (flag) tr.dataset.flag = flag;
       else tr.removeAttribute('data-flag');
 
@@ -2488,13 +2631,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       setText($('[data-fact="rate"]', tr), money(line.rate ?? 0));
       setText($('[data-fact="pct"]', tr), `${((line.pct ?? 0) * 100).toFixed(1)}%`);
       setText($('[data-fact="amount"]', tr), usd(a[line.id] ?? 0));
-      const allocFact = $('[data-fact="alloc"]', tr);
-      setText(allocFact, allocFactText(line));
-      allocFact?.setAttribute('title', allocTitle(line));
-      /* The inherited split, which both roles read the same way. */
-      const allocDerived = $('[data-alloc-derived]', tr);
-      setText(allocDerived, allocFactText(line));
-      allocDerived?.setAttribute('title', allocTitle(line));
     };
 
     const paintGroups = (priced: any) => {
@@ -2549,19 +2685,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       );
     };
 
-    /* ── The allocation sheet committed a split ─────────────────────────────
-       The grid owns the line, so the sheet states the intent and the grid carries
-       it out — the same shape every other sheet on this screen uses. */
-    document.addEventListener('cbf-lib:save-alloc', (e: any) => {
-      const { id, allocations } = e.detail ?? {};
-      const line = id ? lineById(id) : null;
-      if (!line || !allocations) return;
-      line.allocations = { ...allocations };
-      const tr = rowOf(line.id);
-      if (tr) flash([tr]);
-      recompute(line.id);
-    });
-
     /* ── The standard-rate dialog confirmed a claim ─────────────────────────
        Same shape: the dialog states the claim, the grid carries it out.
        normalizeClaim is still the one gate on what a claim may hold — mileage
@@ -2584,6 +2707,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           detail: {
             /* The live lines — a subcontract page checks BPA's rules against them. */
             lines,
+            /* Each line's priced amount and the indirect setup they were priced
+               with — the change panel compares this version against a baseline. */
+            amounts: priceLines(lines, cfg).amounts,
+            config: cfg,
             total: t.total,
             direct: t.direct,
             indirect: t.indirect,
@@ -2591,7 +2718,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
             remaining: t.remaining,
             pctOfValue: t.pctOfValue,
             failing: gsaFailingLines(lines).length,
-            unallocated: unallocatedLines(lines).length,
+            unallocated: 0,
             /* Both directions of the threshold now count — an item filed too high
                is as misfiled as one filed too low. */
             capitalFailing: thresholdMisfiled(lines).length + untestableEquipmentLumps(lines).length,
@@ -2639,7 +2766,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       syncFringeLines(lines);
       const tbody = $('tbody[data-cat="personnel-fringe"]');
       if (!tbody) return;
-      const want = lines.filter((l) => l.category === 'personnel-fringe');
+      const want = lines.filter((l) => isDerivedFringe(l));
       /* Only the SET matters here. A rate typed on a salary row changes what the
          rows say, not which rows exist — and paintRow already covers what they
          say, so a keystroke must not move nodes around under the reader. */
@@ -2649,7 +2776,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
       const wanted = new Set(want.map((l) => l.id));
       $$('tr[data-line]', tbody).forEach((tr) => {
-        if (!wanted.has(tr.dataset.line!)) tr.remove();
+        /* A typed benefit-category row is not generated, so it is not swept. */
+        if (!wanted.has(tr.dataset.line!) && !isBenefitLine(lineById(tr.dataset.line!))) tr.remove();
       });
 
       const tpl = rowTemplates[SHAPES.PCT_OF_BASE];
@@ -2680,25 +2808,35 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     const lineIssues = (line: any, a: any) => {
       const errors: string[] = [];
       const notes: string[] = [];
-      if (budgetRules.allocate && !derivedRow(line) && allocSum(line) !== 100) errors.push(allocErrText(line));
       if (budgetRules.kind === 'subcontract') {
         const bad = subLineProblem(line);
         if (bad) errors.push(bad);
       }
-      if (isSalaryLine(line) && !positionKey(titleOfLine(line))) errors.push('Name the position. Its fringe line and any linked lines refer back to it.');
+      /* A LIB cannot contain a zero-value line (SME review, 3.1). A generated
+         fringe row is excluded: its dollars are its salary line's. */
+      if (!derivedRow(line) && !((a?.[line.id] ?? 0) > 0)) errors.push('Enter an amount or delete this line. A budget can’t carry a $0 line.');
+      if (isSalaryLine(line) && line.loaded) notes.push('Loaded rate: it includes fringe and indirect, so neither is added.');
+      if (isSalaryLine(line) && !positionKey(titleOfLine(line))) errors.push('Name the position. Its fringe and any linked lines refer to it.');
       if (monthsTested(line) && monthsOver(line)) errors.push(monthsErrText(line));
-      if (isLooseTravel(line) && !(line.locality ?? '').trim()) errors.push('Add a destination — every travel cost needs one.');
-      if (line.category === 'vehicles' && vehicleKind(line.vehicleKind)?.needsType && !line.vehicleType) errors.push('Pick a vehicle type. It sets the GSA rate and lets the COR check the class.');
+      if (isLooseTravel(line) && !(line.locality ?? '').trim()) errors.push('Add a destination. Every travel cost needs one.');
+      if (line.category === 'vehicles' && vehicleKind(line.vehicleKind)?.needsType && !line.vehicleType) errors.push('Select a vehicle type. It sets the GSA rate and lets the COR check the class.');
+      if (line.category === 'vehicles' && line.vehicleType === 'custom' && !(line.desc ?? '').trim()) errors.push('Describe the vehicle in this line’s description. Its type isn’t on the list.');
       if (V.vendorDefined(line)) {
         const text = V.takesDesc(line) ? line.desc : line.label;
-        if (!(text ?? '').trim()) errors.push('Say what this line is — it’s vendor-defined.');
+        if (!(text ?? '').trim()) errors.push('Describe this cost. It isn’t one of the listed types.');
       }
       if (line.category === 'subcontracts') {
         const sheet = line.sheet ? (subcontractSheets as any)[line.sheet] : null;
-        if (!sheet) errors.push('Enter this subcontract’s budget on its own LIB. BPA doesn’t accept a lump sum.');
-        else subSheetIssues(sheet).forEach((msg: string) => errors.push(`Subcontract LIB: ${msg}`));
+        if (!sheet) errors.push('Enter this subcontract’s own budget. BPA doesn’t accept a lump sum.');
+        else subSheetIssues(sheet).forEach((msg: string) => errors.push(`Subcontract budget: ${msg}`));
       }
       if (thresholdTested(line) && capOverride(line)) notes.push(capOverrideText(line, a));
+      else if (thresholdTested(line) && thresholdTargetFor(line) === (perItemCost(line, a) >= contract.capitalizationThreshold ? 'capital' : 'expensed')) {
+        notes.push(isCapitalLine(line)
+          ? `Is this capital equipment? Each item is ${usd(perItemCost(line, a))}, under the ${usd(contract.capitalizationThreshold)} threshold. If not, move it to Supplies from this line’s menu.`
+          : `Is this capital equipment? Each item is ${usd(perItemCost(line, a))}, at or over the ${usd(contract.capitalizationThreshold)} threshold. If so, move it to Capital equipment from this line’s menu.`);
+      }
+      if (line.category === 'meetings' && line.meetingKind === 'tuition') notes.push('Tuition is restricted, so the CO reviews it. Say what the course is in the description.');
       if (capLumpOpen(line, a)) notes.push(capLumpText(line, a));
       if (gsaOver(line) || V.compareAbove(line)) notes.push(gsaErrText(line));
       else if (V.compareText(line)) notes.push(V.compareText(line));
@@ -2743,16 +2881,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       show(pq('[data-peek-sec="notes"]'), notes.length > 0);
 
       show(pq('[data-peek-sec="travel"]'), isLooseTravel(line));
-      show(pq('[data-peek-sec="desc"]'), V.takesDesc(line));
+      show(pq('[data-peek-sec="desc"]'), !derivedRow(line));
       show(pq('[data-peek-sec="trip-link"]'), line.category === 'meetings');
       const derived = derivedRow(line);
       show(pq('[data-peek-field="acctCode"]'), !derived);
       const cd = pq('[data-peek-code-derived]');
       show(cd, derived);
-      setText(cd, derived ? `${acctFactText(line)} — from its salary lines.` : '');
-      setText(pq('[data-peek-split]'), derived ? `${allocFactText(line)} — follows its salary lines.` : allocFactText(line));
-      show(pq('[data-peek-split-edit]'), !derived && !cor);
-      show(pq('[data-peek-sec="split"]'), budgetRules.allocate);
+      setText(cd, derived ? `${acctFactText(line)}, from its salary lines.` : '');
 
       const f = markOf(line.id);
       const markOn = !!f && (cor || isIssued(review));
@@ -2761,7 +2896,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       if (markSec) markSec.dataset.sev = f?.severity ?? '';
       if (f) {
         setText(pq('[data-peek-mark-head]'), `${severityMeta[f.severity]?.label ?? 'Mark'} — ${reasonLabel(f.reason)}`);
-        setText(pq('[data-peek-mark-note]'), f.note || 'No note written.');
+        setText(pq('[data-peek-mark-note]'), f.note || 'No note.');
         setText(pq('[data-peek-mark-by]'), `${f.author} · ${f.date}`);
       }
       peek.querySelectorAll('[data-peek-field], [data-peek-trip-link]').forEach((el: any) => { el.disabled = cor; });
@@ -2802,13 +2937,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     peek?.addEventListener('click', (e: any) => {
       const t = e.target as HTMLElement;
       if (t.closest('[data-peek-done]')) { peek.close(); return; }
-      if (t.closest('[data-peek-split-edit]') && peekLine) {
-        const line = peekLine;
-        peek.close();
-        document.dispatchEvent(new CustomEvent('cbf-lib:open-alloc', {
-          detail: { line, label: displayLabel(line) || 'Untitled line', amount: priceLines(lines, cfg).amounts[line.id] },
-        }));
-      }
     });
     peek?.addEventListener('close', () => { peekLine = null; });
 
@@ -2843,6 +2971,361 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       $$('tbody[data-cat]').forEach((tb) => setFolded(tb, !open.includes(tb.dataset.cat!), false));
     }
 
+    /* ── Sections come and go with their lines (SME review, 3.1) ────────────
+       `pinned` holds a section the vendor asked for and has not typed into yet:
+       it is on screen so its own Add control can be used, and it is the one
+       moment an empty section is allowed to show. */
+    const pinned = new Set<string>();
+    const addableSections = () =>
+      categories.filter((c: any) =>
+        (c.key === 'personnel-fringe' ? fringeMode.mode === 'categories' : !c.derived));
+    /* The toolbar's Add line: every line type on one alphabetical list. The line
+       type leads because that is what the vendor has in mind; the section it
+       files under trails it, and is dropped where the name already says it. */
+    const paintAddSection = () => {
+      const menu: any = $('[data-add-any]');
+      if (!menu) return;
+      const plain = new Set(['personnel-salary', 'personnel-fringe', 'travel', 'vehicles', 'subcontracts']);
+      menu.options = addableSections().flatMap((c: any) => {
+        const own = c.key === 'travel'
+          ? [{ label: 'Trip', action: 'trip|add' },
+             ...TRAVEL_KINDS.map((k: any) => ({ label: k.label, action: `travel|${NO_TRIP}|${SHAPES.TRAVEL}|${k.key}` }))]
+          : c.key === 'subcontracts'
+            ? [{ label: 'Subcontract', action: `subcontracts||${c.shapes[0]}|` }]
+            : addItemsFor(c);
+        return own.filter((it: any) => !it.divider).map((it: any) => {
+          const lump = String(it.action).split('|')[2] === SHAPES.LUMP && c.key !== 'personnel-fringe' && c.key !== 'subcontracts';
+          if (lump) return { value: it.action, label: `${c.label}, lump sum` };
+          if (!c.kinds && !plain.has(c.key)) return { value: it.action, label: `${c.label} item` };
+          const lead = String(it.label).split(' — ')[0];
+          const said = c.label.toLowerCase().includes(lead.toLowerCase().split(' ').slice(0, 2).join(' '));
+          return { value: it.action, label: said ? lead : `${lead} · ${c.label}` };
+        });
+      }).sort((a: any, b: any) => a.label.localeCompare(b.label));
+    };
+    /* Picking a line type adds it, then the box clears for the next one. The
+       pick rides the same `menu-action` path the sections' own add menus use. */
+    const addBox: any = $('[data-add-any]');
+    const addOpen = $('[data-add-any-open]');
+    const showAddBox = (on: boolean) => { show(addBox, on); show(addOpen, !on); };
+    addOpen?.addEventListener('click', async () => {
+      showAddBox(true);
+      await addBox.updateComplete;
+      const input = addBox.shadowRoot?.querySelector('input') as HTMLInputElement | null;
+      input?.focus();
+      input?.click();
+    });
+    addBox?.addEventListener('focusout', () => {
+      setTimeout(() => { if (!addBox.matches(':focus-within')) showAddBox(false); }, 150);
+    });
+    addBox?.addEventListener('change', (e: any) => {
+      const action = String(e.detail?.value ?? addBox.value ?? '');
+      if (!action) return;
+      e.stopPropagation();
+      addBox.value = '';
+      showAddBox(false);
+      root.dispatchEvent(new CustomEvent('menu-action', { detail: action }));
+    });
+    const showSection = (key: string) => {
+      const tb = $(`tbody[data-cat="${key}"]`);
+      if (!tb) return;
+      pinned.add(key);
+      recompute();
+      setFolded(tb, false);
+      tb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    const sectionConfirm: any = document.querySelector('[data-section-confirm]');
+    let pendingSection = '';
+    const deleteSection = (key: string) => {
+      if (key === 'travel') {
+        trips.slice().forEach((t: any) => { $(`tr[data-trip="${t.key}"]`)?.remove(); removeTrip(t.key); });
+      }
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (lines[i].category !== key) continue;
+        rowOf(lines[i].id)?.remove();
+        lines.splice(i, 1);
+      }
+      pinned.delete(key);
+      recompute();
+    };
+    const askDeleteSection = (key: string) => {
+      const cat = categories.find((c: any) => c.key === key);
+      const n = lines.filter((l) => l.category === key).length;
+      if (!cat) return;
+      if (!n || !sectionConfirm) { deleteSection(key); return; }
+      pendingSection = key;
+      sectionConfirm.heading = `Delete ${cat.label}?`;
+      sectionConfirm.message = `This also deletes its ${n} line${n === 1 ? '' : 's'}`
+        + `${key === 'personnel-salary' && fringeMode.mode === 'percent' ? ' and the fringe they generate' : ''}. `
+        + '“Add line” brings the section back, but not these lines.';
+      sectionConfirm.confirmLabel = 'Delete section';
+      sectionConfirm.variant = 'danger';
+      sectionConfirm.show();
+    };
+    sectionConfirm?.addEventListener('confirm', () => { if (pendingSection) deleteSection(pendingSection); pendingSection = ''; });
+    sectionConfirm?.addEventListener('cancel', () => { pendingSection = ''; });
+
+    /* ── "Indirect applied", on the section's own head (SME review, 3.4) ──────
+       The scope is the indirect block's to own; this states it and asks that
+       block to change it. A section the rate reaches only in part (Supplies &
+       equipment, where capital equipment is out of the base) says so. */
+    const ALL_SUBS = [
+      ['Channel excavation and grading', 38_500], ['Large wood placement', 27_200], ['Riparian planting', 14_800],
+      ['Fence construction', 11_600], ['Culvert replacement', 42_000], ['Engineering design', 24_500],
+      ['Construction oversight', 16_900], ['Topographic survey', 9_400], ['Cultural resource survey', 12_300],
+      ['Hydraulic modeling', 13_700], ['Genetics laboratory analysis', 28_000], ['Water quality laboratory', 7_900],
+      ['Aerial imagery and drone survey', 8_600], ['Invasive weed treatment', 10_200], ['Site security and traffic control', 6_400],
+    ];
+    const hasRate = () => budgetRules.indirect && ((cfg.rateIds ?? []).length > 0 || cfg.manualRate > 0);
+    /* ── The bottom of the budget: base, one line per rate period, the math ──
+       A contract that spans two rate years applies each rate to its own months.
+       The period lines are clones of the total row, so they carry its markup. */
+    const paintIndirectDetail = (priced: any) => {
+      const rated = hasRate();
+      $$('[data-indirect-only]').forEach((el) => show(el, rated));
+      $$('[data-indirect-seg]').forEach((el) => el.remove());
+      if (!rated) return;
+      const r = resolveRates(cfg);
+      const segs = r.segments.filter((sg: any) => sg.rateId);
+      const base = priced.totals.indirectBase;
+      const part = (sg: any) => Math.round(base * sg.rate * (sg.months / r.totalMonths) * 100) / 100;
+      const totalRow = $('[data-indirect-total-row]');
+      if (totalRow && segs.length > 1) {
+        segs.forEach((sg: any) => {
+          const row = totalRow.cloneNode(true) as HTMLElement;
+          row.removeAttribute('data-indirect-total-row');
+          row.setAttribute('data-indirect-seg', '');
+          const rate = row.querySelector('[data-indirect-rate]');
+          const ref = row.querySelector('[data-indirect-ref]');
+          const amount = row.querySelector('[data-total]');
+          rate?.removeAttribute('data-indirect-rate');
+          ref?.removeAttribute('data-indirect-ref');
+          if (ref) (ref as HTMLElement).hidden = false;
+          amount?.removeAttribute('data-total');
+          const lead = row.querySelector('th')?.firstChild;
+          if (lead && lead.nodeType === 3) lead.textContent = 'Indirect at ';
+          setText(rate, pct(sg.rate));
+          setText(ref, `${sg.label} · ${sg.period} · ${sg.months} of ${r.totalMonths} months${sg.carried ? ` · carried forward, ${CARRIED_DISCLAIMER}` : ''}`);
+          setText(amount, usd(part(sg)));
+          totalRow.before(row);
+        });
+      }
+      /* With period lines above it, the last row is their sum. */
+      const head = totalRow?.querySelector('th')?.firstChild;
+      if (head && head.nodeType === 3) head.textContent = segs.length > 1 ? 'Indirect total, blended ' : 'Indirect at ';
+      /* The period lines above already name each rate; the total doesn't repeat them. */
+      show(totalRow ? $('[data-indirect-ref]', totalRow) : null, segs.length <= 1);
+    };
+    const scopesOfCat = (catKey: string) =>
+      indirectScopes.filter((sc: any) => sc.key === catKey || sc.parent === catKey).map((sc: any) => sc.key);
+    const paintIndirectBadge = (tb: HTMLElement, cat: any) => {
+      const wrap = $('[data-cat-indirect]', tb);
+      if (!wrap) return;
+      const keys = scopesOfCat(cat.key);
+      const on = keys.filter((k: string) => (cfg.appliesTo ?? []).includes(k));
+      /* A vendor with no rate picked never sees the option (3.4). */
+      const offered = hasRate() && keys.length > 0;
+      show(wrap, offered);
+      if (!offered) return;
+      const btn = $('button, a', wrap);
+      const text = on.length === 0 ? 'No indirect' : on.length < keys.length ? 'Indirect applied in part' : 'Indirect applied';
+      const label = $('.esa-button__label', wrap) ?? btn;
+      if (label) label.textContent = text;
+      btn?.setAttribute('aria-pressed', String(on.length > 0));
+      wrap.dataset.on = on.length === 0 ? 'none' : on.length < keys.length ? 'part' : 'all';
+    };
+    root.addEventListener('click', (e: any) => {
+      const wrap = (e.target as HTMLElement).closest?.('[data-cat-indirect]') as HTMLElement | null;
+      if (!wrap || role() === 'cor') return;
+      const catKey = (wrap.closest('tbody[data-cat]') as HTMLElement | null)?.dataset.cat ?? '';
+      const keys = scopesOfCat(catKey);
+      const allOn = keys.every((k: string) => (cfg.appliesTo ?? []).includes(k));
+      document.dispatchEvent(new CustomEvent('cbf-lib:indirect-scope', { detail: { keys, on: !allOn } }));
+    });
+
+    /* ── Moving a line to another section (SME review, 3.1) ───────────────── */
+    const MOVE_TARGETS = () => categories.filter((c: any) => !c.derived && c.key !== 'subcontracts');
+    const canMove = (line: any) =>
+      budgetRules.kind === 'contract' && !derivedRow(line) && line.category !== 'subcontracts';
+    const moveDialog: any = document.querySelector('[data-move-dialog]');
+    let moving: any = null;
+    const askMove = (line: any) => {
+      if (!moveDialog || !canMove(line)) return;
+      moving = line;
+      const sel: any = moveDialog.querySelector('[data-move-target]');
+      const targets = MOVE_TARGETS().filter((c: any) => c.key !== line.category);
+      sel.options = targets.map((c: any) => ({ label: c.label, value: c.key }));
+      sel.value = targets[0]?.key ?? '';
+      moveDialog.heading = `Move “${displayLabel(line) || 'this line'}”`;
+      setText(moveDialog.querySelector('[data-move-note]'),
+        'Quantity and rate carry over when the new section has them. Otherwise the amount moves as one figure.');
+      moveDialog.show();
+    };
+    const moveToSection = (line: any, targetKey: string) => {
+      const target = categories.find((c: any) => c.key === targetKey);
+      if (!target || targetKey === line.category) return;
+      const amount = priceLines(lines, cfg).amounts[line.id] ?? 0;
+      const name = displayLabel(line) || '';
+      /* Quantity × rate carries over whenever the line HAS one that reproduces
+         its amount — hours × rate, nights × rate, items × price. Otherwise the
+         amount moves as one figure. */
+      const q = line.shape === SHAPES.TRAVEL
+        ? travelOccurrences(line) * travelCount(line) * travelDuration(line)
+        : line.shape === SHAPES.QTY_RATE ? (Number(line.qty) || 0) * (line.category === 'personnel-salary' ? staffOf(line) : (line.qty2 ?? 1)) : 0;
+      const itemized = q > 0 && Number(line.rate) > 0 && Math.abs(q * line.rate - amount) < 0.01;
+      const qr = itemized ? { qty: q, rate: line.rate } : { qty: 1, rate: amount };
+      const keep: any = {
+        id: line.id,
+        acctCode: line.acctCode ?? '',
+        allocations: { ...(line.allocations ?? {}) },
+        desc: line.desc ?? '',
+        __quiet: true,
+      };
+      const fromTrip = line.trip;
+      /* Off the old section… */
+      const at = lines.findIndex((l) => l.id === line.id);
+      if (at >= 0) lines.splice(at, 1);
+      rowOf(line.id)?.remove();
+      emptiedTrips(lines, [fromTrip]).forEach((key: string) => { $(`tr[data-trip="${key}"]`)?.remove(); removeTrip(key); });
+      /* …and onto the new one, in that section's own shape. */
+      let tr: any = null;
+      if (targetKey === 'travel') {
+        tr = addLine('travel', NO_TRIP, SHAPES.TRAVEL, 'other', { ...keep, count: qr.qty, duration: 1, rate: qr.rate, desc: keep.desc || name });
+      } else if (targetKey === 'vehicles') {
+        tr = addLine('vehicles', '', SHAPES.QTY_RATE, 'other', { ...keep, ...qr, desc: keep.desc || name });
+      } else if (targetKey === 'personnel-salary') {
+        tr = addLine('personnel-salary', 'technical', SHAPES.QTY_RATE, '', { ...keep, label: name, staffKey: positionKey(name), staff: 1, ...qr });
+      } else {
+        const kind = target.kinds ? 'other' : '';
+        const block = target.entersEquipment ? 'expensed' : '';
+        tr = addLine(targetKey, block, SHAPES.QTY_RATE, kind, { ...keep, label: name, ...qr });
+      }
+      pinned.add(targetKey);
+      recompute();
+      const moved = lineById(line.id);
+      if (moved) fileLine(moved);
+      const row = rowOf(line.id) ?? tr;
+      unfoldTo(row);
+      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      flash([row]);
+    };
+    moveDialog?.addEventListener('click', (e: any) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-move-cancel]')) { moveDialog.close(); moving = null; return; }
+      if (t.closest('[data-move-save]')) {
+        const key = (moveDialog.querySelector('[data-move-target]') as any)?.value;
+        const line = moving;
+        moving = null;
+        moveDialog.close();
+        if (line && key) moveToSection(line, key);
+      }
+    });
+
+    /* ── The shape of fringe (SME review, 3.3) ───────────────────────────────
+       Three shapes, all valid: benefit categories (one total each, all staff),
+       a percent per position, or none. Switching replaces the fringe lines the
+       old shape left with the new shape's; nothing else on the budget moves. */
+    const fringeModeNow = () =>
+      budgetRules.kind === 'contract' ? (document.documentElement.dataset.cbfFringe ?? 'percent') : 'percent';
+    const applyFringeMode = (mode: string, mounting = false) => {
+      if (mounting && mode === 'percent') return;
+      setFringeMode(mode);
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (lines[i].category !== 'personnel-fringe') continue;
+        rowOf(lines[i].id)?.remove();
+        lines.splice(i, 1);
+      }
+      fringeSig = '\u0000';
+      /* The sample budget arrives with its benefit totals; a cleared one does not. */
+      if (fringeMode.mode === 'categories' && !isBlank() && lines.some(isSalaryLine)) {
+        seedBenefitLines().forEach((b: any) => addLine('personnel-fringe', '', SHAPES.LUMP, b.benefit, { ...b, __quiet: true }));
+      }
+      const tb = $('tbody[data-cat="personnel-fringe"]');
+      const heads = tb ? $$('.cbf-lct__colhead th', tb) : [];
+      const cats = fringeMode.mode === 'categories';
+      if (heads[0]) heads[0].textContent = cats ? 'Benefit category' : 'Fringe on';
+      const rateHead = tb ? $('.cbf-lct__colhead .cbf-lct__col-rate', tb) : null;
+      if (rateHead) rateHead.textContent = cats ? 'One total per category, for all staff' : 'Rate and base';
+      lines.filter(isSalaryLine).forEach((l) => { const tr = rowOf(l.id); if (tr) fillRow(tr, l); });
+      wireCatMenus();
+      if (!mounting) { recompute(); flash($$('tbody[data-cat="personnel-fringe"] tr[data-line]')); }
+    };
+
+    /* ── Entry and summary (SME review, 3.1 — proposed) ─────────────────────── */
+    const paintSummary = (priced: any) => {
+      const body = $('[data-summary-body]');
+      const foot = $('[data-summary-foot]');
+      if (!body || !foot) return;
+      const cell = (tag: string, text: string, cls = '', scope = '') => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        if (cls) el.className = cls;
+        if (scope) el.setAttribute('scope', scope);
+        return el;
+      };
+      const direct = priced.totals.direct || 0;
+      const share = (v: number) => (direct ? `${((v / direct) * 100).toFixed(1)}%` : '—');
+      const rated = hasRate();
+      const rows = categories
+        .map((cat: any) => ({ cat, inCat: lines.filter((l) => l.category === cat.key) }))
+        .filter((x: any) => x.inCat.length > 0)
+        .map(({ cat, inCat }: any) => {
+          const keys = scopesOfCat(cat.key);
+          const on = keys.filter((k: string) => (cfg.appliesTo ?? []).includes(k)).length;
+          const amount = priced.byCategory[cat.key] ?? 0;
+          const tr = document.createElement('tr');
+          tr.append(
+            cell('th', cat.label, '', 'row'),
+            cell('td', String(inCat.length), 'cbf-lct__sum-num'),
+            cell('td', !rated ? '—' : on === 0 ? 'Not applied' : on < keys.length ? 'Applied in part' : 'Applied', 'cbf-lct__sum-note'),
+            cell('td', usd(amount), 'cbf-lct__sum-num'),
+            cell('td', share(amount), 'cbf-lct__sum-num'),
+          );
+          return tr;
+        });
+      if (!rows.length) {
+        const tr = document.createElement('tr');
+        const td = cell('td', 'No lines yet. Switch to Entry and add one.', 'cbf-lct__sum-note');
+        td.colSpan = 5;
+        tr.append(td);
+        rows.push(tr);
+      }
+      body.replaceChildren(...rows);
+      const total = (label: string, value: number) => {
+        const tr = document.createElement('tr');
+        const th = cell('th', label, '', 'row');
+        th.colSpan = 3;
+        tr.append(th, cell('td', usd(value), 'cbf-lct__sum-num'), cell('td', ''));
+        return tr;
+      };
+      foot.replaceChildren(
+        total('Direct cost', priced.totals.direct),
+        ...(rated ? [total(`Indirect at ${pct(cfg.rate)} on ${usd(priced.totals.indirectBase)}`, priced.totals.indirect)] : []),
+        total('Line item budget total', priced.totals.total),
+      );
+    };
+    const VIEW_KEY = 'cbf-lib-view';
+    const setView = (view: string) => {
+      const summary = view === 'summary';
+      show($('[data-view="entry"]'), !summary);
+      show($('[data-view="summary"]'), summary);
+      $$('[data-entry-only]').forEach((el) => el.toggleAttribute('data-view-off', summary));
+      try { sessionStorage.setItem(VIEW_KEY, view); } catch { /* the toggle still works for this view */ }
+    };
+    const wireView = () => {
+      const toggle: any = $('[data-view-toggle]');
+      if (!toggle) return;
+      let view = 'entry';
+      try { view = sessionStorage.getItem(VIEW_KEY) === 'summary' ? 'summary' : 'entry'; } catch { /* default */ }
+      toggle.options = [{ label: 'Entry', value: 'entry' }, { label: 'Summary', value: 'summary' }];
+      toggle.value = view;
+      toggle.addEventListener('change', (e: any) => {
+        e.stopPropagation();
+        setView(String(e.detail?.value ?? toggle.value ?? 'entry'));
+      });
+      setView(view);
+    };
+
     let tripSig = '';
     const recompute = (originId?: string) => {
       syncFringeRows();
@@ -2862,13 +3345,29 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         if (!tb) return;
         const inCat = lines.filter((l) => l.category === cat.key);
         setText($('[data-cat-count]', tb), inCat.length ? `${inCat.length} line${inCat.length === 1 ? '' : 's'}` : 'No lines');
+        /* No lines, no section: an empty one is a $0 placeholder. A trip with
+           nothing under it yet still holds Travel open, and so does a section
+           the vendor just asked for. */
+        const holding = cat.key === 'travel' && $$('tr[data-trip]:not([data-trip=""])', tb).length > 0;
+        const hide = inCat.length === 0 && !holding && !pinned.has(cat.key)
+          && budgetRules.kind === 'contract';
+        tb.toggleAttribute('data-empty', hide);
+        /* A pinned section stays pinned once it has had lines: on a new budget
+           the sections are the structure, so one does not vanish because its
+           last line was deleted. "Delete section" is what takes it off. */
+        /* Shown with nothing in it: the vendor's scaffold, not the reviewer's. */
+        tb.toggleAttribute('data-no-lines', inCat.length === 0 && !holding && !hide);
+        paintIndirectBadge(tb, cat);
         const bad = inCat.filter((l) => lineIssues(l, priced.amounts).errors.length).length;
         const badge = $('[data-cat-issues]', tb);
         show(badge, bad > 0);
         if (bad) setBadgeText(badge, `${bad} need${bad === 1 ? 's' : ''} attention`);
       });
+      paintAddSection();
+      paintSummary(priced);
       paintPeek(priced);
       paintTotals(priced.totals);
+      paintIndirectDetail(priced);
       fireTotals(priced.totals);
       if (originId) flash(dependentsOf(originId, lines).map((l: any) => rowOf(l.id)));
       return priced;
@@ -2986,6 +3485,16 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         }
         return;
       }
+      if (cat.key === 'personnel-fringe') {
+        /* One total per benefit category, so a category already on the budget
+           is not offered twice. A vendor-named one always is. */
+        const have = new Set(lines.filter(isBenefitLine).map((l) => l.benefit));
+        menu.items = FRINGE_BENEFITS.filter((b: any) => b.vendorDefined || !have.has(b.key)).flatMap((b: any) => [
+          ...(b.vendorDefined ? [{ divider: true }] : []),
+          { label: b.vendorDefined ? 'Other benefit — name your own' : b.label, action: `personnel-fringe||${SHAPES.LUMP}|${b.key}` },
+        ]);
+        return;
+      }
       if (cat.key === 'vehicles') {
         menu.items = VEHICLE_KINDS.map((k: any) => ({
           label: k.label,
@@ -3034,7 +3543,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         ],
       );
     };
-    $$('[data-add-menu]').forEach((m: any) => {
+    const wireAddMenuRules = (m: any) => {
       wireAddMenu(m);
       /* A subcontract LIB takes no lump sums — so it isn't offered one. */
       if (!budgetRules.lumps) {
@@ -3042,7 +3551,14 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
           .filter((i: any) => !String(i.action ?? '').includes(`|${SHAPES.LUMP}|`))
           .filter((i: any, k: number, all: any[]) => !(i.divider && (k === all.length - 1 || all[k + 1]?.divider)));
       }
-    });
+    };
+    $$('[data-add-menu]').forEach(wireAddMenuRules);
+    /** A section's add choices as plain items, for the toolbar's Add line. */
+    function addItemsFor(cat: any) {
+      const probe: any = { dataset: { addMenu: cat.key }, items: [] };
+      wireAddMenuRules(probe);
+      return probe.items ?? [];
+    }
 
     /** A trip's own add menu: the six travel kinds, scoped to that trip. */
     /* ── Section settings ─────────────────────────────────────────────────
@@ -3086,17 +3602,25 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     const wireCatMenus = () => {
       $$('[data-cat-menu]').forEach((m: any) => {
         const key = m.dataset.catMenu;
+        /* How the budget shows fringe, stated on the personnel head. */
+        const fringeLabel = (FRINGE_MODES.find((f: any) => f.key === fringeMode.mode)?.label ?? '').toLowerCase();
+        if (key === 'personnel-salary') setText($('[data-fringe-summary]'), `Fringe: ${fringeLabel}`);
+        /* On the contract's budget every setting lives in one place, Budget
+           settings on the toolbar (cbf-lib-settings); the heads only state them.
+           A subcontract's own budget has no such panel and keeps its menu items. */
         const settings: any[] =
-          key === 'personnel-salary' ? [
-            { label: `Adjust default fringe (${V.fringeDefaultText()}%)…`, action: 'cat|fringe' },
-            { label: personnelSplit.on ? 'Stop splitting administrative and technical' : 'Split administrative and technical', action: 'cat|split' },
+          budgetRules.kind === 'contract' ? []
+          : key === 'personnel-salary' && fringeMode.mode === 'percent' ? [
+            { label: `Change default fringe rate (${V.fringeDefaultText()}%)…`, action: 'cat|fringe' },
           ]
-          : key === 'supplies' ? [{ label: `Adjust capitalization threshold (${usd(contract.capitalizationThreshold)})…`, action: 'cat|threshold' }]
+          : key === 'supplies' ? [{ label: `Change capitalization threshold (${usd(contract.capitalizationThreshold)})…`, action: 'cat|threshold' }]
           : [];
         m.items = [
           ...settings,
           ...(settings.length ? [{ divider: true }] : []),
           { label: 'Copy lines from another contract…', action: 'cat|copy' },
+          /* Every pre-seeded section can come off the budget (SME review, 3.1). */
+          ...(budgetRules.kind === 'contract' ? [{ divider: true }, { label: 'Delete section', action: 'cat|delete', variant: 'danger' }] : []),
         ];
       });
     };
@@ -3124,7 +3648,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         f.prefix = '$';
         f.suffix = '';
         f.value = numText(contract.capitalizationThreshold);
-        f.helpText = 'New items at or above it go to Capital equipment. Lines you moved by hand stay put.';
+        f.helpText = 'An item at or above it is flagged as possible capital equipment. Lines you moved by hand stay put.';
       }
       setDialog.show();
       window.requestAnimationFrame(() => f?.shadowRoot?.querySelector('input')?.focus());
@@ -3141,13 +3665,22 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       }
     });
 
+    /* Budget settings (cbf-lib-settings) saved: the figures are the grid's to
+       apply, because applying one re-prices or re-files lines. */
+    document.addEventListener('cbf-lib:settings', (e: any) => {
+      const { fringeDefault, threshold } = e.detail ?? {};
+      if (fringeDefault != null && fringeDefault !== Number(V.fringeDefaultText())) setFringeDefault(fringeDefault);
+      if (threshold != null && threshold !== contract.capitalizationThreshold) setThreshold(threshold);
+      wireCatMenus();
+    });
+
     /** A trip head's actions menu. Ungrouping keeps the lines (firma2's tag
         board: removing a group never takes its rows with it); deleting asks
         which the vendor meant. */
     const wireTripMenu = (head: HTMLElement) => {
       const menu: any = $('[data-trip-menu]', head);
       if (menu) menu.items = [
-        { label: 'Ungroup — keep the lines', action: 'trip|ungroup' },
+        { label: 'Ungroup trip, keep lines', action: 'trip|ungroup' },
         { divider: true },
         { label: 'Delete trip', action: 'trip|delete', variant: 'danger' },
       ];
@@ -3165,8 +3698,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
 
     /* ── Add a line INLINE — no modal. A new row is a real, editable row of the
-       chosen shape, appended in the right group, focused and ready to type. It
-       starts with allocations:{} — correctly unallocated, which moves the gate. */
+       chosen shape, appended in the right group, focused and ready to type. */
     const insertRow = (tr: HTMLTableRowElement, catKey: string, block: string) => {
       const tbody = $(`tbody[data-cat="${catKey}"]`);
       if (!tbody) return;
@@ -3218,7 +3750,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
          opens on the common case, two of them. Any other kind has none. */
       if (k.partialRate) line.partialDays = line.partialDays ?? 2;
       else delete line.partialDays;
-      if (!k.vendorDefined) delete line.desc;
+      /* The description is the vendor's and outlives a change of kind — every
+         line carries one (SME review, 3.1). */
       /* The kind decides WHAT is counted, so switching kind re-seeds the count
          from the last line in this trip counting the same unit — a lodging line
          turned into a mileage line must not keep "2" and silently mean vehicles. */
@@ -3255,7 +3788,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         line.rate = line.rate ?? 0;
       }
       if (k.vendorDefined) { delete line.vehicleType; line.qtyUnit = line.qtyUnit || ''; }
-      else delete line.desc;
       syncLabel(line);
     };
 
@@ -3316,6 +3848,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       }
       /* An imported line arrives with its values; they land BEFORE the kind is
          applied, so the kind can still fix the units it owns. */
+      if (catKey === 'personnel-fringe') {
+        line.benefit = kind || 'custom';
+        line.label = fringeBenefit(line.benefit)?.label ?? '';
+      }
       if (seed) Object.assign(line, seed);
       if (catKey === 'vehicles' && kind) applyVehicleKind(line, kind);
       if ((catKey === 'meetings' || catKey === 'other') && kind) applyCostKind(line, kind);
@@ -3394,9 +3930,11 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
        to start a second sort underneath the first. */
     let filing = false;
     const fileLine = (line: any) => {
-      if (filing || !onThreshold(line)) return;
-      const move = autoFileEquipment(line, priceLines(lines, cfg).amounts);
-      if (!move) return;
+      /* A line is no longer moved for the vendor when it crosses the threshold
+         (SME review, 3.8): the per-item test is a prompt, not a rule, so the
+         row asks "is this capital?" and the vendor moves it — see lineIssues. */
+      const move = null as any;
+      if (filing || !onThreshold(line) || !move) return;
       filing = true;
       const tr = rebuildRow(line, line.category, blockOf(line));
       filing = false;
@@ -3539,7 +4077,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         + (occ > 1
           ? `, each priced once instead of ${countOf(occ, 'times')}. `
           : '. ')
-        + 'Delete them and they come off the budget.',
+        + 'Delete them and they’re removed from the budget.',
       );
       delDialog.show();
     };
@@ -3827,10 +4365,20 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         const which = detail.slice(4);
         const catKey = ((e.target as HTMLElement)?.closest?.('[data-cat-menu]') as HTMLElement | null)?.dataset.catMenu ?? '';
         if (which === 'copy') document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { category: catKey } }));
+        else if (which === 'delete') askDeleteSection(catKey);
         else if (which === 'split') { setSplit(!personnelSplit.on); wireCatMenus(); }
         else openSetting(which);
         return;
       }
+      /* The toolbar's Add line: the section comes onto the budget with its line. */
+      const fromToolbar = e.target === root;
+      const reveal = (key: string) => {
+        const tb = $(`tbody[data-cat="${key}"]`);
+        if (!tb) return;
+        setFolded(tb, false);
+        tb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+      if (detail === 'trip|add') { addTrip(); reveal('travel'); return; }
       /* A trip head's actions menu. */
       if (detail === 'trip|ungroup') {
         const head = (e.target as HTMLElement)?.closest?.('tr[data-trip]') as HTMLElement | null;
@@ -3856,7 +4404,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         return;
       }
       const [catKey, block, shape, kind] = detail.split('|');
-      if (catKey && shape) addLine(catKey, block, shape, kind ?? '');
+      if (catKey && shape) {
+        addLine(catKey, block, shape, kind ?? '');
+        if (fromToolbar) reveal(catKey);
+      }
     });
 
     /* ── Every esa-* control fires a composed `change`; delegate the lot ── */
@@ -3869,8 +4420,45 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const pick = (e.target as HTMLElement)?.closest?.('[data-place]') as any;
       if (pick) { pick.options = placeOptions(e.detail?.term ?? '', pick.value); return; }
       const el = e.target as HTMLElement;
+      if (el?.dataset && 'acctCombo' in el.dataset) { (el as any).options = acctOptionsFor(e.detail?.term ?? ''); return; }
       if (!el?.dataset || !('positionCombo' in el.dataset)) return;
       (el as any).options = positionOptionsFor(e.detail?.term ?? '');
+    });
+
+    /* Tabbing away keeps what was typed. esa-combobox only commits a picked
+       option, so text typed into a position or destination box and then left
+       would vanish; here the matching option (or the “use what I typed” one)
+       is committed on the way out. */
+    /* The box clears its own text on Tab before focus leaves, so what was typed
+       is remembered as it is typed and forgotten once an option is picked. */
+    const typedIn = new WeakMap<Element, string>();
+    const comboOf = (e: any) => (e.target as HTMLElement)?.closest?.('[data-position-combo], [data-place], [data-acct-combo]') as any;
+    root.addEventListener('input', (e: any) => {
+      const box = comboOf(e);
+      if (box) typedIn.set(box, String(e.composedPath?.()[0]?.value ?? ''));
+    });
+    root.addEventListener('change', (e: any) => { const box = comboOf(e); if (box) typedIn.delete(box); }, true);
+    root.addEventListener('focusout', (e: any) => {
+      const box = comboOf(e);
+      if (!box) return;
+      const typed = String(typedIn.get(box) ?? '').trim();
+      typedIn.delete(box);
+      setTimeout(() => {
+        if (!typed || box.matches(':focus-within')) return;
+        const current = (box.options ?? []).find((o: any) => o.value === box.value)?.label ?? '';
+        if (current.toLowerCase() === typed.toLowerCase()) return;
+        const opts = 'positionCombo' in box.dataset ? positionOptionsFor(typed)
+          : 'acctCombo' in box.dataset ? acctOptionsFor(typed)
+          : placeOptions(typed, box.value);
+        const same = (v: unknown) => String(v ?? '').toLowerCase() === typed.toLowerCase();
+        const hit = opts.find((o: any) => same(o.label))
+          ?? opts.find((o: any) => same(o.value) || same(String(o.value).slice(NEW_POS.length))
+            || same(String(o.value).slice(NEW_ACCT.length)));
+        if (!hit) return;
+        box.options = opts;
+        box.value = hit.value;
+        box.dispatchEvent(new CustomEvent('change', { detail: { value: hit.value }, bubbles: true, composed: true }));
+      }, 150);
     });
 
     root.addEventListener('change', (e: any) => {
@@ -3921,6 +4509,20 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const line = lineById(tr.dataset.line!);
       if (!line) return;
       const d = el.dataset;
+
+      /* The accounting code: a code already on the budget, or the term typed. */
+      if ('acctCombo' in d) {
+        const picked = String((el as any).value ?? '');
+        line.acctCode = (picked.startsWith(NEW_ACCT) ? picked.slice(NEW_ACCT.length) : picked).trim();
+        (el as any).blur?.();
+        recompute(line.id);
+        /* The new code is on offer in every other row from now on. */
+        lines.forEach((l) => {
+          const box: any = $('[data-acct-combo]', rowOf(l.id) ?? undefined);
+          if (box) { box.options = acctOptions(); box.value = l.acctCode ?? ''; }
+        });
+        return;
+      }
 
       /* ── The identity pickers ── */
       if ('positionCombo' in d) {
@@ -3975,6 +4577,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         line.vehicleType = String((el as any).value ?? '') || undefined;
         /* The type is the GSA lookup — re-point the row it references. */
         if (line.shape === SHAPES.AUTHORITY) line.gsaKey = gsaKeyForVehicle(line.vehicleKind, line.vehicleType);
+        /* A type that isn't on the list has no schedule rate to look up, so the
+           line opens on the vendor's own rate (SME review, 3.7). */
+        if (line.shape === SHAPES.AUTHORITY && line.vehicleType === 'custom' && line.rateOverride == null) {
+          line.rateOverride = 0;
+          const own: any = $('[data-field="rateOverride"]', tr);
+          if (own) own.value = '';
+        }
         syncLabel(line);
         recompute(line.id);
         return;
@@ -4047,6 +4656,17 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     });
 
     /* ── Clicks: add, delete, second quantity, rate override, subcontract seam ── */
+    /* A section whose add menu holds one choice adds it outright: a menu of one
+       is a second click that decides nothing. */
+    root.addEventListener('click', (e: any) => {
+      const menu = (e.target as HTMLElement)?.closest?.('[data-add-menu]') as any;
+      const items = (menu?.items ?? []).filter((i: any) => !i.divider && !i.disabled);
+      if (!menu || items.length !== 1) return;
+      e.stopPropagation();
+      e.preventDefault();
+      root.dispatchEvent(new CustomEvent('menu-action', { detail: items[0].action }));
+    }, true);
+
     root.addEventListener('click', (e: any) => {
       const t = e.target as HTMLElement;
 
@@ -4072,6 +4692,10 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         return;
       }
 
+      if (t.closest?.('[data-open-settings]')) {
+        document.dispatchEvent(new CustomEvent('cbf-lib:open-settings'));
+        return;
+      }
       if (t.closest?.('[data-open-import]')) {
         document.dispatchEvent(new CustomEvent('cbf-lib:open-import'));
         return;
@@ -4097,13 +4721,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const line = lineById(tr.dataset.line!);
       if (!line) return;
 
-      /* The few row actions still ON the row: the allocation button, the pencil
+      /* The few row actions still ON the row: the pencil
          on a claimed rate, and the fringe reset. Everything else is in the row's
          actions menu and arrives through 'menu-action' below. */
       const act =
-        t.closest('[data-alloc-editor]') ? 'alloc'
-        : t.closest('[data-standard-edit]') ? 'standard-edit'
+        t.closest('[data-standard-edit]') ? 'standard-edit'
         : t.closest('[data-fringe-reset]') ? 'fringe-reset'
+        : t.closest('[data-cap-ask-move]') ? 'cap-move'
         : '';
       if (act) runRowAction(act, line, tr);
     });
@@ -4114,6 +4738,15 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     function runRowAction(act: string, line: any, tr: HTMLElement) {
       if (act.startsWith('move|')) { moveIntoBlock(line, tr, act.slice(5)); return; }
       if (act === 'new-trip') { newTripFrom(line, tr); return; }
+      if (act === 'move-section') { askMove(line); return; }
+      if (act === 'loaded') {
+        if (!isSalaryLine(line)) return;
+        if (line.loaded) delete line.loaded; else line.loaded = true;
+        fillRow(tr, line);
+        recompute(line.id);
+        flash([tr, ...$$('[data-indirect-row]')]);
+        return;
+      }
       if (act === 'delete') {
         /* A derived row has no delete affordance, and must not acquire one by
            accident: deleting it would only have it regenerated on the next
@@ -4148,25 +4781,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         delete line.qtyFromWas;
         fillRow(tr, line);
         recompute();
-        return;
-      }
-
-      /* The split is entered on the side sheet — this button is the way in, and
-         the summary on it is the way out. */
-      if (act === 'alloc') {
-        if (derivedRow(line)) return;
-        document.dispatchEvent(
-          new CustomEvent('cbf-lib:open-alloc', {
-            /* The sheet names the line it is splitting, and the grid is what
-               knows the name: travel and fringe lines resolve theirs rather
-               than carrying it. The amount is priced, so it travels too. */
-            detail: {
-              line,
-              label: displayLabel(line) || 'Untitled line',
-              amount: priceLines(lines, cfg).amounts[line.id],
-            },
-          }),
-        );
         return;
       }
 
@@ -4337,6 +4951,33 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       }
     });
 
+    /* ── Lines that differ from a baseline version ───────────────────────────
+       The change panel (cbf-lib-change-panel) owns the comparison: a change
+       request against the approved budget, or a renewal against last year's.
+       The grid owns the rows, so it says on each one what the panel found:
+       "New", or what the amount was. Repainted on every comparison, which the
+       panel sends after every 'cbf-lib:totals'. */
+    let changesById: Record<string, any> = {};
+    const paintChanges = () => {
+      $$('tr[data-line]').forEach((tr) => {
+        const c = changesById[tr.dataset.line ?? ''];
+        const cell = $('[data-cell="amount"], [data-fact="amount"]', tr)?.closest('td');
+        let note = cell?.querySelector<HTMLElement>('[data-change-note]') ?? null;
+        if (!c) { note?.remove(); return; }
+        if (!note && cell) {
+          note = document.createElement('span');
+          note.className = 'cbf-lct__change-note';
+          note.dataset.changeNote = '';
+          cell.append(note);
+        }
+        setText(note, c.kind === 'added' ? 'New' : `Was ${usd(c.was ?? 0)}`);
+      });
+    };
+    document.addEventListener('cbf-lib:changes', (e: any) => {
+      changesById = e.detail?.byId ?? {};
+      paintChanges();
+    });
+
     /* ── Viewing the budget by the vendor's accounting code ──────────────────
        The code summary (cbf-lib-code-summary) owns the choice; the grid owns the
        rows. Filtering hides lines booked to other codes, and the summary keeps
@@ -4366,6 +5007,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       const added: HTMLElement[] = [];
       incoming.forEach((rec) => {
         const { category, block = '', shape, kind = '', ...seed } = rec;
+        /* Benefit totals belong to the benefit-category shape of fringe only. */
+        if (category === 'personnel-fringe' && fringeMode.mode !== 'categories') return;
         const tr = addLine(category, block, shape, kind, { ...seed, __quiet: true });
         if (tr) added.push(tr);
       });
@@ -4403,11 +5046,42 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
          its own mount — this keeps the grid from pricing one recompute against
          an approved rate that is no longer on the screen. */
       cfg = blankConfig();
+      /* A new budget shows its sections before it has lines, so the vendor
+         sees the structure they are filling in rather than a bare toolbar.
+         Drafting aid only: an empty section is hidden from the reviewer and
+         never counted, each one can be deleted, and the two the SME review
+         named must not stand empty (3.1) stay off until asked for —
+         subcontracts, and fringe, which is generated. */
+      if (!isAllSubs() && budgetRules.kind === 'contract') {
+        categories
+          .filter((c: any) => !c.derived && c.key !== 'subcontracts')
+          .forEach((c: any) => pinned.add(c.key));
+      }
+      /* The worst case the SME review asked to test (3.11): a contract that is
+         nothing but subcontracts, about fifteen of them. */
+      if (isAllSubs() && budgetRules.kind === 'contract') {
+        requestAnimationFrame(() => {
+          ALL_SUBS.forEach(([label, amount]: any) => addLine('subcontracts', '', SHAPES.LUMP, '', {
+            label, amount, sheet: 'sub-sheet-1', acctCode: '5800', allocations: { B: 100 }, __quiet: true,
+          }));
+          recompute();
+        });
+      }
     }
 
     /* Mount: paint everything, broadcast once, and re-broadcast on load so a
        sibling whose script initialises after this one still gets the state (the
        event is a pure snapshot, so repeating it is harmless). */
+    /* The shape of fringe is the page's to say (a prototype lens on /lib-entry);
+       without one — a subcontract's own LIB — it stays the per-position percent
+       the seed is authored in. Applied before the first recompute, so the totals
+       that go out are this shape's. */
+    applyFringeMode(fringeModeNow(), true);
+    document.addEventListener('cbf-fringe:change', (e: any) => {
+      if (e.detail?.switched) applyFringeMode(fringeModeNow());
+    });
+    wireView();
+
     paintReview();
     recompute();
     const rebroadcast = () => fireTotals(priceLines(lines, cfg).totals);
@@ -4504,7 +5178,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   /* Rate and the dollars it generates read as one phrase — "35.1% default ·
      $17,506" — so they never break across lines. */
   .cbf-lct__cell--fringe [data-fringe] { flex-wrap: nowrap; white-space: nowrap; }
-  .cbf-lct__col-we { min-width: 140px; }
   .cbf-lct__col-act { width: 44px; }
   .cbf-lct__col-num { text-align: right; min-width: 115px; }
 
@@ -4522,6 +5195,11 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
     white-space: nowrap;
   }
   .cbf-lct__cell--act { text-align: right; }
+  /* Adding, moving and jumping to a line all scrollIntoView it. Without a margin
+     'nearest' parks the row flush under the sticky contract bar, which covers it. */
+  .cbf-lct__table tr {
+    scroll-margin-block: calc(var(--cbf-contract-bar-h, 0px) + var(--spacing-400)) var(--spacing-400);
+  }
 
   /* ── The grab column inside the line cell ──
      A flex pair, not a seventh table column: a column would have cost every
@@ -4568,7 +5246,13 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
      "needs attention" badge. The chevron points right while folded. */
   tbody[data-collapsed] > tr:not(.cbf-lct__cathead) { display: none; }
   [data-cat-toggle] :global(esa-icon),
-  [data-cat-toggle] :global(svg) { transition: transform 150ms ease; }
+  [data-cat-toggle] :global(svg) { transition: transform 150ms ease-out; }
+  /* The xs chevron is a 32px box. Its wrapper already owns the click (the
+     handler matches [data-cat-toggle]), so the wrapper carries a 44px target.
+     It reaches into the head's own padding on the left and over the section
+     icon on the right, which is decorative — no other control is under it. */
+  [data-cat-toggle] { position: relative; display: inline-flex; cursor: pointer; }
+  [data-cat-toggle]::before { content: ''; position: absolute; inset: -6px; }
   tbody[data-collapsed] [data-cat-toggle] :global(esa-icon),
   tbody[data-collapsed] [data-cat-toggle] :global(svg) { transform: rotate(-90deg); }
   @media (prefers-reduced-motion: reduce) {
@@ -4583,7 +5267,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
      tabbed into. Touch screens have no hover — there they
      simply stay visible. */
   @media (hover: hover) {
-    .cbf-lct__hover { opacity: 0; transition: opacity 120ms ease; }
+    .cbf-lct__hover { opacity: 0; transition: opacity 120ms ease-out; }
     tr:hover .cbf-lct__hover,
     tr:focus-within .cbf-lct__hover,
     .cbf-lct__hover:has([aria-expanded='true']),
@@ -4714,12 +5398,16 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   /* A section's settings summary is one line across the head, not a 46ch note. */
   .cbf-lct__note[data-cat-summary] { max-width: none; }
 
+  /* Beside the description, in the same cell: a seventh column would have
+     widened the table past the point where the rail fits beside it. */
+  .cbf-lct__acct { flex: none; width: 104px; }
   .cbf-lct__acct > [data-acct-edit] { display: contents; }
   .cbf-lct__select { width: 100%; }
   /* The time unit sits beside the number it qualifies, so it is sized like the
      unit box it replaced rather than filling the cell. */
   /* Fits the longest unit word ('months') beside its caret — narrower clips it. */
-  .cbf-lct__select--unit { width: 104px; }
+  /* 132, not 104: 'pay periods' is the longest unit word now. */
+  .cbf-lct__select--unit { width: 132px; }
 
   /* A unit a KIND already decided is a value, not a control — it reads in line
      with the field it qualifies rather than as another empty box beside it. */
@@ -4737,6 +5425,16 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   .cbf-lct__fringe-amt { white-space: nowrap; }
 
   /* ── Money ── */
+  /* What a line's amount was in the version this one is compared with. Built by
+     the script, so it is keyed to the table rather than scoped. */
+  .cbf-lct :global(.cbf-lct__change-note) {
+    display: block;
+    font-size: 13px;
+    font-weight: var(--typography-font-weight-regular, 400);
+    color: var(--color-content-default-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .cbf-lct__money {
     font-variant-numeric: tabular-nums;
     font-weight: var(--typography-font-weight-semibold);
@@ -4744,44 +5442,17 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
   /* Until esa-popover upgrades it is an unknown element, so EVERY child renders
      inline — including slot="content". Without this guard each row shows its
-     whole six-field allocation editor (and, in the COR lens, the mark form)
+     whole mark form (COR lens)
      stacked in the cell until hydration, which on a grid this size is a long and
      very loud flash. Same :not(:defined) guard the spoke uses on esa-tab-layout.
      If the script ever fails to load, this keeps the panels closed rather than
      dumping every editor onto the page. */
   esa-popover:not(:defined) [slot='content'] { display: none; }
 
-  /* ── Allocation popover panel ── */
-  .cbf-lct__alloc { width: 380px; }
-  .cbf-lct__alloc-head {
+  /* ── The mark form's heading ── */
+  .cbf-lct__markform-head {
     font-size: 14px;
     font-weight: var(--typography-font-weight-semibold);
-    color: var(--color-content-default);
-  }
-  .cbf-lct__alloc-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-300);
-  }
-  .cbf-lct__alloc-label {
-    font-size: 13px;
-    color: var(--color-content-default-secondary);
-    min-width: 0;
-  }
-  .cbf-lct__alloc-input { width: 104px; flex: none; }
-  .cbf-lct__alloc-sum {
-    display: flex;
-    align-items: baseline;
-    gap: var(--spacing-150);
-    margin: 0;
-    padding-block-start: var(--spacing-200);
-    border-top: 1px solid var(--color-border-default-subtle);
-    font-size: 14px;
-    color: var(--color-content-default-secondary);
-  }
-  .cbf-lct__alloc-sum strong {
-    font-variant-numeric: tabular-nums;
     color: var(--color-content-default);
   }
 
@@ -4806,11 +5477,11 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
   /* The capitalization flag is no longer an ERROR. Arithmetic files every item,
      so what is left to mark is a vendor's override and a lump too large to test
      — both "this needs agreement", not "this is wrong". Warning, like the
-     allocation flag, and matching the badges the row itself carries. */
+     issue flag, and matching the badges the row itself carries. */
   tr[data-flag='capital'] > .cbf-lct__cell {
     background: var(--color-background-utility-warning-subtle);
   }
-  tr[data-flag='alloc'] > .cbf-lct__cell {
+  tr[data-flag='issue'] > .cbf-lct__cell {
     background: var(--color-background-utility-warning-subtle);
   }
 
@@ -4905,26 +5576,69 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
      It stays in the markup, and stays priced, because it is still the object
      class the COR reviews, the funder reads, and `indirectConfig.appliesTo`
      scopes the overhead rate by. Only the vendor's view of it goes. */
-  :global(html:not([data-cbf-role='cor'])) tbody[data-cat='personnel-fringe'] {
-    display: none !important;
+  /* (Superseded by the SME review, 3.1 and 3.3: fringe is its own section below
+     salary for the vendor too, the way their own workbooks lay it out.) */
+
+  [data-view-off] { display: none !important; }
+
+  /* ── No lines, no section ──────────────────────────────────────────────── */
+  tbody[data-empty] { display: none; }
+  :global(html[data-cbf-role='cor']) tbody[data-no-lines] { display: none; }
+
+  /* ── The shape of fringe ───────────────────────────────────────────────────
+     Only the percent shape types a rate on the salary row. In the other two the
+     column stays (the rows keep their cell count) and says nothing. */
+  [data-fringe-when='categories'] { display: none; }
+  :global(html[data-cbf-fringe='categories']) [data-fringe-when='categories'] { display: inline-flex; }
+  :global(html[data-cbf-fringe='categories']) [data-fringe-when='percent'],
+  :global(html[data-cbf-fringe='none']) [data-fringe-when='percent'] { display: none; }
+  :global(html[data-cbf-fringe='categories']) .cbf-lct__cell--fringe > *,
+  :global(html[data-cbf-fringe='none']) .cbf-lct__cell--fringe > *,
+  :global(html[data-cbf-fringe='categories']) [data-fringe-badge],
+  :global(html[data-cbf-fringe='none']) [data-fringe-badge],
+  tr[data-loaded] .cbf-lct__cell--fringe > * { display: none !important; }
+  :global(html[data-cbf-fringe='categories']) tbody[data-cat='personnel-salary'] .cbf-lct__col-fringe,
+  :global(html[data-cbf-fringe='none']) tbody[data-cat='personnel-salary'] .cbf-lct__col-fringe { color: transparent; }
+
+  /* ── Summary view ──────────────────────────────────────────────────────────
+     Rows are built by the script, so they carry no scope attribute. */
+
+  .cbf-lct__summary :global(th),
+  .cbf-lct__summary :global(td) {
+    padding: var(--spacing-250) var(--spacing-300);
+    text-align: left;
+    border-top: 1px solid var(--color-border-default-subtle);
+    font-weight: var(--typography-font-weight-regular);
   }
+  .cbf-lct__summary :global(thead th) {
+    border-top: 0;
+    font-size: 13px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-lct__summary :global(tbody th) { font-weight: var(--typography-font-weight-medium); }
+  .cbf-lct__summary :global(.cbf-lct__sum-num) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cbf-lct__summary :global(tfoot th),
+  .cbf-lct__summary :global(tfoot td) {
+    background: var(--color-background-elevation-sunken);
+    font-weight: var(--typography-font-weight-semibold);
+  }
+  .cbf-lct__summary :global(.cbf-lct__sum-note) { color: var(--color-content-default-secondary); }
 
   /* The COR reads the Fringe section itself, so the foot does not repeat it. */
-  :global(html[data-cbf-role='cor']) [data-fringe-rollup] {
-    display: none !important;
-  }
 
   /* COR lens: every entry affordance goes, and the values take their place. */
   :global(html[data-cbf-role='cor']) .cbf-lct__field,
   :global(html[data-cbf-role='cor']) .cbf-lct__select,
   :global(html[data-cbf-role='cor']) [data-toggle-override],
-  :global(html[data-cbf-role='cor']) [data-alloc-state],
   :global(html[data-cbf-role='cor']) [data-delete-line],
   /* Order is authorship. A reviewer marks lines and disputes numbers; they do
      not rearrange someone else's budget, and they certainly do not decide which
      costs are the same journey. (scopeOf() refuses the gesture in this lens too
      — this only takes the offer off the screen.) */
   :global(html[data-cbf-role='cor']) [data-drag-handle],
+  /* The toolbar's Add line names section and line type on one row. */
+  [data-add-any] { inline-size: 26rem; max-inline-size: 100%; }
   :global(html[data-cbf-role='cor']) [data-add-line],
   :global(html[data-cbf-role='cor']) [data-add-trip],
   :global(html[data-cbf-role='cor']) [data-delete-trip],
@@ -4939,6 +5653,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
      COR still READS where each item filed itself, and the override state on the
      line that took one — that is exactly what they are here to review. */
   :global(html[data-cbf-role='cor']) [data-cap-toggle],
+  :global(html[data-cbf-role='cor']) [data-cap-ask-move],
   /* A fringe row's name is already carried by the read-only mirror; leaving the
      derived identity in as well printed it twice. */
   :global(html[data-cbf-role='cor']) [data-ident='derived'],
@@ -5021,4 +5736,7 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
 
   /* Layout primitives set display:flex, which would beat the UA [hidden] rule. */
   [hidden] { display: none !important; }
+  /* The grid's dialogs are siblings in the page's stack; out of flow, so five
+     empty hosts don't each add a row of gap under the table. */
+  esa-dialog, esa-side-dialog, esa-confirm-dialog { position: absolute; }
 </style>

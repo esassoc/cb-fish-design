@@ -137,6 +137,7 @@ export const gsaOver = (l: Line) => {
 export const gsaSrcText = (l: Line) => {
   const g = gsaOf(l);
   /* Says where the number comes from: the vehicle TYPE looks the row up. */
+  if (!g && (l as any).vehicleType === 'custom') return 'GSA has no rate for a type that isn’t on the list. Enter yours.';
   if (!g) return 'Pick a vehicle type to look up its GSA rate.';
   return overridden(l)
     ? `GSA rate for this type: ${money(g.rate)}.`
@@ -243,14 +244,14 @@ export const capAgainst = (l: Line, a: Amounts) =>
   thresholdTested(l) && l.block !== (perItem(l, a) >= contract.capitalizationThreshold ? 'capital' : 'expensed');
 export const capPass = (l: Line, a: Amounts) => !capAgainst(l, a) && !capLumpOpen(l, a);
 export const capFiledText = (l: Line, a: Amounts) =>
-  `${money(perItem(l, a))} per item — filed as ${equipmentClassLabel(l.block)}.`;
+  `${money(perItem(l, a))} per item, filed as ${equipmentClassLabel(l.block)}.`;
 export const capWhyText = (l: Line, cfg: any) => filingConsequence(l, cfg);
 export const capOverrideText = (l: Line, a: Amounts) =>
   capAgainst(l, a)
     ? `At ${money(perItem(l, a))} per item, the ${usd(contract.capitalizationThreshold)} threshold suggests ${equipmentClassLabel(thresholdTargetFor(l))}.`
-    : `Moved to ${equipmentClassLabel(l.block)} by hand — the threshold agrees.`;
+    : `Moved to ${equipmentClassLabel(l.block)} by hand. The threshold agrees.`;
 export const capLumpText = (l: Line, a: Amounts) =>
-  `At ${money(a[l.id] ?? 0)}, this lump could hide a capital item. Itemize it if it does.`;
+  `At ${money(a[l.id] ?? 0)}, this lump sum could include a capital item. Itemize it if it does.`;
 /* Any equipment line, either direction, itemized or lump. */
 export const capCanOverride = (l: Line, _a?: Amounts) => canOverrideThreshold(l);
 /* The move names its DESTINATION, because that is the decision being made. */
@@ -275,7 +276,7 @@ export const monthsText = (l: Line, lines: Line[]) =>
 export const monthsErrText = (l: Line, lines: Line[]) =>
   timeUnit(l).key === 'month'
     ? `${timeText(l, lines)} per person is past the ${contractMonths}-month contract period. Shorten it to fit.`
-    : `${timeText(l, lines)} per person is ${qtyFmt(timeInMonths(l, lines))} months — past the ${contractMonths}-month contract period. Shorten it to fit.`;
+    : `${timeText(l, lines)} per person is ${qtyFmt(timeInMonths(l, lines))} months, past the ${contractMonths}-month contract period. Shorten it to fit.`;
 
 /* The unit decides what the number beside it MEANS, so it captions the rate. */
 export const rateLabelOf = (l: Line) => (isSalaryLine(l) ? timeUnit(l).rateLabel : 'Cost per unit');
@@ -298,7 +299,7 @@ export const fringePctText = (l: Line) => (fringePctOf(l) * 100).toFixed(1);
 export const fringeAmtText = (l: Line, lines: Line[], a: Amounts) =>
   usd(fringeOnLine(l, lines, a));
 export const fringeFactText = (l: Line) =>
-  `${fringePctText(l)}% fringe${isFringeOverride(l) ? ' — overrides the default' : ''}`;
+  `${fringePctText(l)}% fringe${isFringeOverride(l) ? ', overrides the default' : ''}`;
 /** Whether this salary line follows the budget default, for the reset control. */
 export const fringeOverridden = (l: Line) => isFringeOverride(l);
 /** The default, as the field and the reset control state it. */
@@ -315,7 +316,7 @@ export const fringeResetText = () => `Use the ${fringeDefaultText()}% default`;
 /* ── The Fringe section: derived rows, nothing to type into them ───────────── */
 export const derivedRow = (l: Line) => isDerivedFringe(l);
 export const fringeSrcText = (l: Line, lines: Line[]) =>
-  `Rate carried on the ${baseLabelFor(l, lines)} salary line — change it there.`;
+  `The rate is set on the ${baseLabelFor(l, lines)} salary line. Change it there.`;
 /* One position at two rates blends to a rate on neither line, so the row says
    which it is rather than printing a number nothing typed. */
 export const fringeBlended = (l: Line, lines: Line[]) => {
@@ -327,21 +328,21 @@ export const fringeRateText = (l: Line, lines: Line[]) =>
 /* A derived row cannot be allocated on its own, so the error names the row that
    CAN fix it. */
 export const derivedAllocErrText = (l: Line, lines: Line[]) =>
-  `Allocate the ${baseLabelFor(l, lines)} salary lines — this fringe line takes their split.`;
+  `Allocate the ${baseLabelFor(l, lines)} salary lines. This fringe line takes their split.`;
 
 /* ── Line identity: which control NAMES this line ───────────────────────────
    Four categories know their own line's name better than the vendor does, so
    they replace the free-text description with the thing that decides it. */
 export const identOf = (l: Line): string =>
   l.category === 'personnel-salary' ? 'position'
-  : l.category === 'personnel-fringe' ? 'derived'
+  : isDerivedFringe(l) ? 'derived'
   : l.shape === SHAPES.TRAVEL ? 'travel-kind'
   : l.category === 'vehicles' ? 'vehicle-kind'
   : 'label';
 /** What the line is CALLED, whether that was typed or resolved. */
 export const displayLabel = (l: Line, lines: Line[]): string =>
   l.shape === SHAPES.TRAVEL ? travelLabel(l)
-  : l.category === 'personnel-fringe' ? fringeLabel(l, lines)
+  : isDerivedFringe(l) ? fringeLabel(l, lines)
   : l.category === 'vehicles' ? vehicleLabel(l)
   : l.label ?? '';
 /** A vehicle line names its kind and its type — "GSA lease — ½-ton pickup 4x4,
@@ -432,8 +433,8 @@ export const allocErrText = (l: Line, lines: Line[]) => {
   /* A derived row is not the place to fix its own split. */
   if (derivedRow(l)) return derivedAllocErrText(l, lines);
   return s === 0
-    ? 'No work element assigned — allocations must total 100%.'
-    : `Allocated ${s}% — work-element allocations must total 100%.`;
+    ? 'No work element assigned. Allocations must total 100%.'
+    : `Allocated ${s}%. Allocations must total 100%.`;
 };
 
 /* ── Read-only mirrors, for the COR lens ────────────────────────────────────
@@ -457,7 +458,7 @@ export const allocFactText = (l: Line) => {
  *  the vendor's to choose, so it is stated in its cell and noted for the COR,
  *  not painted as a problem. */
 /* `allocate: false` on a subcontract LIB — the parent line carries the split. */
-export const rowFlag = (l: Line, lines: Line[], _a?: Amounts, { allocate = true }: { allocate?: boolean } = {}) =>
+export const rowFlag = (l: Line, lines: Line[], _a?: Amounts, { allocate = false }: { allocate?: boolean } = {}) =>
   allocate && allocSum(l) !== 100 ? 'alloc'
   : monthsOver(l, lines) ? 'months'
   : null;
@@ -475,7 +476,7 @@ export const scopeText = (cfg: any) => {
   const out = excludedLabels(cfg);
   const inScope = indirectScopes.filter((x: any) => cfg.appliesTo.includes(x.key)).length;
   return out.length
-    ? `${inScope} of ${indirectScopes.length} cost groups in scope — ${listText(out)} excluded`
+    ? `${inScope} of ${indirectScopes.length} cost groups in scope, excluding ${listText(out)}`
     : `All ${indirectScopes.length} cost groups in scope`;
 };
 
@@ -521,7 +522,10 @@ export const acctFactText = (l: Line, lines: Line[]) => {
 export const staffText = (l: Line) => String(staffOf(l));
 
 /* ── Kinds the vendor picks, per category ───────────────────────────────────── */
-export const vehicleTypeOptions = () => VEHICLE_TYPES.map((t: any) => ({ label: t.label, value: t.key }));
+/* Alphabetical, for the type-ahead; the catch-all stays last (SME review, 3.7). */
+export const vehicleTypeOptions = () => [...VEHICLE_TYPES]
+  .sort((a: any, b: any) => (a.custom ? 1 : 0) - (b.custom ? 1 : 0) || a.label.localeCompare(b.label, 'en', { numeric: true }))
+  .map((t: any) => ({ label: t.label, value: t.key }));
 export const meetingKindOptions = () => MEETING_KINDS.map((k: any) => ({ label: k.label, value: k.key }));
 export const otherKindOptions = () => OTHER_KINDS.map((k: any) => ({ label: k.label, value: k.key }));
 /** Whether this line names itself with a typed DESCRIPTION beside its kind. */
@@ -542,7 +546,7 @@ export const tripCostText = (tripKey: string, lines: Line[], a: Amounts) => {
   const c = tripFullCost(tripKey, lines, a);
   if (!c.linked.length) return '';
   const n = c.linked.length;
-  return `Full trip: ${usd(c.total)} — ${usd(c.travel)} travel + ${usd(c.meetings)} ${n === 1 ? 'linked meeting' : `for ${n} linked meetings`}`;
+  return `Full trip: ${usd(c.total)}. ${usd(c.travel)} travel + ${usd(c.meetings)} ${n === 1 ? 'linked meeting' : `for ${n} linked meetings`}`;
 };
 
 /* ── A lodging claim's season, said on the row ─────────────────────────────── */

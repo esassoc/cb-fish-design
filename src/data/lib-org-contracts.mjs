@@ -32,7 +32,11 @@ export const ORG_CONTRACTS = [
     title: 'Rock Creek Spring Chinook Supplementation Program',
     fiscalYear: 'FY2026',
     status: 'Issued',
+    /** The period of performance its budget covers; it ends the day before this contract starts. */
+    period: 'May 1, 2025 – Apr 30, 2026',
     relation: 'Previous contract on this project',
+    /** How that budget showed fringe; a whole-budget copy brings it across. */
+    fringe: 'percent',
     lines: [
       { category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE, label: 'Natural Resource Spec. 3', staffKey: 'natural-resource-spec-3', qty: 12, timeUnit: 'month', qtyUnit: 'months', rate: 4_560, acctCode: '5100-10' },
       { category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE, label: 'Fish Biologist 2', staffKey: 'fish-biologist-2', qty: 6, timeUnit: 'month', qtyUnit: 'months', rate: 5_050, acctCode: '5100-10' },
@@ -60,7 +64,9 @@ export const ORG_CONTRACTS = [
     title: 'Rock Creek Habitat Restoration',
     fiscalYear: 'FY2027',
     status: 'Issued',
+    period: 'Oct 1, 2026 – Sep 30, 2027',
     relation: 'Another project managed by the same organization',
+    fringe: 'percent',
     lines: [
       { category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE, label: 'Restoration Ecologist', staffKey: 'restoration-ecologist', qty: 9, timeUnit: 'month', qtyUnit: 'months', rate: 5_300, acctCode: '5100-40' },
       { category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE, label: 'Seasonal Technician', staffKey: 'seasonal-technician', staff: 2, qty: 400, timeUnit: 'hour', qtyUnit: 'hours', rate: 16.6, fringePct: 0.223, acctCode: '5100-20' },

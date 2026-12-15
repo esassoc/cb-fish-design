@@ -117,6 +117,16 @@ const preset = new Set(scopesForBase(config.base));
 const base = INDIRECT_BASES[config.base];
 const scopeLabel = `${config.appliesTo.length} of ${indirectScopes.length}`;
 const picked = new Set(config.rateIds ?? []);
+/* Active rates and the most recent expired one show; older records wait behind
+   "show more" unless one of them is picked (SME review, 3.4). */
+const expired = VENDOR_INDIRECT_RATES.filter((r) => r.status === 'expired');
+const lastExpired = expired[expired.length - 1]?.id;
+const tuckedAway = (r: any) => r.status === 'expired' && r.id !== lastExpired && !picked.has(r.id);
+const tuckedCount = VENDOR_INDIRECT_RATES.filter(tuckedAway).length;
+/* Newest first: the rate in force is the one being looked for. */
+/* Negotiated rates first, newest on top; the de minimis fallback after them. */
+const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
+  .sort((a: any, b: any) => (a.kind === 'de-minimis' ? 1 : 0) - (b.kind === 'de-minimis' ? 1 : 0));
 ---
 
 <section
@@ -161,7 +171,7 @@ const picked = new Set(config.rateIds ?? []);
   {/* `open` must be ABSENT when closed, not `open="false"`: esa-side-dialog's
       `open` is a Lit Boolean property that keys off attribute PRESENCE, so the
       string "false" would render the drawer open. `undefined` is omitted. */}
-  <esa-side-dialog data-lic-dialog heading="Configure the indirect rate" size="lg" open={open || undefined}>
+  <esa-side-dialog data-lic-dialog heading="Indirect rate" size="lg" open={open || undefined}>
     <div class="stack" data-gap="lg">
       <p class="cbf-lic__lede typography-body-md">
         Pick your organization’s approved rate. Rates, their agreements and dates are managed under
@@ -172,8 +182,8 @@ const picked = new Set(config.rateIds ?? []);
       <div class="stack" data-gap="sm">
         <h3 class="typography-title">Rates</h3>
         <ul class="cbf-lic__picker" data-lic-rates>
-          {VENDOR_INDIRECT_RATES.map((r) => (
-            <li class="cbf-lic__row repel" data-lic-rate-row={r.id} data-in={String(picked.has(r.id))} data-usable={String(RATE_STATUS[r.status].usable)}>
+          {rateRows.map((r) => (
+            <li class="cbf-lic__row repel" data-lic-rate-row={r.id} data-in={String(picked.has(r.id))} data-usable={String(RATE_STATUS[r.status].usable)} data-lic-older={tuckedAway(r) ? '' : undefined} hidden={tuckedAway(r)}>
               <span class="stack" data-gap="3xs">
                 <esa-checkbox
                   data-lic-rate-pick={r.id}
@@ -184,17 +194,32 @@ const picked = new Set(config.rateIds ?? []);
                 ></esa-checkbox>
                 <span class="cbf-lic__hint typography-body-sm">
                   {INDIRECT_BASES[r.base]?.short} · {r.start}–{r.end || 'no end date'} · {r.doc}
-                  {!RATE_STATUS[r.status].usable && ` · ${RATE_STATUS[r.status].label}`}
+                  {(!RATE_STATUS[r.status].usable || r.status === 'expired') && ` · ${RATE_STATUS[r.status].label}`}
                 </span>
               </span>
               {/* A badge only where the status bears on the pick; an expired or
                   draft rate can't be picked, and its grey line already says why. */}
-              {RATE_STATUS[r.status].usable && (
+              {RATE_STATUS[r.status].usable && r.status !== 'expired' && (
                 <EsaBadge value={RATE_STATUS[r.status].label} variant={RATE_STATUS[r.status].variant} size="sm" />
               )}
             </li>
           ))}
         </ul>
+        {tuckedCount > 0 && (
+          <span data-lic-more>
+            <EsaButton variant="ghost" size="sm" icon="chevron-down">{`Show ${tuckedCount} older rate${tuckedCount === 1 ? '' : 's'}`}</EsaButton>
+          </span>
+        )}
+        {/* Federal entities may use any rate, so one can be typed (SME review, 3.4). */}
+        <esa-text-field
+          data-lic-manual
+          class="cbf-lic__manual"
+          size="md"
+          label="Or type a rate"
+          suffix="%"
+          placeholder="0.00"
+          help-text="For a rate that isn’t in your CBFish rate records, such as a federal entity’s. Covers any month a picked rate doesn’t."
+        ></esa-text-field>
         <p class="cbf-lic__hint typography-body-sm">
           On-site and off-site dual rates aren’t supported here yet.
         </p>
@@ -202,15 +227,36 @@ const picked = new Set(config.rateIds ?? []);
 
       {/* ── 2. Coverage: which rate prices which months ─────────────────── */}
       <div class="stack" data-gap="sm">
-        <h3 class="typography-title">Coverage across the contract period</h3>
+        <h3 class="typography-title">Rate by month</h3>
         <ul class="cbf-lic__picker" data-lic-coverage>
           {resolved.segments.map((sg) => (
             <li class="cbf-lic__row repel" data-in={String(!!sg.rateId)}>
               <span>{sg.period}</span>
-              <span class="cbf-lic__amount">{sg.rateId ? `${sg.label} · ${pct(sg.rate)}` : 'No rate'}</span>
+              <span class="cbf-lic__amount">{sg.rateId ? `${sg.label} · ${pct(sg.rate)}${sg.carried ? ' · carried forward' : ''}` : 'No rate'}</span>
             </li>
           ))}
         </ul>
+        {/* The proposed split can be overridden, rate by rate (SME review, 3.4). */}
+        <ul class="cbf-lic__picker" data-lic-spans>
+          {VENDOR_INDIRECT_RATES.map((r) => (
+            <li class="cbf-lic__row cbf-lic__span cluster" data-gap="sm" data-lic-span-row={r.id} hidden={!picked.has(r.id)}>
+              <span class="cbf-lic__span-name">{r.label}</span>
+              <esa-select data-lic-span-from={r.id} size="sm" label="From"></esa-select>
+              <esa-select data-lic-span-to={r.id} size="sm" label="Through"></esa-select>
+            </li>
+          ))}
+        </ul>
+        <span data-lic-span-reset hidden>
+          <EsaButton variant="ghost" size="sm" icon="rotate-ccw">Use the rates’ own months</EsaButton>
+        </span>
+        <p class="cbf-lic__hint typography-body-sm">
+          The months come from each rate’s effective dates. Change them only if your agreement says otherwise. The COR sees any difference.
+        </p>
+        <span data-lic-carried hidden={!resolved.carriedMonths}>
+          <EsaAlertBox variant="info" title="A rate is carried forward">
+            <span data-lic-carried-text></span>
+          </EsaAlertBox>
+        </span>
         <span data-lic-gap hidden={!resolved.gapMonths}>
           <EsaAlertBox variant="warning" title="A rate expires before the contract ends">
             <span data-lic-gap-text></span>
@@ -220,11 +266,11 @@ const picked = new Set(config.rateIds ?? []);
 
       {/* ── 3. What the rate is applied to — preset from the base ──────── */}
       <div class="stack" data-gap="sm">
-        <h3 class="typography-title">What this rate is applied to</h3>
+        <h3 class="typography-title">What this rate applies to</h3>
         <p class="cbf-lic__hint typography-body-sm" data-lic-base-hint>
           {base
-            ? `Preset to ${base.label.toLowerCase()} (${base.short}), the base in your agreement. Change it only if your agreement says otherwise — the COR sees any difference.`
-            : 'Pick a rate first — its base sets what the rate is applied to.'}
+            ? `Preset to ${base.label.toLowerCase()} (${base.short}), the base in your agreement. Change it only if your agreement says otherwise. The COR sees any difference.`
+            : 'Pick a rate first. Its base sets what the rate applies to.'}
         </p>
         <ul class="cbf-lic__picker" data-lic-picker>
           {indirectScopes.map((scope) => (
@@ -242,7 +288,7 @@ const picked = new Set(config.rateIds ?? []);
                 ></esa-checkbox>
                 <span class="cbf-lic__hint typography-body-sm" data-lic-row-note>
                   {inScope.has(scope.key) !== preset.has(scope.key) && base
-                    ? (preset.has(scope.key) ? `In ${base.short} — left out` : `Outside ${base.short} — added`)
+                    ? (preset.has(scope.key) ? `In ${base.short}, left out` : `Outside ${base.short}, added`)
                     : scope.key === 'subcontracts' && config.subawardCap ? `First ${usd(SUBAWARD_CAP)} of each subaward` : ''}
                 </span>
               </span>
@@ -280,6 +326,7 @@ const picked = new Set(config.rateIds ?? []);
 <script>
   import '@esa/ecology/esa-side-dialog';
   import '@esa/ecology/esa-checkbox';
+  import '@esa/ecology/esa-select';
   import {
     indirectScopes,
     costLines,
@@ -291,8 +338,10 @@ const picked = new Set(config.rateIds ?? []);
     SUBAWARD_CAP,
     usd,
     pct,
+    contractMonthList, setRatesOnFile,
   } from '../../data/lib-entry.mjs';
   import { isBlank, blankConfig } from '../../data/lib-demo.mjs';
+  import { fixSideDialog } from '../../lib/side-dialog-fix';
 
   const root = document.querySelector<HTMLElement>('[data-lic]');
   if (root) init(root);
@@ -316,7 +365,12 @@ const picked = new Set(config.rateIds ?? []);
       appliesTo: [...(APPROVED.appliesTo ?? [])],
     });
     const baseLines = BLANK ? [] : costLines;
+    const MONTH_OPTIONS = contractMonthList().map((m: Date, i: number) => ({
+      label: m.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
+      value: String(i),
+    }));
     const dialog = $('[data-lic-dialog]') as any;
+    fixSideDialog(dialog);
 
     const fire = () => {
       document.dispatchEvent(
@@ -369,23 +423,43 @@ const picked = new Set(config.rateIds ?? []);
           li.dataset.in = String(!!sg.rateId);
           const a = document.createElement('span'); a.textContent = sg.period;
           const b = document.createElement('span'); b.className = 'cbf-lic__amount';
-          b.textContent = sg.rateId ? `${sg.label} · ${pct(sg.rate)}` : 'No rate';
+          b.textContent = sg.rateId ? `${sg.label} · ${pct(sg.rate)}${sg.carried ? ' · carried forward' : ''}${sg.adjusted ? ' · months set by you' : ''}` : 'No rate';
           li.append(a, b);
           return li;
         }));
+      }
+      // Each picked rate's months — the proposal, or the vendor's override.
+      const cor = document.documentElement.dataset.cbfRole === 'cor';
+      root.querySelectorAll<HTMLElement>('[data-lic-span-row]').forEach((row) => {
+        const id = row.dataset.licSpanRow as string;
+        row.hidden = !config.rateIds.includes(id);
+        if (row.hidden) return;
+        const own = r.segments.filter((sg: any) => sg.rateId === id && !sg.carried);
+        const span = config.rateSpans?.[id] ?? (own.length ? { from: own[0].fromIndex, to: own[own.length - 1].toIndex } : null);
+        const from: any = row.querySelector('[data-lic-span-from]');
+        const to: any = row.querySelector('[data-lic-span-to]');
+        [from, to].forEach((sel) => { if (sel) { sel.options = MONTH_OPTIONS; sel.disabled = cor; } });
+        if (from) from.value = span ? String(span.from) : '';
+        if (to) to.value = span ? String(span.to) : '';
+      });
+      show($('[data-lic-span-reset]'), !cor && Object.keys(config.rateSpans ?? {}).length > 0);
+      show($('[data-lic-carried]'), r.carriedMonths > 0);
+      if (r.carriedMonths > 0) {
+        const c = r.segments.filter((s: any) => s.carried);
+        setText('[data-lic-carried-text]', `No rate is on file for ${c.map((s: any) => s.period).join(', ')}, so ${c[0].label} (${pct(c[0].rate)}) is carried forward as a placeholder, subject to change on approval of a new indirect rate.`);
       }
       const gapWrap = $('[data-lic-gap]');
       show(gapWrap, r.gapMonths > 0);
       if (r.gapMonths > 0) {
         const lastEnd = r.picks.map((p: any) => p.end).filter(Boolean).sort().pop();
         const gaps = r.segments.filter((s: any) => !s.rateId).map((s: any) => s.period).join(', ');
-        setText('[data-lic-gap-text]', `${lastEnd ? `Your rate ends ${lastEnd}, so ` : ''}${gaps} ${lastEnd ? 'carries' : 'carry'} no indirect. Pick the next rate if it’s been submitted, or plan a line item transfer or CCR once it’s approved.`);
+        setText('[data-lic-gap-text]', `${lastEnd ? `Your rate ends ${lastEnd}, so ` : ''}${gaps} ${lastEnd ? 'carries' : 'carry'} no indirect. Pick the next rate if it’s been submitted. Otherwise plan a line item transfer or CCR once it’s approved.`);
       }
 
       // Scope rows.
       setText('[data-lic-base-hint]', base
-        ? `Preset to ${base.label.toLowerCase()} (${base.short}), the base in your agreement. Change it only if your agreement says otherwise — the COR sees any difference.`
-        : 'Pick a rate first — its base sets what the rate is applied to.');
+        ? `Preset to ${base.label.toLowerCase()} (${base.short}), the base in your agreement. Change it only if your agreement says otherwise. The COR sees any difference.`
+        : 'Pick a rate first. Its base sets what the rate applies to.');
       indirectScopes.forEach((sc: any) => {
         const row = $(`[data-lic-row="${sc.key}"]`);
         if (!row) return;
@@ -396,7 +470,7 @@ const picked = new Set(config.rateIds ?? []);
         const note = row.querySelector('[data-lic-row-note]');
         if (note) {
           note.textContent = base && on !== preset.includes(sc.key)
-            ? (preset.includes(sc.key) ? `In ${base.short} — left out` : `Outside ${base.short} — added`)
+            ? (preset.includes(sc.key) ? `In ${base.short}, left out` : `Outside ${base.short}, added`)
             : sc.key === 'subcontracts' && config.subawardCap ? `First ${usd(SUBAWARD_CAP)} of each subaward` : '';
         }
       });
@@ -415,7 +489,23 @@ const picked = new Set(config.rateIds ?? []);
       const el = e.target as HTMLElement & { checked?: boolean };
       const scopeKey = el.dataset?.licCat;
       const rateId = el.dataset?.licRatePick;
-      if (scopeKey) {
+      const spanId = el.dataset?.licSpanFrom ?? el.dataset?.licSpanTo;
+      if (spanId) {
+        const row = el.closest('[data-lic-span-row]') as HTMLElement;
+        const from = Number((row.querySelector('[data-lic-span-from]') as any)?.value);
+        const to = Number((row.querySelector('[data-lic-span-to]') as any)?.value);
+        if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+        /* A range typed backwards is read as the vendor meant it. */
+        config.rateSpans = { ...(config.rateSpans ?? {}), [spanId]: { from: Math.min(from, to), to: Math.max(from, to) } };
+        withResolvedIndirect(config);
+      } else if (el.dataset && 'licManual' in el.dataset) {
+        const v = parseFloat(String((el as any).value ?? '').replace(/[^0-9.]/g, ''));
+        const hadRate = config.rateIds.length > 0 || config.manualRate > 0;
+        if (v > 0) { config.manualRate = v / 100; config.manualBase = config.manualBase ?? 'mtdc'; }
+        else delete config.manualRate;
+        withResolvedIndirect(config);
+        if (!hadRate || !config.appliesTo.length) config.appliesTo = scopesForBase(config.base);
+      } else if (scopeKey) {
         const on = !!el.checked;
         config.appliesTo = indirectScopes
           .filter((sc: any) => (sc.key === scopeKey ? on : config.appliesTo.includes(sc.key)))
@@ -427,6 +517,7 @@ const picked = new Set(config.rateIds ?? []);
         config.rateIds = el.checked
           ? [...new Set([...config.rateIds, rateId])]
           : config.rateIds.filter((x: string) => x !== rateId);
+        if (!el.checked && config.rateSpans) delete config.rateSpans[rateId];
         withResolvedIndirect(config);
         if (wasPreset || !config.appliesTo.length) config.appliesTo = scopesForBase(config.base);
       } else {
@@ -435,9 +526,35 @@ const picked = new Set(config.rateIds ?? []);
       render();
     });
 
+    /* A section head in the grid switches its own scope ("Indirect applied",
+       SME review 3.4). The scope stays THIS block's: the grid asks, this applies
+       it, ticks the same boxes the drawer shows, and re-broadcasts. */
+    document.addEventListener('cbf-lib:indirect-scope', (e: any) => {
+      if (document.documentElement.dataset.cbfRole === 'cor') return;
+      const keys: string[] = e.detail?.keys ?? [];
+      const on = !!e.detail?.on;
+      config.appliesTo = indirectScopes
+        .filter((sc: any) => (keys.includes(sc.key) ? on : config.appliesTo.includes(sc.key)))
+        .map((sc: any) => sc.key);
+      keys.forEach((k) => {
+        const box = $(`[data-lic-cat="${k}"]`) as any;
+        if (box) box.checked = on;
+      });
+      render();
+    });
+
     root.addEventListener('click', (e: Event) => {
       const t = e.target as HTMLElement;
       if (t.closest('[data-lic-open]')) dialog?.show();
+      else if (t.closest('[data-lic-more]')) {
+        root.querySelectorAll<HTMLElement>('[data-lic-older]').forEach((row) => { row.hidden = false; });
+        show(t.closest('[data-lic-more]'), false);
+      }
+      else if (t.closest('[data-lic-span-reset]')) {
+        delete config.rateSpans;
+        withResolvedIndirect(config);
+        render();
+      }
       else if (t.closest('[data-lic-done]')) dialog?.close();
       else if (t.closest('[data-lic-reset]')) {
         config.appliesTo = scopesForBase(config.base);
@@ -463,8 +580,33 @@ const picked = new Set(config.rateIds ?? []);
       const openLabel = root.querySelector('[data-lic-open] .esa-button__label');
       if (openLabel) openLabel.textContent = cor ? 'Review the rate…' : 'Configure…';
     };
-    document.addEventListener('cbf-role:change', applyLens);
+    document.addEventListener('cbf-role:change', () => { applyLens(); render(); });
     applyLens();
+
+    /* A vendor with no rate record never sees the indirect option (SME review,
+       3.4): the block hides itself (see the style) and broadcasts a config with
+       nothing picked, so the grid and the rail drop their indirect lines. */
+    let onFile: any = null;
+    const applyRatesOnFile = (repaint: boolean) => {
+      const none = document.documentElement.dataset.cbfRates === 'none';
+      setRatesOnFile(!none);
+      if (none && !onFile) {
+        onFile = { rateIds: [...config.rateIds], manualRate: config.manualRate, rateSpans: config.rateSpans };
+        config.rateIds = [];
+        delete config.manualRate;
+        delete config.rateSpans;
+        dialog?.close?.();
+      } else if (!none && onFile) {
+        config.rateIds = onFile.rateIds;
+        if (onFile.manualRate) config.manualRate = onFile.manualRate;
+        if (onFile.rateSpans) config.rateSpans = onFile.rateSpans;
+        onFile = null;
+      } else return;
+      withResolvedIndirect(config);
+      if (repaint) render();
+    };
+    document.addEventListener('cbf-rates:change', () => applyRatesOnFile(true));
+    applyRatesOnFile(false);
 
     if (BLANK) {
       root.querySelectorAll<any>('[data-lic-rate-pick], [data-lic-cat]').forEach((b) => { b.checked = false; });
@@ -529,6 +671,16 @@ const picked = new Set(config.rateIds ?? []);
     color: var(--color-content-default-secondary);
     max-inline-size: 68ch;
   }
+  .cbf-lic__manual { max-inline-size: 24rem; }
+  .cbf-lic__span { --align: end; }
+  /* Its rows hold month menus, which open past the box. */
+  .cbf-lic__picker[data-lic-spans] { overflow: visible; }
+  .cbf-lic__span-name { flex: 1 0 100%; }
+  .cbf-lic__span :global(esa-select) { flex: 1 1 9rem; }
+  /* No rate on file: the vendor never sees the indirect option. */
+  :global(html[data-cbf-rates='none']) .cbf-lic { display: none; }
+  /* The list frame sets display on its rows, which would beat the UA rule. */
+  .cbf-lic__row[hidden] { display: none; }
 
   /* ── The applicability picker ──
      A divided list frame: ecology has no list/table lego, and the rows themselves
@@ -549,6 +701,15 @@ const picked = new Set(config.rateIds ?? []);
   }
   .cbf-lic__row:first-child {
     border-block-start: none;
+  }
+  /* Let the label column take the slack and shrink, so the status badge / amount
+     stays pinned right instead of .repel wrapping it under a long hint line. */
+  .cbf-lic__row > .stack {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+  .cbf-lic__row > :global(.esa-badge) {
+    flex: none;
   }
   /* Out-of-scope rows read as a neutral sunken band inline with the content —
      never a colored left border. */
@@ -592,6 +753,19 @@ const picked = new Set(config.rateIds ?? []);
      first line of each esa-stat, and they are what the equation is about. */
   .cbf-lic__equation {
     --align: flex-start;
+  }
+  /* base × rate = indirect must read as ONE line — as a wrapping .cluster the
+     result fell to its own row in the 520px drawer, orphaning the `=` and making
+     the footer a third of the panel. Five fixed tracks keep it on one line down
+     to phone width; the stat values step down another rung to fit. */
+  .cbf-lic__equation.cluster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: var(--spacing-300);
+  }
+  .cbf-lic__equation .cbf-lic__num {
+    --stat-value-size: var(--font-size-400);
+    min-inline-size: 0;
   }
   .cbf-lic__op {
     font-size: var(--font-size-400);

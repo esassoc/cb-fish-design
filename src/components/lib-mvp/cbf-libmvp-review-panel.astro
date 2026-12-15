@@ -48,7 +48,7 @@
  * there, so no esa-* markup is rebuilt as strings.
  *
  * bcn-lego-checked: every element here is a lego — panel = esa-card, status and
- * severity = esa-badge, counts = esa-stat, decisions and jumps = esa-button
+ * severity = esa-badge, decisions and jumps = esa-button
  * (href for the child-page link), "Mark addressed" = esa-checkbox, the approved
  * and with-BPA states = esa-alert-box, the no-marks state = esa-empty-state. I
  * walked the catalog (ls node_modules/@esa/ecology/src/components/): there is no
@@ -59,7 +59,6 @@
 import EsaCard from '@esa/ecology/esa-card.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
-import EsaStat from '@esa/ecology/esa-stat.astro';
 import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
 import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
 import { contract } from '../../data/lib-mvp.mjs';
@@ -68,15 +67,13 @@ import {
   severityMeta,
   reviewMeta,
   seedReview,
-  reviewCounts,
-  statusText,
   statusBadge,
+  reviewSummary,
 } from '../../data/lib-mvp-review.mjs';
 
 // SSR renders the seeded review's header; the script re-renders everything from
 // sessionStorage on mount.
 const review = seedReview();
-const counts = reviewCounts(review);
 const badge = statusBadge(review);
 ---
 
@@ -90,7 +87,9 @@ const badge = statusBadge(review);
   <EsaCard variant="outlined">
     <div class="stack" data-gap="lg">
       {/* ── Who this is, where it stands ─────────────────────────────────── */}
-      <header class="cbf-lmrp__head repel" data-gap="md">
+      {/* One line says where it stands and what's left. The old setup text,
+          three counters and "n of n outstanding" all restated the list below. */}
+      <header class="cbf-lmrp__head">
         <div class="stack" data-gap="2xs">
           <div class="cluster" data-gap="xs">
             <h2 id="cbf-lmrp-title" class="typography-heading-md" data-rp-title>
@@ -100,23 +99,7 @@ const badge = statusBadge(review);
               <EsaBadge value={badge.value} variant={badge.variant} size="sm" />
             </span>
           </div>
-          <p class="cbf-lmrp__status typography-body-md" data-rp-status>{statusText(review, 'vendor')}</p>
-          <p class="cbf-lmrp__meta typography-body-sm" data-rp-meta>
-            Submitted {reviewMeta.submittedOn} by {reviewMeta.vendorContact} · reviewer {reviewMeta.reviewer},
-            {reviewMeta.reviewerRole} · one review covers this LIB and every subcontract LIB
-          </p>
-        </div>
-
-        <div class="cbf-lmrp__counts cluster" data-gap="lg">
-          <div class="cbf-lmrp__num">
-            <EsaStat value={String(counts.required)} label="Changes required" sub="must be fixed" />
-          </div>
-          <div class="cbf-lmrp__num">
-            <EsaStat value={String(counts.questions)} label="Questions" sub="must be answered" />
-          </div>
-          <div class="cbf-lmrp__num">
-            <EsaStat value={`${counts.addressed}/${counts.total}`} label="Addressed" sub="by the vendor" />
-          </div>
+          <p class="cbf-lmrp__status typography-body-md" data-rp-status>{reviewSummary(review, 'vendor')}</p>
         </div>
       </header>
 
@@ -145,14 +128,7 @@ const badge = statusBadge(review);
 
       {/* ── The marks ─────────────────────────────────────────────────────── */}
       <div class="stack" data-gap="sm">
-        <div class="repel" data-gap="sm">
-          <h3 class="typography-title">Marked lines</h3>
-          <span class="cbf-lmrp__count typography-body-sm" role="status" data-rp-outstanding>
-            {counts.outstanding} of {counts.total} outstanding
-          </span>
-        </div>
-
-        <ul class="cbf-lmrp__list stack" data-gap="xs" data-rp-list></ul>
+        <ul class="cbf-lmrp__list stack" data-gap="xs" data-rp-list aria-label="Marked lines"></ul>
 
         <div data-rp-empty hidden>
           <EsaEmptyState
@@ -178,8 +154,6 @@ const badge = statusBadge(review);
         </div>
       </div>
 
-      {/* ── What the vendor does next ────────────────────────────────────── */}
-      <p class="cbf-lmrp__next typography-body-sm" data-rp-role="vendor" data-rp-next></p>
     </div>
   </EsaCard>
 
@@ -210,9 +184,12 @@ const badge = statusBadge(review);
           </span>
         </div>
 
-        <p class="cbf-lmrp__reason typography-body-sm" data-rp-reason></p>
-        <p class="cbf-lmrp__note typography-body-md" data-rp-note></p>
-        <p class="cbf-lmrp__by typography-body-sm" data-rp-by></p>
+        {/* The reason leads the note. No author / date row: every mark in a
+            review is the one COR's, already named in the summary line. */}
+        <p class="cbf-lmrp__note typography-body-md">
+          <span class="cbf-lmrp__reason" data-rp-reason></span>
+          <span data-rp-note></span>
+        </p>
       </div>
 
       <div class="cbf-lmrp__item-actions cluster" data-gap="2xs">
@@ -245,7 +222,7 @@ const badge = statusBadge(review);
     loadReview,
     saveReview,
     reviewCounts,
-    statusText,
+    reviewSummary,
     statusBadge,
     isAddressed,
     canApprove,
@@ -337,9 +314,8 @@ const badge = statusBadge(review);
       li.dataset.addressed = String(done);
       setText($('[data-rp-line]', li), d.label);
       setText($('[data-rp-cat]', li), d.where);
-      setText($('[data-rp-reason]', li), reasonLabel(f.reason));
+      setText($('[data-rp-reason]', li), reasonLabel(f.reason) + '.');
       setText($('[data-rp-note]', li), f.note || 'No note written.');
-      setText($('[data-rp-by]', li), `${f.author} · ${f.date}`);
 
       const child = d.budget !== 'main';
       show($('[data-rp-goto]', li), !child);
@@ -382,15 +358,6 @@ const badge = statusBadge(review);
       return 'No required changes are open — you can approve, or return the budget with your questions.';
     };
 
-    const vendorNext = (counts: any) => {
-      if (review.status === 'approved') return 'Nothing further is needed on this budget.';
-      if (review.status === 'in-review') return 'Nothing is needed from you until BPA returns or approves the budget.';
-      if (review.status === 'draft') return 'Submit the budget from the reconciliation rail once every check passes.';
-      return counts.openRequired === 0
-        ? 'Every required change is addressed. Resubmit the budget from the reconciliation rail.'
-        : `Fix each marked line, then mark it addressed. You can resubmit once ${plural(counts.openRequired, 'required change')} ${counts.openRequired === 1 ? 'is' : 'are'} addressed.`;
-    };
-
     const render = () => {
       const counts = reviewCounts(review);
       const r = role();
@@ -399,14 +366,7 @@ const badge = statusBadge(review);
       root.dataset.status = review.status;
       setBadge($('[data-rp-badge]'), badge.value, badge.variant);
       setText($('[data-rp-title]'), r === 'cor' ? 'Your review of this budget' : 'BPA review of this budget');
-      setText($('[data-rp-status]'), statusText(review, r));
-      show($('[data-rp-meta]'), review.status !== 'draft');
-
-      const stats = $$('.cbf-lmrp__counts .esa-stat__value');
-      if (stats[0]) stats[0].textContent = String(counts.required);
-      if (stats[1]) stats[1].textContent = String(counts.questions);
-      if (stats[2]) stats[2].textContent = `${counts.addressed}/${counts.total}`;
-      setText($('[data-rp-outstanding]'), `${counts.outstanding} of ${counts.total} outstanding`);
+      setText($('[data-rp-status]'), reviewSummary(review, r));
 
       renderList();
 
@@ -417,8 +377,6 @@ const badge = statusBadge(review);
       setDisabled($('[data-rp-approve]'), !canApprove(review));
       setDisabled($('[data-rp-return]'), !withCor || counts.total === 0);
       setText($('[data-rp-decide-note]'), decideNote(counts));
-
-      setText($('[data-rp-next]'), vendorNext(counts));
     };
 
     /** Save, repaint, and tell the grid and the rail. */
@@ -503,18 +461,11 @@ const badge = statusBadge(review);
   .cbf-lmrp[data-status='approved'] [data-rp-when='approved'] { display: block; }
 
   /* ── Head ─────────────────────────────────────────────────────────────── */
-  .cbf-lmrp__head { --align: flex-start; }
-  .cbf-lmrp__status { color: var(--color-content-default); max-inline-size: 72ch; }
-  .cbf-lmrp__meta { color: var(--color-content-default-secondary); }
-  .cbf-lmrp__counts { --align: flex-end; }
-  /* Supporting figures inside a strip — a step down from the page-hero stat. */
-  .cbf-lmrp__num { --stat-value-size: var(--font-size-500); }
-  .cbf-lmrp__num :global(.esa-stat__value) { font-variant-numeric: tabular-nums; }
+  .cbf-lmrp__status { color: var(--color-content-default); font-variant-numeric: tabular-nums; text-wrap: pretty; }
 
   .cbf-lmrp__howto { color: var(--color-content-default-secondary); max-inline-size: 76ch; }
 
   /* ── The marks ────────────────────────────────────────────────────────── */
-  .cbf-lmrp__count { color: var(--color-content-default-secondary); font-variant-numeric: tabular-nums; }
   .cbf-lmrp__list { list-style: none; margin: 0; padding: 0; }
 
   .cbf-lmrp__item {
@@ -548,9 +499,8 @@ const badge = statusBadge(review);
   .cbf-lmrp__line { font-weight: var(--typography-font-weight-semibold); color: var(--color-content-default); }
   .cbf-lmrp__sep { color: var(--color-content-default-tertiary); }
   .cbf-lmrp__cat { color: var(--color-content-default-secondary); }
-  .cbf-lmrp__reason { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-medium); }
+  .cbf-lmrp__reason { color: var(--color-content-default); font-weight: var(--typography-font-weight-semibold); }
   .cbf-lmrp__note { color: var(--color-content-default); max-inline-size: 76ch; }
-  .cbf-lmrp__by { color: var(--color-content-default-secondary); }
 
   /* ── Decisions ────────────────────────────────────────────────────────── */
   .cbf-lmrp__decide {
@@ -559,7 +509,6 @@ const badge = statusBadge(review);
     border-block-start: 1px solid var(--color-border-default-subtle);
   }
   .cbf-lmrp__decide-note { color: var(--color-content-default-secondary); max-inline-size: 60ch; }
-  .cbf-lmrp__next { color: var(--color-content-default-secondary); }
 
   /* Layout primitives set display:flex, which would beat the UA [hidden] rule. */
   .cbf-lmrp [hidden] { display: none !important; }

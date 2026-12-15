@@ -1,7 +1,7 @@
 ---
-// /lib-entry — the vendor's Line Item Budget entry screen, living as the LIB tab
-// inside the CBFish contract shell so it reads as a native contract tab rather
-// than a form floating on its own page.
+// /lib-entry — the vendor's Line Item Budget entry screen, living as a page of the
+// contract (SOW › Line item budget) under the contract header, so it reads as one
+// of the contract's own pages rather than a form floating on its own.
 //
 // The design claim this screen makes: a LIB is a WEB OF CROSS-LINE DEPENDENCIES
 // (fringe follows salary; a cell-phone line's months follow a position's staffing
@@ -15,102 +15,156 @@
 // engine in src/data/lib-entry.mjs. The components talk over three document
 // events: cbf-lib:totals (grid → rail), cbf-lib:indirect-config (config → grid,
 // rail).
-import BaseLayout from '../layouts/BaseLayout.astro';
-import CbfPublicNav from '../components/shared/cbf-public-nav.astro';
-import CbfContractShell from '../components/contract-shell/cbf-contract-shell.astro';
-import CbfContractStateSwitch from '../components/contract-shell/cbf-contract-state-switch.astro';
-import CbfContractNavSwitch from '../components/contract-shell/cbf-contract-nav-switch.astro';
-import EsaContainer from '@esa/ecology/esa-container.astro';
-import CbfPrototypeStrip from '../components/shared/cbf-prototype-strip.astro';
+import CbfContractFrame from '../components/contract-nav/cbf-contract-frame.astro';
+import CbfRecordPageTitle from '../components/contract-nav/cbf-record-page-title.astro';
 import CbfRoleSwitch from '../components/shared/cbf-role-switch.astro';
+import CbfLensSwitch from '../components/shared/cbf-lens-switch.astro';
 import CbfLibViewSwitch from '../components/lib-entry/cbf-lib-view-switch.astro';
 import CbfLibDemoControls from '../components/lib-entry/cbf-lib-demo-controls.astro';
 import CbfLibReviewPanel from '../components/lib-entry/cbf-lib-review-panel.astro';
 import CbfLibIndirectConfig from '../components/lib-entry/cbf-lib-indirect-config.astro';
 import CbfLibCostTable from '../components/lib-entry/cbf-lib-cost-table.astro';
 import CbfLibReconcileRail from '../components/lib-entry/cbf-lib-reconcile-rail.astro';
-import CbfLibAllocSheet from '../components/lib-entry/cbf-lib-alloc-sheet.astro';
 import CbfLibStandardRateDialog from '../components/lib-entry/cbf-lib-standard-rate-dialog.astro';
 import CbfLibCodeSummary from '../components/lib-entry/cbf-lib-code-summary.astro';
 import CbfLibImportDialog from '../components/lib-entry/cbf-lib-import-dialog.astro';
 import CbfLibCopyDialog from '../components/lib-entry/cbf-lib-copy-dialog.astro';
+import CbfLibSettings from '../components/lib-entry/cbf-lib-settings.astro';
+import CbfLibStart from '../components/lib-entry/cbf-lib-start.astro';
+import CbfLibChangePanel from '../components/lib-entry/cbf-lib-change-panel.astro';
+import { withBase } from '../lib/base';
+import { VARIANTS } from '../data/contract-nav-v4.mjs';
+import { FRINGE_MODES, RATE_FILE_MODES } from '../data/lib-entry.mjs';
+import { LIB_DEFAULT_STAGE, LIB_NAV_ROLES, LIB_PAGE, LIB_RECORD, LIB_STAGES, LIB_STAGE_KEY, libTabs } from '../data/lib-entry-nav.mjs';
+
+// The header is the contract header nav's round 6 ("Phases"), tried here first: the
+// other LIB screens and cbf-contract-shell's pages still carry the tabbed shell.
+// The menus' other pages are the nav prototype's own (/contract-nav/v4/…).
+const tabs = libTabs(withBase('/lib-entry'));
+const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
 ---
 <!-- manifest:
-  layout: esa-container > cbf-prototype-strip + cbf-contract-shell > sidebar(end)
+  layout: cbf-contract-frame > page title + sidebar(end)
   sections:
-    - nav                -> cbf-public-nav             (shared)
-    - prototype strip    -> cbf-prototype-strip        (shared — the dashed frame the three devices below sit in)
-    - entry model switch -> cbf-lib-view-switch        (prototype device: grid ⇄ side sheet ⇄ wizard)
+    - contract frame     -> cbf-contract-frame         (site nav, record card with the round 6 "Phases" header:
+                                                        crumbs, identity + status, phase line, menus + find page;
+                                                        floating prototype controls)
+    - entry model switch -> cbf-lib-view-switch        (prototype device: grid ⇄ spreadsheet)
     - demo controls      -> cbf-lib-demo-controls      (prototype device: reset to / clear the sample budget)
     - role lens          -> cbf-role-switch            (shared — prototype device: vendor ⇄ BPA COR)
-    - contract state     -> cbf-contract-state-switch  (prototype device: whose turn it is on the contract)
-    - contract shell     -> cbf-contract-shell         (shared — breadcrumb + Go to, header, tabs; Budget › Line item budget)
-    - review             -> cbf-lib-review-panel       (COR console / vendor change list + the decision)
-    - indirect block     -> cbf-lib-indirect-config    (rate, reference doc, dates, applicability picker)
+    - stage lens         -> cbf-lens-switch            (shared — prototype device: where the contract is in its life)
+    - fringe lens        -> cbf-lens-switch            (shared — prototype device: benefit categories ⇄ percent per position ⇄ none)
+    - page title         -> cbf-record-page-title      (SOW over "Line item budget")
+    - start              -> cbf-lib-start              (an empty budget: copy last year's, import a spreadsheet, or start blank)
+    - changes            -> cbf-lib-change-panel       (change request vs the approved version, or a renewal vs last year's;
+                                                        the way into a change request from an approved budget)
+    - review             -> cbf-lib-review-panel      (COR console / vendor change list + the decision)
     - cost grid          -> cbf-lib-cost-table         (5 line shapes, 10 categories, inline entry, dependencies,
                                                         per-line COR marks, read-only COR lens, accounting codes)
+    - indirect block     -> cbf-lib-indirect-config    (under the grid: rate, reference doc, dates, applicability picker)
     - code summary       -> cbf-lib-code-summary       (direct cost by the vendor's accounting code + filter)
     - reconciliation     -> cbf-lib-reconcile-rail     (running total vs Contract Value, submit gate, COR notes)
     - import dialog      -> cbf-lib-import-dialog      (Excel/CSV path into the same grid)
-    - copy dialog        -> cbf-lib-copy-dialog        (copy a section's lines from another contract of the same org)
+    - copy dialog        -> cbf-lib-copy-dialog        (copy a section's lines, or a whole budget, from another contract of the same org)
+    - budget settings    -> cbf-lib-settings           (the one place the budget is configured: fringe method and default
+                                                        rate, capitalization threshold, the way to the indirect rate)
 -->
-<BaseLayout title="Line item budget entry — Columbia Basin Fish &amp; Wildlife Program">
-  <CbfPublicNav />
+<CbfContractFrame
+  tabs={tabs}
+  ends={tabs.map((t) => t.key)}
+  header="phases"
+  stages={LIB_STAGES}
+  base={withBase('/contract-nav/v4')}
+  current={LIB_PAGE.slug}
+  crumbs={[{ label: LIB_PAGE.label }]}
+  title="Line item budget entry"
+  record={LIB_RECORD}
+  views={[]}
+  activeView={VARIANTS.v4.view}
+  note="One line item budget, seen by the vendor who enters it and the BPA COR who reviews it. Contract dates and status are mock."
+>
+  <Fragment slot="controls">
+    <CbfLibViewSwitch active="grid" />
+    <CbfLibDemoControls />
+    <CbfRoleSwitch roles={LIB_NAV_ROLES} />
+    {/* The three shapes of fringe the SME review confirmed (3.3), one at a time. */}
+    <CbfLensSwitch
+      options={FRINGE_MODES}
+      label="Fringe shown as"
+      attr="cbf-fringe"
+      param="fringe"
+      storageKey="cbf-lib-fringe"
+      event="cbf-fringe:change"
+      initial="categories"
+    />
+    {/* A vendor with no rate record never sees the indirect option (3.4). */}
+    <CbfLensSwitch
+      options={RATE_FILE_MODES}
+      label="Indirect rates"
+      attr="cbf-rates"
+      param="rates"
+      storageKey="cbf-lib-rates"
+      event="cbf-rates:change"
+      initial="on-file"
+    />
+    <CbfLensSwitch
+      options={LIB_STAGES.map((st) => ({ key: st.key, label: st.label }))}
+      label="Contract stage"
+      attr="cbf-stage"
+      param="stage"
+      storageKey={LIB_STAGE_KEY}
+      event="cbf-stage:change"
+      initial={LIB_DEFAULT_STAGE}
+    />
+  </Fragment>
 
-  <main class="cbf-page">
-    <EsaContainer maxWidth="1920px">
-      <!-- Everything a presenter needs and CBFish would never ship, in one dashed
-           frame: which of the three entry models you are looking at, the reset /
-           clear pair, and the lens — one budget, two people, both server-rendered
-           with whichever role is selected revealed. -->
-      <CbfPrototypeStrip note="One line item budget, seen by the vendor who enters it and the BPA COR who reviews it.">
-        <CbfLibViewSwitch active="grid" />
-        <CbfLibDemoControls />
-        <CbfRoleSwitch />
-        <CbfContractStateSwitch />
-        <CbfContractNavSwitch />
-      </CbfPrototypeStrip>
+  <div class="cbf-page stack" data-gap="lg">
+    <CbfRecordPageTitle section={sowLabel} title={LIB_PAGE.label} />
 
-      <CbfContractShell contract="lib" tab="budget" child="lib">
+    <!-- The rail sits beside the grid and stays with it as the vendor scrolls:
+         the running total is what they watch while they type. -->
+    <div class="sidebar" data-side="end" data-gap="lg">
+      <aside class="cbf-lib-entry__rail">
+        <CbfLibReconcileRail />
+      </aside>
+      <div class="stack" data-gap="lg">
+        <!-- The review sits ABOVE the money: for the vendor it is the work
+             list that decides what to change before resubmitting, and for
+             the COR it is the console they mark from. Either way it is the
+             first thing on the screen that asks something of you. -->
+        <!-- An empty budget opens on where its lines come from, not on an empty grid. -->
+        <CbfLibStart />
+        <!-- What this version changes: a change request against the approved
+             budget, or a renewal against last year's. Above the review because
+             it is what the review is OF. -->
+        <CbfLibChangePanel />
+        <CbfLibReviewPanel />
+        <CbfLibCostTable heading="" lede="" />
+        <!-- Indirect is a charge ON the direct costs, so it sits at the bottom of
+             the budget, under the sections it is applied to (SME review, 3.4). -->
+        <CbfLibIndirectConfig />
+        <CbfLibCodeSummary />
+      </div>
+    </div>
+  </div>
 
-        <!-- The rail sits beside the grid and stays with it as the vendor scrolls:
-             the running total is what they watch while they type. -->
-        <div class="sidebar" data-side="end" data-gap="lg">
-          <aside class="cbf-lib-entry__rail">
-            <CbfLibReconcileRail />
-          </aside>
-          <div class="stack" data-gap="lg">
-            <!-- The review sits ABOVE the money: for the vendor it is the work
-                 list that decides what to change before resubmitting, and for
-                 the COR it is the console they mark from. Either way it is the
-                 first thing on the screen that asks something of you. -->
-            <CbfLibReviewPanel />
-            <CbfLibIndirectConfig />
-            <CbfLibCostTable />
-            <CbfLibCodeSummary />
-          </div>
-        </div>
-      </CbfContractShell>
-    </EsaContainer>
-  </main>
-
-  <CbfLibAllocSheet />
   <!-- Claiming a published travel rate — confirmed here, never typed on the row. -->
   <CbfLibStandardRateDialog />
   <!-- The workbook path in — opened by the grid header, lands lines in the grid. -->
   <CbfLibImportDialog />
   <!-- Copying lines in from another of the organization's contracts — opened by a section's menu. -->
   <CbfLibCopyDialog />
+  <!-- Everything the budget is configured with, behind the grid toolbar's "Budget settings". -->
+  <CbfLibSettings />
 
   <esa-snackbar-container data-snackbar></esa-snackbar-container>
 
   <script>
     import '@esa/ecology/esa-snackbar-container';
   </script>
-</BaseLayout>
+</CbfContractFrame>
 
 <style>
-  .cbf-page { padding-block: var(--spacing-600) var(--spacing-800); }
   /* The rail column: narrow enough to leave the grid room, wide enough to hold
      the gate checklist without wrapping every detail line.
 
@@ -149,9 +203,7 @@ import CbfLibCopyDialog from '../components/lib-entry/cbf-lib-copy-dialog.astro'
     .cbf-page :global(.sidebar[data-side='end'] > :first-child) { order: 0; }
   }
   /* esa-popover and esa-dropdown-menu position absolutely and cannot escape a
-     clipping ancestor; cbf-app-panel clips (rounded-corner card). Let the panel
-     overflow on THIS page only, so the per-row allocation popovers and the
-     add-line shape menus show in full. Page-scoped — /search and /publications
-     keep their clipping. */
-  .cbf-page :global(.cbf-app-panel) { overflow: visible; }
+     clipping ancestor. cbf-contract-frame already opens its panel with
+     overflow="visible", so the per-row allocation popovers and the add-line
+     shape menus show in full. */
 </style>

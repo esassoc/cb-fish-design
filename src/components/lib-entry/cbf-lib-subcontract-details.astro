@@ -58,9 +58,13 @@ const title = parent?.label || 'New subcontract';
   <header class="repel cbf-lsd__head" data-gap="md">
     <div class="stack" data-gap="2xs">
       <h1 class="typography-heading-md cbf-lsd__title">Subcontract: {title}</h1>
+      {/* The same on every subcontract, filled from the contract (SME review, 3.11). */}
       <p class="cbf-lsd__meta">
-        On contract {contract.number}’s LIB as one line · No indirect rate ·
-        No work-element split — the contract’s line carries it
+        {contract.fiscalYear} · Project {contract.project} · Contract {contract.number} ·
+        {' '}{contract.periodStart}–{contract.periodEnd}
+      </p>
+      <p class="cbf-lsd__meta">
+        One line on the contract’s LIB · <span data-lsd-indirect-note>No indirect rate</span>
       </p>
       <a class="cbf-lsd__back" href={withBase('/lib-entry')}>Back to the contract’s LIB</a>
     </div>
@@ -78,7 +82,7 @@ const title = parent?.label || 'New subcontract';
 
   {/* ── What still blocks it, said once ── */}
   <div data-lsd-issues-wrap hidden>
-    <EsaAlertBox variant="warning" title="Before BPA can review this subcontract">
+    <EsaAlertBox variant="warning" title="Fix these before BPA can review this subcontract">
       <ul class="cbf-lsd__issues stack" data-gap="2xs" data-lsd-issues></ul>
     </EsaAlertBox>
   </div>
@@ -96,9 +100,20 @@ const title = parent?.label || 'New subcontract';
       <div class="stack" data-gap="md">
         <div class="stack" data-gap="sm" data-lsd-estimator>
           <h2 class="cbf-lsd__h2">Who prepared the budget</h2>
-          <p class="cbf-lsd__body">Someone who could credibly bid the work — an engineer or a general contractor, for example.</p>
+          <p class="cbf-lsd__body">Someone who could credibly bid the work, such as an engineer or a general contractor.</p>
           <esa-text-field data-lsd-field="estimatorName" size="md" label="Name"></esa-text-field>
           <esa-text-field data-lsd-field="estimatorBasis" size="md" label="Role and basis for the budget" placeholder="e.g. Civil engineer, priced from 2026 bids"></esa-text-field>
+        </div>
+
+        {/* Often unknown at budget time — bid out, or an engineer's estimate. */}
+        <div class="stack" data-gap="sm">
+          <h2 class="cbf-lsd__h2">Subcontractor</h2>
+          <esa-select data-lsd-vendor size="md" label="Vendor"
+            help-text="Leave blank if the work isn’t awarded yet. A vendor with an indirect rate on file brings that rate with it."></esa-select>
+          <p class="cbf-lsd__body" data-lsd-vendor-note></p>
+          <esa-textarea data-lsd-field="supports" size="md" rows="2" auto-resize
+            label="Work elements this subcontract supports"
+            placeholder="e.g. B (157) and E (60)"></esa-textarea>
         </div>
 
         <div class="stack" data-gap="sm">
@@ -153,7 +168,7 @@ const title = parent?.label || 'New subcontract';
 
   <template data-lsd-bid-tpl>
     <tr>
-      <td><esa-text-field data-k="bidder" size="sm" placeholder="Bidder"></esa-text-field></td>
+      <td><esa-text-field data-k="bidder" size="sm" placeholder="Company name"></esa-text-field></td>
       <td class="cbf-lsd__amt"><esa-text-field data-k="amount" size="sm" prefix="$" inputmode="decimal"></esa-text-field></td>
       <td class="cbf-lsd__act"><span data-lsd-edit><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove bid" data-lsd-remove-bid /></span></td>
     </tr>
@@ -166,7 +181,9 @@ const title = parent?.label || 'New subcontract';
   import '@esa/ecology/esa-checkbox';
   import '@esa/ecology/esa-textarea';
   import '@esa/ecology/esa-file-upload';
+  import '@esa/ecology/esa-select';
   import {
+    SUB_VENDORS, subVendor, budgetRules, indirectConfig, indirectScopes, withResolvedIndirect, pct,
     subcontractSheets,
     SUB_TYPES,
     subTypeOf,
@@ -224,6 +241,40 @@ const title = parent?.label || 'New subcontract';
       paintWinnerOptions();
     };
 
+    /* The child keeps an indirect block, driven by ITS vendor: a selected vendor
+       with a rate on file prices indirect on the child's own costs; no vendor,
+       or one with no rate, carries none (SME review, 3.11). */
+    let indirect = 0;
+    /* Which of the child's sections the rate reaches — every one to start, then
+       whatever the section heads' "Indirect applied" toggles say. */
+    let scope: string[] = indirectScopes.map((sc: any) => sc.key);
+    const sendIndirect = () => {
+      const v = subVendor(sheet.vendor);
+      const cfg: any = { ...indirectConfig, rateIds: [], appliesTo: v.rate ? [...scope] : [] };
+      delete cfg.manualRate;
+      if (v.rate) Object.assign(cfg, { manualRate: v.rate, manualLabel: v.rateLabel });
+      document.dispatchEvent(new CustomEvent('cbf-lib:indirect-config', { detail: { config: withResolvedIndirect(cfg) } }));
+    };
+    document.addEventListener('cbf-lib:indirect-scope', (e: any) => {
+      if (cor()) return;
+      const keys: string[] = e.detail?.keys ?? [];
+      scope = indirectScopes.map((sc: any) => sc.key)
+        .filter((k: string) => (keys.includes(k) ? !!e.detail?.on : scope.includes(k)));
+      sendIndirect();
+    });
+    const applyVendor = () => {
+      const v = subVendor(sheet.vendor);
+      budgetRules.indirect = !!v.rate;
+      scope = indirectScopes.map((sc: any) => sc.key);
+      if (!v.rate) indirect = 0;
+      sendIndirect();
+      setText(q('[data-lsd-indirect-note]'), v.rate ? `Indirect at ${pct(v.rate)} (${v.rateLabel})` : 'No indirect rate');
+      setText(q('[data-lsd-vendor-note]'), !v.key
+        ? 'No vendor yet, so no indirect rate applies.'
+        : v.rate ? `${v.label} has ${v.rateLabel} on file at ${pct(v.rate)}. It applies to this subcontract’s costs. Switch it off for a section from that section’s heading.`
+        : `${v.label} has no indirect rate on file, so none is charged.`);
+    };
+
     const paint = () => {
       const itemized = subItemized(sheet);
       show(grid, itemized);
@@ -242,11 +293,12 @@ const title = parent?.label || 'New subcontract';
         setText(fileName, sheet.bids.file ? `Attached: ${sheet.bids.file}` : '');
       }
 
-      setText(q('[data-lsd-project]'), usd(subProjectTotal(sheet, lines)));
+      const extra = itemized ? indirect : 0;
+      setText(q('[data-lsd-project]'), usd(subProjectTotal(sheet, lines) + extra));
       setText(q('[data-lsd-project-label]'), itemized
         ? (sheet.costShare?.on ? 'Whole project total' : 'Subcontract total')
         : 'Winning bid');
-      setText(q('[data-lsd-line]'), usd(subLineAmount(sheet, lines)));
+      setText(q('[data-lsd-line]'), usd(subLineAmount(sheet, lines) + (sheet.costShare?.on ? 0 : extra)));
       setText(q('[data-lsd-line-label]'), sheet.costShare?.on ? 'BPA’s share, on the contract’s LIB' : 'On the contract’s LIB');
 
       const errors = subSheetIssues(sheet, lines);
@@ -261,7 +313,7 @@ const title = parent?.label || 'New subcontract';
     /* The COR reads; the vendor edits. */
     const paintRole = () => {
       const ro = cor();
-      qa('esa-text-field, esa-checkbox, esa-textarea, esa-file-upload').forEach((el: any) => { el.disabled = ro; });
+      qa('esa-text-field, esa-checkbox, esa-textarea, esa-file-upload, esa-select').forEach((el: any) => { el.disabled = ro; });
       /* esa-radio-group has no disabled property — inert its wrapper instead. */
       qa('[data-lsd-type-wrap], [data-lsd-winner-wrap]').forEach((el) => { (el as any).inert = ro; });
       qa('[data-lsd-edit]').forEach((el) => show(el, !ro));
@@ -286,14 +338,24 @@ const title = parent?.label || 'New subcontract';
       renderBids();
       paintRole();
     });
+    customElements.whenDefined('esa-select').then(() => {
+      const el: any = q('[data-lsd-vendor]');
+      if (!el) return;
+      el.options = SUB_VENDORS.map((v: any) => ({ label: v.label, value: v.key || 'none' }));
+      el.value = sheet.vendor || 'none';
+      requestAnimationFrame(applyVendor);
+    });
     customElements.whenDefined('esa-textarea').then(() => {
       const el: any = q('[data-lsd-field="reason"]');
       if (el) el.value = sheet.bids?.reason ?? '';
+      const sup: any = q('[data-lsd-field="supports"]');
+      if (sup) sup.value = sheet.supports ?? '';
     });
     paint();
 
     document.addEventListener('cbf-lib:totals', (e: any) => {
       if (Array.isArray(e.detail?.lines)) lines = e.detail.lines;
+      if (typeof e.detail?.indirect === 'number') indirect = budgetRules.indirect ? e.detail.indirect : 0;
       paint();
     });
     document.addEventListener('cbf-role:change', paintRole);
@@ -302,7 +364,11 @@ const title = parent?.label || 'New subcontract';
     const onEdit = (e: any) => {
       const el = e.target as HTMLElement;
       const value = (el as any).value ?? e.detail?.value ?? '';
-      if (el.matches('[data-lsd-type]')) {
+      if (el.matches('[data-lsd-vendor]')) {
+        if (e.type !== 'change') return;
+        sheet.vendor = value === 'none' ? '' : String(value);
+        applyVendor();
+      } else if (el.matches('[data-lsd-type]')) {
         if (e.type !== 'change' || !value) return;
         sheet.type = value;
       } else if (el.matches('[data-lsd-costshare]')) {
@@ -320,6 +386,7 @@ const title = parent?.label || 'New subcontract';
         else if (f === 'estimatorBasis') sheet.estimator.basis = String(value);
         else if (f === 'engineerEstimate') sheet.bids.engineerEstimate = numOrNull(value);
         else if (f === 'reason') sheet.bids.reason = String(value);
+        else if (f === 'supports') sheet.supports = String(value);
       } else if ((el.dataset as any)?.k) {
         const b = sheet.bids.entries.find((x: any) => x.id === (el.closest('tr[data-bid]') as HTMLElement | null)?.dataset.bid);
         if (!b) return;

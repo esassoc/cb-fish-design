@@ -95,22 +95,20 @@ import { ROLE_KEY } from '../data/lib-mvp-review.mjs';
      the grid less than that, the table bursts its column and paints its Amount
      column and add-line buttons UNDER the rail.
 
-     TODO(lib-mvp): re-measure. 85.5rem is /lib-entry's floor (~1367px, with its
-     allocation and accounting-code columns). The MVP grid drops both columns, so
-     its min-content is smaller and this value is now too generous — it costs the
-     rail its place beside the grid at widths where the table would fit. Clone
-     the table at `width: min-content` in the browser (getComputedStyle won't tell
-     you), set this to that floor plus a hair, and move the stacking breakpoint
-     below with it.
+     Measured 2026-11-18: 1078px with every section expanded (the table cloned
+     at `width: min-content` in the browser — getComputedStyle won't tell you).
+     68rem is that floor plus a hair. Re-measure if a column is added.
 
      min(…, 100%) so the floor can never make the COLUMN wider than the page. */
-  .cbf-page :global(.sidebar) { --sidebar-width: 20rem; --sidebar-content-min: min(85.5rem, 100%); }
+  .cbf-page :global(.sidebar) { --sidebar-width: 20rem; --sidebar-content-min: min(68rem, 100%); }
   /* Once stacked, the rail belongs ABOVE the grid — it's the running total the
      vendor watches while typing, not a footnote to scroll past.
      The breakpoint is the WRAP point: content floor + 1.5rem gap + 20rem rail +
-     the container's padding (1842px for the 85.5rem floor). TODO(lib-mvp): it
-     tracks --sidebar-content-min, so re-derive it when that is re-measured. */
-  @media (max-width: 1841px) {
+     the container's padding (1562px for the 68rem floor). It tracks
+     --sidebar-content-min, and cbf-libmvp-reconcile-rail un-sticks at the SAME
+     width — keep the two in step, or the stacked rail turns into a clipped
+     scroll box that hides the Submit button. */
+  @media (max-width: 1561px) {
     .cbf-page :global(.sidebar[data-side='end'] > :first-child) { order: 0; }
   }
   /* esa-popover and esa-dropdown-menu position absolutely and cannot escape a

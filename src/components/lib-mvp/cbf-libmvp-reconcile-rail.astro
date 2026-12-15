@@ -2,9 +2,10 @@
 // cbf-libmvp-reconcile-rail — the reconciliation rail on the v1 Line Item Budget
 // entry screen (/lib-mvp). A FORK of cbf-lib-reconcile-rail (behind /lib-entry),
 // cut to docs/lib-mvp-scope.md. It is the thing the vendor watches while they
-// type: the running total against the Contract Value, the direct / indirect
-// split, the nine submit gates, the three advisories, and the Submit / Resubmit
-// action they own. It sticks beside the cost grid and must never disagree with it.
+// type: the running total against the Contract Value, the submit gates that
+// still fail (the passing ones fold away behind a toggle), the three advisories,
+// and the Submit / Resubmit action they own. The direct / indirect breakdown is
+// NOT repeated here — the grid's footer is its one home. It sticks beside the cost grid and must never disagree with it.
 //
 // ── IT RENDERS, IT NEVER JUDGES ─────────────────────────────────────────────
 // The gates and advisories are computed by the grid (`submitChecksFor` /
@@ -24,9 +25,6 @@
 //     checks     = submitChecksFor() → [{ key, label, pass, detail, ids }]
 //     advisories = advisoriesFor()   → [{ key, label, detail, ids }]; an advisory
 //                  with no ids does not apply and is hidden.
-//   EVENTS.indirect  detail: { config: { rateId } } — resolved here with
-//     withResolvedIndirect for the rate / base line under "Indirect". The dollars
-//     still arrive on EVENTS.totals, which the grid re-fires after a pick.
 //   EVENTS.review    detail: { review } — status badge, the button's label
 //     (Submit vs Resubmit) and whether the vendor may submit at all.
 // FIRES
@@ -44,7 +42,7 @@
 // (checked the full ecology catalog: no esa-checklist / esa-gate / esa-summary-
 // rail exists, and Beacon has no ui- equivalent — its budget reconciliation is an
 // AG Grid footer, not a rail). What this file owns is composition only: the sticky
-// shell, the ledger rows, and the row-state toggling. Status is carried by the
+// shell, the checklist rows, and the row-state toggling. Status is carried by the
 // glyph + an inline warning tint + an esa-badge — never a colored left border.
 import EsaStat from '@esa/ecology/esa-stat.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
@@ -55,13 +53,10 @@ import {
   contract,
   costLines,
   indirectConfig,
-  INDIRECT_BASES,
-  SUBAWARD_CAP,
   priceLines,
   submitChecksFor,
   advisoriesFor,
   usd,
-  pct,
 } from '../../data/lib-mvp.mjs';
 import {
   seedReview,
@@ -103,12 +98,6 @@ const remainingText = isOver
   ? `${usd(Math.abs(totals.remaining))} over the Contract Value`
   : `${usd(totals.remaining)} remaining`;
 
-// Kept byte-identical to the client's rateNote() below.
-const base = INDIRECT_BASES[indirectConfig.base];
-const rateNote = indirectConfig.rateId
-  ? `${indirectConfig.label} · ${base?.short ?? ''}${indirectConfig.subawardCap ? `, first ${usd(SUBAWARD_CAP)} of each subaward` : ''}`
-  : 'No indirect rate selected';
-
 const reasonText = (n: number) =>
   n === 0
     ? 'All checks clear. Submitting sends the budget to the COR and makes it read-only while they review it.'
@@ -146,7 +135,7 @@ const reasonText = (n: number) =>
     <EsaStat
       value={usd(totals.total)}
       label="Line item budget total"
-      sub={`${pct(totals.pctOfValue)} of the ${usd(contract.contractValue)} Contract Value`}
+      sub={`of the ${usd(contract.contractValue)} Contract Value`}
     />
   </div>
 
@@ -160,29 +149,6 @@ const reasonText = (n: number) =>
     <p class="cbf-libmvp-rail__remaining typography-body-sm" data-remaining>{remainingText}</p>
   </div>
 
-  {/* ── Direct / indirect split ──────────────────────────────────────────── */}
-  <dl class="cbf-libmvp-rail__ledger stack" data-gap="xs">
-    <div class="repel" data-gap="sm">
-      <dt class="typography-body-sm">Direct costs</dt>
-      <dd class="cbf-libmvp-rail__amount typography-body-sm" data-ledger="direct">{usd(totals.direct)}</dd>
-    </div>
-    <div class="repel" data-gap="sm">
-      <dt class="typography-body-sm">
-        <span>Indirect at <span data-ledger="indirect-rate">{pct(indirectConfig.rate)}</span></span>
-        <span class="cbf-libmvp-rail__ledger-note typography-body-sm">
-          <span data-ledger="indirect-rate-note">{rateNote}</span>
-          <span aria-hidden="true"> · </span>
-          <span data-ledger="indirect-base">{usd(totals.indirectBase)} base</span>
-        </span>
-      </dt>
-      <dd class="cbf-libmvp-rail__amount typography-body-sm" data-ledger="indirect">{usd(totals.indirect)}</dd>
-    </div>
-    <div class="repel cbf-libmvp-rail__ledger-rule" data-gap="sm">
-      <dt class="typography-body-sm">Contract Value</dt>
-      <dd class="cbf-libmvp-rail__amount typography-body-sm">{usd(contract.contractValue)}</dd>
-    </div>
-  </dl>
-
   {/* ── The submit gate ──────────────────────────────────────────────────── */}
   <section class="cbf-libmvp-rail__gate stack" data-gap="sm" aria-label="Submit checklist">
     <div class="repel" data-gap="sm">
@@ -192,7 +158,9 @@ const reasonText = (n: number) =>
       </span>
     </div>
 
-    <ul class="cbf-libmvp-rail__list stack" data-gap="2xs" data-checks>
+    {/* Only the failing checks are shown by default: a passing check asks
+        nothing of the vendor. The toggle reveals the full list on demand. */}
+    <ul class="cbf-libmvp-rail__list stack" data-gap="2xs" data-checks id="cbf-libmvp-rail-checks">
       {checks.map((c) => (
         <li
           class:list={['cbf-libmvp-rail__check', 'repel', c.pass ? 'is-pass' : 'is-fail']}
@@ -212,14 +180,21 @@ const reasonText = (n: number) =>
               <span class="cbf-libmvp-rail__detail typography-body-sm" data-row-detail>{c.detail}</span>
             </span>
           </span>
-          {/* Badge on failing rows only — a second chip on every passing row
-              would be decoration, not information. */}
-          <span class="cbf-libmvp-rail__badge">
-            <EsaBadge value="Needs fix" variant="warning" />
-          </span>
         </li>
       ))}
     </ul>
+    <div class="cbf-libmvp-rail__toggle" data-gate-toggle-wrap hidden={blocked.length === checks.length}>
+      <EsaButton
+        variant="ghost"
+        size="sm"
+        icon="chevron-down"
+        data-gate-toggle
+        aria-expanded="false"
+        aria-controls="cbf-libmvp-rail-checks"
+      >
+        Show passing checks
+      </EsaButton>
+    </div>
   </section>
 
   {/* ── Noted for the COR — the three advisories, which block nothing ───── */}
@@ -297,9 +272,6 @@ const reasonText = (n: number) =>
           <span class="cbf-libmvp-rail__detail typography-body-sm" data-row-detail></span>
         </span>
       </span>
-      <span class="cbf-libmvp-rail__badge">
-        <EsaBadge value="Needs fix" variant="warning" />
-      </span>
     </li>
   </template>
   <template data-advisory-tpl>
@@ -322,15 +294,7 @@ const reasonText = (n: number) =>
   // them; this rail only re-renders what it already painted on the server.
   // Formatting comes from the shared data module, so the rail and the grid can
   // never print the same dollar two different ways.
-  import {
-    contract,
-    EVENTS,
-    INDIRECT_BASES,
-    SUBAWARD_CAP,
-    withResolvedIndirect,
-    usd,
-    pct,
-  } from '../../data/lib-mvp.mjs';
+  import { contract, EVENTS, usd } from '../../data/lib-mvp.mjs';
   import {
     loadReview,
     saveReview,
@@ -340,15 +304,11 @@ const reasonText = (n: number) =>
     statusBadge,
     reviewMeta,
   } from '../../data/lib-mvp-review.mjs';
-  import { blankConfig } from '../../data/lib-mvp-demo.mjs';
 
   interface Row { key: string; label: string; detail: string; pass?: boolean; ids?: string[] }
   interface Totals {
     budget?: string;
     total: number;
-    direct: number;
-    indirect: number;
-    indirectBase: number;
     remaining: number;
     pctOfValue: number;
     checks?: Row[];
@@ -374,7 +334,6 @@ const reasonText = (n: number) =>
       const over = d.total > contract.contractValue;
       rail.classList.toggle('is-over', over);
       text('[data-stat-total] .esa-stat__value', usd(d.total));
-      text('[data-stat-total] .esa-stat__sub', `${pct(d.pctOfValue)} of the ${usd(contract.contractValue)} Contract Value`);
 
       // esa-progress-bar is a static server snapshot; driving the fill, the
       // printed value, aria and the variant class is how one is animated.
@@ -390,9 +349,6 @@ const reasonText = (n: number) =>
         bar.classList.toggle('esa-progress-bar--danger', over);
       }
       text('[data-remaining]', over ? `${usd(Math.abs(d.remaining))} over the Contract Value` : `${usd(d.remaining)} remaining`);
-      text('[data-ledger="direct"]', usd(d.direct));
-      text('[data-ledger="indirect"]', usd(d.indirect));
-      if (typeof d.indirectBase === 'number') text('[data-ledger="indirect-base"]', `${usd(d.indirectBase)} base`);
     };
 
     // ── generic rows: find by key, or clone the template ──────────────────
@@ -427,6 +383,9 @@ const reasonText = (n: number) =>
       });
       failed = checks.filter((c) => !c.pass).length;
       text('[data-gate-count]', `${checks.length - failed} of ${checks.length} clear`);
+      // Nothing to reveal when every check fails.
+      const wrap = rail.querySelector<HTMLElement>('[data-gate-toggle-wrap]');
+      if (wrap) wrap.hidden = failed === checks.length;
     };
 
     const applyAdvisories = (advisories: Row[]) => {
@@ -481,14 +440,6 @@ const reasonText = (n: number) =>
       if (email) email.hidden = !editable;
     };
 
-    // ── the indirect line ───────────────────────────────────────────────────
-    const rateNote = (cfg: any) => {
-      const base = (INDIRECT_BASES as any)[cfg.base];
-      return cfg.rateId
-        ? `${cfg.label} · ${base?.short ?? ''}${cfg.subawardCap ? `, first ${usd(SUBAWARD_CAP)} of each subaward` : ''}`
-        : 'No indirect rate selected';
-    };
-
     document.addEventListener(EVENTS.totals, (event) => {
       const d = (event as CustomEvent<Totals>).detail;
       if (!d || (d.budget ?? 'main') !== 'main') return;
@@ -496,14 +447,6 @@ const reasonText = (n: number) =>
       if (Array.isArray(d.checks)) applyChecks(d.checks);
       if (Array.isArray(d.advisories)) applyAdvisories(d.advisories);
       refreshSubmit();
-    });
-
-    document.addEventListener(EVENTS.indirect, (event) => {
-      const picked = (event as CustomEvent).detail?.config;
-      if (!picked) return;
-      const cfg: any = withResolvedIndirect({ ...blankConfig(), rateId: picked.rateId ?? null });
-      text('[data-ledger="indirect-rate"]', pct(cfg.rate));
-      text('[data-ledger="indirect-rate-note"]', rateNote(cfg));
     });
 
     document.addEventListener(EVENTS.review, (event) => {
@@ -528,6 +471,16 @@ const reasonText = (n: number) =>
       );
     });
 
+    // Passing checks fold away; the toggle shows or hides them.
+    const list = rail.querySelector<HTMLElement>('[data-checks]');
+    rail.querySelector<HTMLButtonElement>('button[data-gate-toggle]')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      list?.toggleAttribute('data-show-passing', open);
+      text('.esa-button__label', open ? 'Hide passing checks' : 'Show passing checks', btn);
+    });
+
     applyReview();
   }
 </script>
@@ -549,8 +502,11 @@ const reasonText = (n: number) =>
     overflow-y: auto;
   }
   /* Once the page stacks the rail above the grid, sticky would pin a tall panel
-     across a short viewport — below that breakpoint it scrolls away. */
-  @media (max-width: 1380px) {
+     across a short viewport — below that breakpoint it scrolls away. This MUST
+     match the stacking breakpoint in src/pages/lib-mvp.astro (1561px): between
+     the two, the stacked rail stays a viewport-capped scroll box and buries the
+     Submit button inside it. */
+  @media (max-width: 1561px) {
     .cbf-libmvp-rail {
       position: static;
       max-height: none;
@@ -577,33 +533,13 @@ const reasonText = (n: number) =>
     color: var(--color-content-utility-danger);
   }
 
-  /* ── ledger ───────────────────────────────────────────────────────────── */
-  .cbf-libmvp-rail__ledger,
+  /* ── section rules ─────────────────────────────────────────────────────────── */
   .cbf-libmvp-rail__gate,
   .cbf-libmvp-rail__submit,
   .cbf-libmvp-rail__cor {
     padding-top: var(--spacing-400);
     border-top: 1px solid var(--color-border-default-subtle);
   }
-  .cbf-libmvp-rail__ledger dt {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-050);
-    color: var(--color-content-default-secondary);
-  }
-  .cbf-libmvp-rail__ledger-note {
-    color: var(--color-content-default-tertiary);
-  }
-  .cbf-libmvp-rail__amount {
-    font-weight: var(--typography-font-weight-semibold);
-    color: var(--color-content-default);
-    font-variant-numeric: tabular-nums;
-  }
-  .cbf-libmvp-rail__ledger-rule {
-    padding-top: var(--spacing-200);
-    border-top: 1px solid var(--color-border-default-subtle);
-  }
-
   /* ── gate and notes ───────────────────────────────────────────────────── */
   .cbf-libmvp-rail__count {
     color: var(--color-content-default-secondary);
@@ -619,7 +555,9 @@ const reasonText = (n: number) =>
     padding: var(--spacing-200);
     border-radius: var(--radius-100);
   }
-  /* Status lives INSIDE the row — glyph, tint, badge. Never a left border. */
+  /* Status lives INSIDE the row — glyph and tint. No "Needs fix" badge: only
+     failing rows show by default, so it would repeat the glyph on every row.
+     Never a colored left border. */
   .cbf-libmvp-rail__check.is-fail {
     background: var(--color-background-utility-warning-subtle);
   }
@@ -634,6 +572,15 @@ const reasonText = (n: number) =>
     flex: none;
     /* nudge the 16px glyph onto the label's optical baseline */
     margin-top: var(--spacing-050);
+  }
+  /* Passing checks hide until the toggle asks for them. */
+  .cbf-libmvp-rail__list:not([data-show-passing]) .cbf-libmvp-rail__check.is-pass {
+    display: none;
+  }
+  .cbf-libmvp-rail__toggle :global(.esa-icon) { transition: transform 150ms ease-out; }
+  .cbf-libmvp-rail__toggle:has([aria-expanded='true']) :global(.esa-icon) { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) {
+    .cbf-libmvp-rail__toggle :global(.esa-icon) { transition: none; }
   }
   .cbf-libmvp-rail__check.is-pass .cbf-libmvp-rail__mark--pass { display: inline-flex; color: var(--color-content-utility-success); }
   .cbf-libmvp-rail__check.is-fail .cbf-libmvp-rail__mark--fail { display: inline-flex; color: var(--color-content-utility-warning); }
@@ -653,8 +600,6 @@ const reasonText = (n: number) =>
     color: var(--color-content-default-secondary);
     font-variant-numeric: tabular-nums;
   }
-  .cbf-libmvp-rail__badge { display: none; flex: none; }
-  .cbf-libmvp-rail__check.is-fail .cbf-libmvp-rail__badge { display: inline-flex; }
 
   /* ── the two lenses — same reconciliation, only the action differs ─────── */
   .cbf-libmvp-rail__cor {
@@ -667,6 +612,18 @@ const reasonText = (n: number) =>
   /* ── submit ───────────────────────────────────────────────────────────── */
   /* The single saturated element in the rail, full width so it reads as THE action. */
   .cbf-libmvp-rail__submit :global(.esa-button) { display: block; }
+  /* Beside the grid the rail is a viewport-capped scroll box. Pin the action to
+     its bottom edge so it is never scrolled out of reach inside it. (Stacked,
+     below 1562px, the rail is static and the action simply follows the list.) */
+  @media (min-width: 1562px) {
+    .cbf-libmvp-rail__submit {
+      position: sticky;
+      bottom: calc(-1 * var(--spacing-500));
+      margin-bottom: calc(-1 * var(--spacing-500));
+      padding-bottom: var(--spacing-500);
+      background: var(--color-background-elevation-raised);
+    }
+  }
   .cbf-libmvp-rail__reason {
     margin: 0;
     color: var(--color-content-default-secondary);

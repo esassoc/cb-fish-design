@@ -1,0 +1,176 @@
+---
+/*
+ * cbf-lib-settings — the one place a line item budget is configured.
+ *
+ * A budget has a handful of choices that are made once and shape many lines:
+ * how fringe is budgeted, the default fringe rate, the capitalization threshold,
+ * the indirect rate. They used to be reached from wherever each one happened to
+ * apply (a section's three-dot menu, a block under the grid), so a vendor had to
+ * know where to look for each. Now there is one door, "Budget settings" on the
+ * grid's toolbar, and everything that needs configuring is behind it.
+ *
+ * The section heads still STATE what each setting is (fringe on Personnel, the
+ * threshold on Supplies); they no longer change it.
+ *
+ * It also opens by itself once: at the first salary line on a budget started
+ * from nothing, because that is the moment the fringe choice starts to matter.
+ * A copied budget brings its settings with it and is not asked.
+ *
+ * The indirect rate keeps its own panel (cbf-lib-indirect-config: rates by
+ * period, the reference document, which sections it applies to). That is a
+ * form of its own, so this panel links to it instead of repeating it.
+ *
+ * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
+ * LISTEN   'cbf-lib:open-settings'  the grid toolbar's "Budget settings"
+ * LISTEN   'cbf-lib:totals'         detail.lines — to notice the first salary line
+ * DISPATCH 'cbf-fringe:change'      detail: { value, switched: true } (via chooseFringe)
+ * DISPATCH 'cbf-lib:settings'       detail: { fringeDefault?, threshold } — the grid applies them
+ *
+ * bcn-lego-checked: the panel is esa-side-dialog (the same lego the indirect
+ * rate's own panel uses), the fringe choice esa-radio-group, the two figures
+ * esa-text-field, the actions esa-button. The only CSS is text color on the
+ * notes and the rule between groups. Beacon is not cloned on this machine.
+ */
+import EsaButton from '@esa/ecology/esa-button.astro';
+---
+
+<esa-side-dialog data-lib-settings heading="Budget settings" size="md" position="right">
+  <div class="cbf-lbs stack" data-gap="xl">
+    <section class="stack" data-gap="sm">
+      <h3 class="typography-heading-sm">Fringe benefits</h3>
+      <esa-radio-group data-set-fringe size="md" label="How fringe is budgeted"></esa-radio-group>
+      <p class="cbf-lbs__note typography-body-sm" data-set-replace hidden>
+        Changing this replaces the fringe lines already on the budget.
+      </p>
+      <div data-set-rate-wrap>
+        <esa-text-field
+          data-set-rate
+          size="md"
+          label="Default fringe rate"
+          suffix="%"
+          help-text="Applies to every position without its own rate."
+        ></esa-text-field>
+      </div>
+    </section>
+
+    <section class="cbf-lbs__group stack" data-gap="sm">
+      <h3 class="typography-heading-sm">Supplies and equipment</h3>
+      <esa-text-field
+        data-set-threshold
+        size="md"
+        label="Capitalization threshold per item"
+        prefix="$"
+        help-text="An item at or above it is flagged as possible capital equipment."
+      ></esa-text-field>
+    </section>
+
+    <section class="cbf-lbs__group stack" data-gap="sm" data-set-indirect>
+      <h3 class="typography-heading-sm">Indirect rate</h3>
+      <p class="cbf-lbs__note typography-body-sm">
+        The rate for each period, its reference document, and the sections it applies to.
+      </p>
+      <span data-set-open-indirect>
+        <EsaButton size="sm" variant="secondary" appearance="outline" icon="arrow-right">Set up the indirect rate</EsaButton>
+      </span>
+    </section>
+  </div>
+  <div slot="footer" class="cluster cbf-lbs__actions" data-gap="sm">
+    <span data-set-save><EsaButton size="sm" variant="primary">Save settings</EsaButton></span>
+    <span data-set-cancel><EsaButton size="sm" variant="secondary" appearance="outline">Cancel</EsaButton></span>
+  </div>
+</esa-side-dialog>
+
+<script>
+  import '@esa/ecology/esa-side-dialog';
+  import '@esa/ecology/esa-radio-group';
+  import '@esa/ecology/esa-text-field';
+  import { FRINGE_MODES, contract, isSalaryLine } from '../../data/lib-entry.mjs';
+  import { isBlank } from '../../data/lib-demo.mjs';
+  import { chooseFringe, fringeChosen } from '../../data/lib-start.mjs';
+  import * as V from '../../lib/lib-entry-view';
+  import { fixSideDialog } from '../../lib/side-dialog-fix';
+
+  const panel = document.querySelector<any>('[data-lib-settings]');
+  if (panel) init(panel);
+
+  function init(panel: any) {
+    /* The hub's side dialog pins left and content-height (docs/hub-issues.md). */
+    fixSideDialog(panel);
+    const html = document.documentElement;
+    const $ = (sel: string) => panel.querySelector(sel) as any;
+    const show = (sel: string, on: boolean) => { const el = $(sel); if (el) el.hidden = !on; };
+    const num = (v: unknown) => Number(String(v ?? '').replace(/[^0-9.]/g, '')) || 0;
+    const fringe = $('[data-set-fringe]');
+    const rate = $('[data-set-rate]');
+    const threshold = $('[data-set-threshold]');
+    const indirectDoor = () => document.querySelector<HTMLElement>('[data-lic-open]');
+    let hasFringeLines = false;
+    let asked = false;
+
+    const paintFringe = () => {
+      if (!fringe) return;
+      fringe.helpText = FRINGE_MODES.find((m: any) => m.key === fringe.value)?.help ?? '';
+      /* A default rate only exists when fringe is a percent per position. */
+      show('[data-set-rate-wrap]', fringe.value === 'percent');
+      show('[data-set-replace]', hasFringeLines && fringe.value !== html.dataset.cbfFringe);
+    };
+
+    const open = () => {
+      if (fringe) {
+        fringe.options = FRINGE_MODES.map((m: any) => ({ label: m.label, value: m.key }));
+        fringe.value = html.dataset.cbfFringe ?? FRINGE_MODES[0].key;
+      }
+      if (rate) rate.value = V.fringeDefaultText();
+      if (threshold) threshold.value = String(contract.capitalizationThreshold);
+      /* A vendor with no rate record has no indirect block to set up. */
+      const door = indirectDoor();
+      show('[data-set-indirect]', !!door && door.offsetParent !== null);
+      paintFringe();
+      panel.show();
+    };
+
+    fringe?.addEventListener('change', paintFringe);
+    document.addEventListener('cbf-lib:open-settings', open);
+
+    /* The first salary line on a budget started from nothing: open once. The
+       sample budget and a copied one already carry their settings. */
+    document.addEventListener('cbf-lib:totals', (e: any) => {
+      const lines: any[] = e.detail?.lines ?? [];
+      hasFringeLines = lines.some((l) => l.category === 'personnel-fringe');
+      if (asked || !isBlank() || fringeChosen() || html.dataset.cbfRole === 'cor') return;
+      if (!lines.some(isSalaryLine)) return;
+      asked = true;
+      window.setTimeout(open, 300);
+    });
+
+    panel.addEventListener('click', (e: Event) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-set-cancel]')) { panel.close(); return; }
+      if (t.closest('[data-set-open-indirect]')) {
+        panel.close();
+        /* After this panel has slid away, so the two never overlap. */
+        window.setTimeout(() => indirectDoor()?.click(), 250);
+        return;
+      }
+      if (t.closest('[data-set-save]')) {
+        const mode = fringe?.value ?? FRINGE_MODES[0].key;
+        chooseFringe(mode);
+        document.dispatchEvent(new CustomEvent('cbf-lib:settings', {
+          detail: {
+            fringeDefault: mode === 'percent' ? num(rate?.value) : null,
+            threshold: num(threshold?.value),
+          },
+        }));
+        panel.close();
+      }
+    });
+  }
+</script>
+
+<style>
+  .cbf-lbs h3 { margin: 0; }
+  .cbf-lbs__note { margin: 0; color: var(--color-content-default-secondary); }
+  .cbf-lbs__group { padding-block-start: var(--spacing-500); border-block-start: 1px solid var(--color-border-default-subtle); }
+  .cbf-lbs__actions { justify-content: flex-end; }
+  [hidden] { display: none !important; }
+</style>

@@ -253,7 +253,7 @@ export const statusText = (review, role) => {
   if (review.status === 'approved') {
     return role === 'cor'
       ? `You approved this budget. ${marks} stay on the record.`
-      : 'BPA approved this budget. It’s locked — changes now go through a contract change.';
+      : 'BPA approved this budget. It’s locked. Changes now go through a contract change.';
   }
   if (review.status === 'returned') {
     return role === 'cor'
@@ -265,7 +265,33 @@ export const statusText = (review, role) => {
       ? `In review. ${marks} so far${c.openRequired ? ` — ${c.openRequired} required change${c.openRequired === 1 ? '' : 's'} open, so Approve is blocked` : ''}.`
       : `Submitted ${reviewMeta.submittedOn}. ${reviewMeta.reviewer} is reviewing it.`;
   }
-  return role === 'cor' ? 'The vendor hasn’t submitted this budget yet.' : 'Draft — not submitted yet.';
+  return role === 'cor' ? 'The vendor hasn’t submitted this budget yet.' : 'Draft. Not submitted yet.';
+};
+
+/**
+ * The review panel's ONE summary line: who has it / what happened, then the
+ * tally of marks. Replaces a status sentence + a submitted-by meta line + three
+ * counters + an "n of n outstanding" count that all said the same thing.
+ *   "Marguerite Ozuna returned this budget on 08/03/2026 · 2 required changes, 2 questions · 0 of 4 addressed"
+ */
+export const reviewSummary = (review, role) => {
+  const c = reviewCounts(review);
+  const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  const tally = c.total
+    ? ` · ${n(c.required, 'required change')}, ${n(c.questions, 'question')} · ${c.addressed} of ${c.total} addressed`
+    : '';
+  if (review.status === 'returned') {
+    return role === 'cor'
+      ? `You returned this budget to ${reviewMeta.vendorContact} on ${reviewMeta.returnedOn}${tally}`
+      : `${reviewMeta.reviewer} returned this budget on ${reviewMeta.returnedOn}${tally}`;
+  }
+  if (review.status === 'in-review') {
+    return role === 'cor'
+      ? `Submitted by ${reviewMeta.vendorContact} on ${reviewMeta.submittedOn}${tally}`
+      : `With ${reviewMeta.reviewer} since ${reviewMeta.submittedOn}${tally}`;
+  }
+  // Draft and approved read best as the plain status sentence.
+  return statusText(review, role);
 };
 
 export const statusBadge = (review) => {

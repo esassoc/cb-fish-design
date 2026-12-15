@@ -75,7 +75,6 @@ export const severityMeta = {
  */
 export const REASONS = [
   { key: 'rate-over-ceiling', label: 'Rate exceeds the published rate' },
-  { key: 'missing-allocation', label: 'Work-element allocation incomplete' },
   { key: 'documentation', label: 'Supporting documentation required' },
   { key: 'wrong-category', label: 'Cost category is wrong' },
   { key: 'quantity', label: 'Quantity or unit needs justification' },
@@ -111,9 +110,9 @@ export const reviewMeta = {
 export const seedReview = () => ({
   status: 'returned',
   memo:
-    'Three changes are required before this budget can be approved, and one line needs an ' +
-    'explanation. The GSA lodging rate and the unallocated administrative position are the ' +
-    'same two findings as the first cycle — please address both before resubmitting.',
+    'Two changes are required before this budget can be approved, and one line needs an ' +
+    'explanation. The GSA lodging rate is the same finding as the first cycle. Please ' +
+    'address it before resubmitting.',
   flags: [
     {
       /* The Boise lodging line — trv-4 since Travel was regrouped by trip. */
@@ -128,17 +127,6 @@ export const seedReview = () => ({
         'Boise lodging is entered at $189 and claims no standard rate. FY2026 publishes $178 ' +
         'for Boise in the Apr–Oct peak season the September workshop falls in — either claim it, ' +
         'or attach the approved lodging exception for the difference.',
-      author: contract.bpaCor,
-      date: '08/03/2026',
-    },
-    {
-      lineId: 'sal-4',
-      severity: SEVERITIES.REQUIRED,
-      reason: 'missing-allocation',
-      note:
-        'The Administrative Specialist carries no work-element allocation. Split the 3 months ' +
-        'across the elements the position actually supports — 119 Manage and Administer at a ' +
-        'minimum — so the cost lands somewhere in the SOW.',
       author: contract.bpaCor,
       date: '08/03/2026',
     },

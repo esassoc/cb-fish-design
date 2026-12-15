@@ -3,8 +3,9 @@
 **Decided 2026-10-20.** The line item budget (LIB) entry screen, cut down to what
 can be built for the production deadline (Beacon-like Angular app + backend,
 ~6–8 weeks, 1–2 devs). The prototype for this scope is **`/lib-mvp`**; the full
-exploration stays intact at `/lib-entry` (grid), `/lib-entry-sheet`, and
-`/lib-entry-wizard` as the long-term vision.
+exploration stays intact at `/lib-entry` (grid) as the long-term vision. (The
+side-sheet and wizard prototypes, `/lib-entry-sheet` and `/lib-entry-wizard`,
+were removed 2026-12-14.)
 
 ## What v1 must do
 

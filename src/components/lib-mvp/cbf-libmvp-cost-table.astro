@@ -756,9 +756,8 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
         <tr class="cbf-lct__grand">
           <th scope="row" colspan={ENTRY_COLUMNS}>
             {isSub ? 'Subcontract total' : 'Total this contract period'}
-            <span class="cbf-lct__note" data-total-note hidden={isSub}>
-              {`${pct(t0.pctOfValue, 1)} of the ${usd(contract.contractValue)} Contract Value · ${usd(t0.remaining)} remaining`}
-            </span>
+            {/* No "% of Contract Value · remaining" note here: the rail beside
+                the grid is that figure's one home. */}
           </th>
           {/* A span, not <strong>: the Astro compiler treats a <strong> in the
               table's last cell as still open and re-opens it after </table>. */}
@@ -1237,9 +1236,6 @@ const KEBAB_PATHS = '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"
       setText($('[data-indirect-rate]'), pct(cfg.rate));
       setText($('[data-indirect-ref]'), V.indirectRefText(cfg));
       setText($('[data-indirect-scope]'), V.scopeText(cfg));
-      if (!isSub) setText($('[data-total-note]'),
-        `${pct(t.pctOfValue, 1)} of the ${usd(contract.contractValue)} Contract Value · ${
-          t.remaining >= 0 ? `${usd(t.remaining)} remaining` : `${usd(Math.abs(t.remaining))} over`}`);
     };
 
     /* ── Autosave: the store, then the "Saved" signal ── */

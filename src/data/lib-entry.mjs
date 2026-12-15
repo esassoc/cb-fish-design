@@ -230,6 +230,9 @@ export const TIME_UNITS = [
   { key: 'hour', label: 'Hour', plural: 'hours', rateLabel: 'Cost per hour', months: 1 / HOURS_PER_MONTH },
   { key: 'day', label: 'Day', plural: 'days', rateLabel: 'Cost per day', months: 1 / (HOURS_PER_MONTH / 8) },
   { key: 'week', label: 'Week', plural: 'weeks', rateLabel: 'Cost per week', months: 1 / (52 / 12) },
+  /* Payroll's own unit (SME review, 3.2): 26 a year, and fractions of one are
+     entered as they are paid — 0.7 of a pay period is a real quantity. */
+  { key: 'pay-period', label: 'Pay period', plural: 'pay periods', rateLabel: 'Cost per pay period', months: 12 / 26 },
   MONTH_UNIT,
   { key: 'year', label: 'Year', plural: 'years', rateLabel: 'Cost per year', months: 12 },
 ];
@@ -395,8 +398,12 @@ export const FISCAL_YEARS = [2027, 2026];
  * 1 October is exactly why the answer is per line and not per budget.
  */
 export const defaultRateYear = () => {
-  const declared = Number(String(contract.fiscalYear).replace(/\D/g, ''));
-  return FISCAL_YEARS.includes(declared) ? declared : FISCAL_YEARS[0];
+  /* The fiscal year the period of performance STARTS in (SME review, 3.5) —
+     October opens the next one. The contract's own label can name a later
+     year, whose rates usually aren't published yet. */
+  const m = /^(\d{2})\/\d{2}\/(\d{4})$/.exec(contract.periodStart ?? '');
+  const starts = m ? Number(m[2]) + (Number(m[1]) >= 10 ? 1 : 0) : Number(String(contract.fiscalYear).replace(/\D/g, ''));
+  return FISCAL_YEARS.includes(starts) ? starts : FISCAL_YEARS[0];
 };
 
 /**
@@ -574,7 +581,7 @@ export const TRAVEL_KINDS = [
     countLabel: 'rooms',
     durationLabel: 'nights',
     standardRate: true,
-    note: 'Per room, per night. Each locality publishes a lodging rate — claim it, or enter your own.',
+    note: 'Per room, per night. Claim the locality’s published lodging rate, or enter your own.',
   },
   {
     key: 'mie',
@@ -612,7 +619,7 @@ export const TRAVEL_KINDS = [
     /* The one standard with no locality in it — the POV rate is a single national
        figure per year, so its reference asks for the year and nothing else. */
     standardIsNational: true,
-    note: 'Per vehicle, per mile, in a privately owned vehicle. One published national rate per year — claim it, or enter your own.',
+    note: 'Per vehicle, per mile, in a privately owned vehicle. Claim the year’s published national rate, or enter your own.',
   },
   {
     key: 'car-rental',
@@ -633,29 +640,19 @@ export const TRAVEL_KINDS = [
     label: 'Parking',
     countLabel: 'vehicles',
     durationLabel: 'days',
-    note: 'Per vehicle, per day — airport, hotel or event parking, and tolls.',
+    note: 'Per vehicle, per day. Airport, hotel or event parking, and tolls.',
   },
-  {
-    key: 'fuel',
-    label: 'Rental car fuel',
-    countLabel: 'vehicles',
-    durationLabel: 'days',
-    note: 'Estimated fuel for a rental vehicle, per vehicle per day. Fuel for a leased or owned vehicle belongs in Vehicles.',
-  },
-  {
-    key: 'registration',
-    label: 'Registration fee',
-    countLabel: 'travelers',
-    durationLabel: null,
-    note: 'Per traveler, per trip. Already budgeted under Professional meetings & training? Link that line to the trip instead.',
-  },
+  /* No rental-car fuel kind either: it isn't on the confirmed list, so it is
+     an "other" travel cost. */
+  /* No registration kind: registration fees belong under Professional
+     meetings & training (SME review, 3.5). */
   {
     key: 'other',
     label: 'Other travel cost',
     countLabel: 'units',
     durationLabel: null,
     vendorDefined: true,
-    note: 'A travel cost no kind above describes. Say what it is — the COR sees it as vendor-defined.',
+    note: 'A travel cost no kind above describes. Say what it is. The COR sees it as vendor-defined.',
   },
 ];
 
@@ -697,7 +694,7 @@ export const standardSourceText = (line) => {
 /** What a line says when it claims nothing — the default, and not a failure. */
 export const typedRateText = (line) =>
   hasStandardRate(line?.travelKind)
-    ? 'Your own rate — no standard claimed.'
+    ? 'Your own rate. No standard rate claimed.'
     : 'Your own rate. This kind has no published rate.';
 
 /**
@@ -739,6 +736,9 @@ export const VEHICLE_TYPES = [
   { key: 'ev-pickup', label: 'Electric pickup 4x4, crew cab', monthly: 455, perMile: 0.11 },
   { key: 'utility-body', label: '¾-ton utility body truck 4x4', monthly: 512, perMile: 0.38 },
   { key: 'stake-bed', label: '1-ton stake bed truck', monthly: 538, perMile: 0.4 },
+  /* Nothing on the list fits (SME review, 3.7): the line's description names
+     it, and it has no schedule rate, so the vendor types one. */
+  { key: 'custom', label: 'Another type (describe it)', custom: true },
 ];
 
 export const vehicleType = (key) => VEHICLE_TYPES.find((t) => t.key === key);
@@ -789,14 +789,14 @@ export const VEHICLE_KINDS = [
     label: 'Liability insurance',
     shape: SHAPES.QTY_RATE,
     unit: 'months',
-    note: 'Months × premium per month. Not a schedule rate.',
+    note: 'Months × premium per month. GSA publishes no rate for this.',
   },
   {
     key: 'fuel',
     label: 'Fuel',
     shape: SHAPES.QTY_RATE,
     unit: 'months',
-    note: 'Months × estimated fuel per month. Not a schedule rate.',
+    note: 'Months × estimated fuel per month. GSA publishes no rate for this.',
   },
   {
     /* Split from fuel at the CORs' request: fuel scales with miles driven and
@@ -806,7 +806,7 @@ export const VEHICLE_KINDS = [
     label: 'Maintenance & repair',
     shape: SHAPES.QTY_RATE,
     unit: 'months',
-    note: 'Months × estimated maintenance and repair per month. Not a schedule rate.',
+    note: 'Months × estimated maintenance and repair per month. GSA publishes no rate for this.',
   },
   {
     key: 'other',
@@ -814,7 +814,7 @@ export const VEHICLE_KINDS = [
     shape: SHAPES.QTY_RATE,
     unit: null,
     vendorDefined: true,
-    note: 'A vehicle cost no kind above describes. Say what it is and name its unit — the COR sees it as vendor-defined.',
+    note: 'A vehicle cost no kind above describes. Say what it is and name its unit. The COR sees it as vendor-defined.',
   },
 ];
 
@@ -829,7 +829,7 @@ export const gsaRatesForVehicleKind = (key) => {
 /** The GSA Fleet row a vehicle line references — its kind's schedule, its type's row. */
 export const gsaKeyForVehicle = (kindKey, typeKey) => {
   const k = vehicleKind(kindKey);
-  if (!k?.gsaKind || !typeKey) return '';
+  if (!k?.gsaKind || !typeKey || vehicleType(typeKey)?.custom) return '';
   return `${k.gsaKind === 'Mileage' ? 'gsa-mileage' : 'gsa-lease'}-${typeKey}`;
 };
 
@@ -865,6 +865,15 @@ export const gsaCompareRate = (line) => {
  *   expired   approved, effective end in the past
  */
 export const VENDOR_INDIRECT_RATES = [
+  /* Older records: some vendors have ~30 of these, so a picker shows the active
+     rates and the most recent expired one, and keeps the rest behind "show more"
+     (SME review, 3.4). */
+  { id: 'vir-2022', vendorId: 'RCFC-0042', kind: 'nicra', label: 'NICRA 2022-03', rate: 0.243, base: 'mtdc',
+    start: '01/01/2022', end: '12/31/2022', status: 'expired', doc: 'NICRA 2022-03.pdf', subawardCap: true },
+  { id: 'vir-2023', vendorId: 'RCFC-0042', kind: 'nicra', label: 'NICRA 2023-07', rate: 0.2495, base: 'mtdc',
+    start: '01/01/2023', end: '12/31/2023', status: 'expired', doc: 'NICRA 2023-07.pdf', subawardCap: true },
+  { id: 'vir-2024', vendorId: 'RCFC-0042', kind: 'nicra', label: 'NICRA 2024-11', rate: 0.258, base: 'mtdc',
+    start: '01/01/2024', end: '12/31/2024', status: 'expired', doc: 'NICRA 2024-11.pdf', subawardCap: true },
   { id: 'vir-2025', vendorId: 'RCFC-0042', kind: 'nicra', label: 'NICRA 2025-09', rate: 0.2615, base: 'mtdc',
     start: '01/01/2025', end: '12/31/2025', status: 'expired', doc: 'NICRA 2025-09.pdf', subawardCap: true },
   { id: 'vir-2026', vendorId: 'RCFC-0042', kind: 'nicra', label: 'NICRA 2026-14', rate: 0.2675, base: 'mtdc',
@@ -885,7 +894,11 @@ export const RATE_STATUS = {
   approved: { label: 'Approved', variant: 'success', usable: true },
   pending: { label: 'Pending CO approval', variant: 'warning', usable: true },
   draft: { label: 'Draft', variant: 'secondary', usable: false },
-  expired: { label: 'Expired', variant: 'secondary', usable: false },
+  /* A rate the vendor typed (federal entities): not a record, so not a status the CO set. */
+  manual: { label: 'Entered by the vendor', variant: 'info', usable: true },
+  /* Selectable (SME review, 3.4): with no newer rate on file, the last one is
+     carried forward as a placeholder — a vendor may still bill on a 2024 rate. */
+  expired: { label: 'Expired', variant: 'secondary', usable: true },
 };
 
 /**
@@ -1046,12 +1059,12 @@ export const EQUIPMENT_CLASSES = [
   {
     key: 'expensed',
     label: 'Supplies',
-    note: 'Items under the capitalization threshold per item, plus lump-sum supply lines. The indirect rate reaches these.',
+    note: 'Items that cost less than the capitalization threshold each, plus lump-sum supply lines. Indirect applies to these.',
   },
   {
     key: 'capital',
     label: 'Capital equipment',
-    note: 'Items at or above the threshold per item. Capitalized items leave the indirect base and go on the contract’s Property Inventory.',
+    note: 'Items that cost the threshold or more each. They leave the indirect base and go on the contract’s Property Inventory.',
   },
 ];
 
@@ -1070,14 +1083,18 @@ export const equipmentClassLabel = (key) => equipmentClass(key)?.label ?? '';
  * stipend — the same two-number shape a vehicle mileage line has.
  */
 export const MEETING_KINDS = [
-  { key: 'registration', label: 'Registration or tuition', unit: 'registrations',
-    note: 'A meeting, conference or course — registrations × cost each. Link it to its trip to see the full cost.' },
+  { key: 'registration', label: 'Registration', unit: 'registrations',
+    note: 'A meeting or conference: registrations × cost each. Link it to its trip to see the full cost.' },
+  /* Its own kind (SME review, 3.6): tuition is restricted and the CO looks at
+     it closely, so it must not be able to hide inside registration. */
+  { key: 'tuition', label: 'Tuition', unit: 'courses', restricted: true,
+    note: 'A course for credit: courses × cost each. Tuition is restricted and the CO reviews it, so say what the course is and why the work needs it.' },
   { key: 'subscription', label: 'Subscription', unit: 'subscriptions',
-    note: 'A journal, a data service or a professional membership — subscriptions × cost each.' },
+    note: 'A journal, a data service or a professional membership: subscriptions × cost each.' },
   { key: 'stipend', label: 'Training stipend', unit: 'trainees', secondUnit: 'months',
-    note: 'Living expenses for a trainee while in training — not tuition, which is a registration. Trainees × months × the monthly stipend.' },
+    note: 'Living expenses for a trainee while in training. Tuition is its own line. Trainees × months × the monthly stipend.' },
   { key: 'other', label: 'Other training cost', unit: null, vendorDefined: true,
-    note: 'A training cost no kind above describes. Say what it is and name its unit — the COR sees it as vendor-defined.' },
+    note: 'A training cost no kind above describes. Say what it is and name its unit. The COR sees it as vendor-defined.' },
 ];
 export const meetingKind = (key) => MEETING_KINDS.find((k) => k.key === key);
 
@@ -1090,9 +1107,9 @@ export const meetingKind = (key) => MEETING_KINDS.find((k) => k.key === key);
  */
 export const OTHER_KINDS = [
   { key: 'honorarium', label: 'Honorarium', unit: 'recipients',
-    note: 'Pays for someone’s time or expertise — an elder, a cultural advisor, a guest speaker. Recipients × amount each.' },
+    note: 'Pays an elder, a cultural advisor or a guest speaker for their time or expertise. Recipients × amount each.' },
   { key: 'other', label: 'Other direct cost', unit: null, vendorDefined: true,
-    note: 'A direct cost no category describes. Say what it is and name its unit — the COR sees it as vendor-defined.' },
+    note: 'A direct cost no section describes. Say what it is and name its unit. The COR sees it as vendor-defined.' },
 ];
 export const otherKind = (key) => OTHER_KINDS.find((k) => k.key === key);
 
@@ -1144,7 +1161,7 @@ export const categories = [
        project has a meaningful admin/technical line, so a vendor can turn it off
        and list every position under one heading. */
     blocks: PERSONNEL_TYPES.map((t) => ({ key: t.key, label: t.label })),
-    note: `Positions, never names. Each line is time per person × staff × rate, checked against the ${contractMonths}-month period. A second rate for a position is a second line.`,
+    note: `Positions, never names. Each line is time per person × staff × rate, checked against the ${contractMonths}-month period. One rate per position.`,
   },
   {
     key: 'personnel-fringe',
@@ -1206,7 +1223,7 @@ export const categories = [
     label: 'Vehicles',
     shapes: [SHAPES.AUTHORITY, SHAPES.QTY_RATE],
     columns: { line: 'Vehicle line', qty: 'Months × usage', rate: 'Rate' },
-    note: 'Pick a kind and a vehicle type. GSA kinds use the GSA rate unless you override it. Commercial and motor-pool kinds take your rate, compared to GSA.',
+    note: 'Pick a kind and a vehicle type. GSA kinds use the GSA rate unless you override it. Commercial and motor-pool kinds take your rate and show the GSA rate beside it.',
   },
   {
     key: 'supplies',
@@ -1234,7 +1251,7 @@ export const categories = [
     /* Both captions already say months, and a line is ONE space or utility —
        a second space is a second line. */
     fixedUnit: 'months',
-    note: 'A line tied to a position takes that position’s staffing months — no need to type them again.',
+    note: 'A line tied to a position takes that position’s staffing months.',
   },
   {
     key: 'other',
@@ -1243,7 +1260,7 @@ export const categories = [
     shapes: [SHAPES.QTY_RATE, SHAPES.LUMP],
     columns: { line: 'Cost', qty: 'Quantity', rate: 'Cost each' },
     kinds: OTHER_KINDS,
-    note: 'Honorariums for elders, cultural advisors and speakers, and costs no other category holds.',
+    note: 'Honorariums for elders, cultural advisors and speakers, and costs no other section holds.',
   },
   {
     key: 'subcontracts',
@@ -1252,7 +1269,7 @@ export const categories = [
     label: 'Subcontracts',
     shapes: [SHAPES.LUMP],
     columns: { line: 'Subcontract', span: 'Itemized on its own sheet' },
-    note: 'A lump tied to work elements. The detail lives on the subcontract’s own sheet.',
+    note: 'One amount. The detail is on the subcontract’s own sheet.',
   },
 ];
 
@@ -1360,19 +1377,66 @@ const covers = (r, month) => {
  * Everything the picked rates resolve to. `segments` are runs of consecutive
  * months on one rate (or a gap, `rateId: null`); `rate` is the blended rate.
  */
+/**
+ * Whether CBFish holds ANY indirect rate record for this vendor. A vendor with
+ * none never sees the indirect option (SME review, 3.4) — the prototype
+ * controls flip this to show that state.
+ */
+export const RATE_FILE_MODES = [
+  { key: 'on-file', label: 'On file' },
+  { key: 'none', label: 'None on file' },
+];
+export const ratesOnFile = { on: true };
+export const setRatesOnFile = (on) => { ratesOnFile.on = !!on; };
+
+/** The disclaimer the CO approved for a rate carried past its end date. */
+export const CARRIED_DISCLAIMER = 'subject to change on approval of a new indirect rate';
+
+/**
+ * A TYPED rate (SME review, 3.4): federal entities such as NOAA may use any
+ * rate, so one that is not a CBFish rate record has to be enterable. It covers
+ * whatever months no picked record does.
+ */
+export const manualRateOf = (cfg) =>
+  cfg?.manualRate > 0
+    ? { id: 'manual', kind: 'manual', label: cfg.manualLabel ?? 'Typed rate', rate: cfg.manualRate, base: cfg.manualBase ?? 'mtdc',
+        start: '', end: '', status: 'manual', doc: 'Entered by the vendor', subawardCap: false }
+    : null;
+
 export function resolveIndirect(cfg = indirectConfig) {
-  const picks = (cfg.rateIds ?? []).map(vendorRate).filter(Boolean);
+  const manual = manualRateOf(cfg);
+  const picks = [...(cfg.rateIds ?? []).map(vendorRate).filter(Boolean), ...(manual ? [manual] : [])];
   const months = contractMonthList();
-  const perMonth = months.map((m) => {
-    const inForce = picks.filter((r) => covers(r, m));
-    inForce.sort((a, b) => (usDate(b.start) ?? 0) - (usDate(a.start) ?? 0));
+  /* The split is PROPOSED from each rate's effective dates; the vendor may
+     override a rate's months (SME review, 3.4). `rateSpans[id]` is that
+     override, as first and last month indexes into the contract period. */
+  const spanOf = (r) => cfg.rateSpans?.[r.id] ?? null;
+  const startOf = (r) => (spanOf(r) ? months[spanOf(r).from] : usDate(r.start)) ?? 0;
+  const endOf = (r) => {
+    const s = spanOf(r);
+    return s ? new Date(months[s.to].getFullYear(), months[s.to].getMonth() + 1, 0) : usDate(r.end);
+  };
+  const covering = months.map((m, i) => {
+    const inForce = picks.filter((r) => (spanOf(r) ? i >= spanOf(r).from && i <= spanOf(r).to : covers(r, m)));
+    /* Months the vendor set by hand beat a rate's own dates; then the newer rate. */
+    inForce.sort((a, b) => (spanOf(b) ? 1 : 0) - (spanOf(a) ? 1 : 0) || startOf(b) - startOf(a));
     return inForce[0] ?? null;
   });
+  /* No rate on file for part of the period is NOT 0% (SME review, 3.4): the
+     last picked rate that ended before the month is carried forward as a
+     placeholder, and says so. Only a month with nothing before it is a gap. */
+  const carriedFor = (m) => {
+    const ended = picks.filter((r) => endOf(r) && endOf(r) < m);
+    ended.sort((a, b) => endOf(b) - endOf(a));
+    return ended[0] ?? null;
+  };
+  const perMonth = covering.map((r, i) => r ?? carriedFor(months[i]));
   const segments = [];
   perMonth.forEach((r, i) => {
+    const carried = !covering[i] && !!r;
     const prev = segments[segments.length - 1];
-    if (prev && prev.rateId === (r?.id ?? null)) { prev.to = months[i]; prev.months += 1; return; }
-    segments.push({ rateId: r?.id ?? null, label: r?.label ?? '', rate: r?.rate ?? 0, from: months[i], to: months[i], months: 1 });
+    if (prev && prev.rateId === (r?.id ?? null) && prev.carried === carried) { prev.to = months[i]; prev.toIndex = i; prev.months += 1; return; }
+    segments.push({ rateId: r?.id ?? null, label: r?.label ?? '', rate: r?.rate ?? 0, carried, adjusted: !!(r && spanOf(r)), from: months[i], to: months[i], months: 1, fromIndex: i, toIndex: i });
   });
   segments.forEach((sg) => { sg.period = sg.months === 1 ? monthText(sg.from) : `${MONTH_ABBR[sg.from.getMonth()]}${sg.from.getFullYear() === sg.to.getFullYear() ? '' : ` ${sg.from.getFullYear()}`}–${monthText(sg.to)}`; });
   const rate = months.length ? perMonth.reduce((a, r) => a + (r?.rate ?? 0), 0) / months.length : 0;
@@ -1389,7 +1453,8 @@ export function resolveIndirect(cfg = indirectConfig) {
     segments,
     gapMonths: segments.filter((sg) => !sg.rateId).reduce((a, sg) => a + sg.months, 0),
     rate: Math.round(rate * 1e6) / 1e6,
-    referenceDoc: used.map((sg) => `${sg.label} ${pct(sg.rate)} (${sg.period})`).join(' + '),
+    carriedMonths: segments.filter((sg) => sg.carried).reduce((a, sg) => a + sg.months, 0),
+    referenceDoc: used.map((sg) => `${sg.label} ${pct(sg.rate)} (${sg.period}${sg.carried ? `, carried forward, ${CARRIED_DISCLAIMER}` : ''}${sg.adjusted ? ', dates set by the vendor' : ''})`).join(' + '),
     effectiveStart: picks.length ? picks.map((r) => r.start).sort((a, b) => usDate(a) - usDate(b))[0] : '',
     effectiveEnd: picks.some((r) => !r.end) ? '' : picks.map((r) => r.end).sort((a, b) => usDate(b) - usDate(a))[0] ?? '',
     subawardCap: picks.some((r) => r.subawardCap),
@@ -1514,18 +1579,13 @@ export const costLines = [
     staffKey: 'natural-resource-spec-3', qty: 10.5, timeUnit: 'month', qtyUnit: 'months', rate: 4_750,
     allocations: { B: 40, E: 25, A: 15, C: 10, D: 10 } },
 
-  // ── One position, two rates: the fiscal-year crossover ────────────────────
-  // The contract period crosses 1 October, and the FY2027 COLA lands on it. The
-  // COR consensus was to carry that as a second line with the same title — it
-  // joins the same position, the same fringe line and the same work-element
-  // split, and it is the "Add a rate step" gesture in the grid.
+  // ── One position, ONE rate (SME review, 3.2) ─────────────────────────────
+  // This used to be two lines, a rate step at the 1 October COLA. Vendors carry a
+  // single rate per position, so it is one line at the year's blended rate, in
+  // pay periods: 26 a year, the unit their payroll runs on.
   { id: 'sal-2a', category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE,
     label: 'Natural Resource Spec. 1', acctCode: '5100-10',
-    staffKey: 'natural-resource-spec-1', qty: 5, timeUnit: 'month', qtyUnit: 'months', rate: 3_100,
-    allocations: { B: 70, E: 30 } },
-  { id: 'sal-2b', category: 'personnel-salary', block: 'technical', shape: SHAPES.QTY_RATE,
-    label: 'Natural Resource Spec. 1', acctCode: '5100-10',
-    staffKey: 'natural-resource-spec-1', qty: 7, timeUnit: 'month', qtyUnit: 'months', rate: 3_195,
+    staffKey: 'natural-resource-spec-1', qty: 26, timeUnit: 'pay-period', qtyUnit: 'pay periods', rate: 1_456,
     allocations: { B: 70, E: 30 } },
 
   // ── Two seasonal technicians are ONE line with a staff count of two ───────
@@ -1972,8 +2032,9 @@ export function priceLines(lines = costLines, cfg = indirectConfig) {
   // blocks of one section rather than two sections. See `indirectScopes`.
   /* A subaward counts only up to the cap when the picked agreement carries one —
      the first $25,000 of each subcontract, not all of it and not none of it. */
+  /* A loaded rate already has indirect inside it, so it is never charged twice. */
   const baseAmountOfLine = (l) =>
-    cfg.subawardCap && l.category === 'subcontracts' ? Math.min(amounts[l.id] ?? 0, SUBAWARD_CAP) : (amounts[l.id] ?? 0);
+    l.loaded ? 0 : cfg.subawardCap && l.category === 'subcontracts' ? Math.min(amounts[l.id] ?? 0, SUBAWARD_CAP) : (amounts[l.id] ?? 0);
   const baseByScope = {};
   for (const l of lines) {
     const k = indirectScopeOf(l);
@@ -2071,8 +2132,71 @@ export const DEFAULT_FRINGE_PCT = 0.351;
  */
 export const fringeDefaults = { pct: DEFAULT_FRINGE_PCT };
 
-/** The fringe rate a salary line carries — its override, or the budget default. */
-export const fringePctOf = (line) => line?.fringePct ?? fringeDefaults.pct;
+/**
+ * ── How THIS budget shows fringe (SME review, 3.3) ──────────────────────────
+ * Three shapes are in use, and all three have to work:
+ *   categories  the v1 default — a fringe section of BENEFIT CATEGORIES, one
+ *               total per category covering all staff. Vendors who itemize per
+ *               employee keep that in their own workbook; BPA needs the totals.
+ *   percent     a single percent per position (Yakama): the rate sits on the
+ *               salary row and the fringe section is generated from it.
+ *   none        no fringe at all — bundled into an hourly rate, or not charged.
+ * The seed is authored in `percent`; a surface that shows another mode switches
+ * with setFringeMode() and, for categories, lands seedBenefitLines().
+ */
+export const FRINGE_MODES = [
+  { key: 'categories', label: 'Benefit categories', help: 'One total per benefit, such as health insurance or retirement, covering all staff.' },
+  { key: 'percent', label: 'Percent per position', help: 'A fringe rate on each salary line. The fringe lines are calculated from it.' },
+  { key: 'none', label: 'No fringe', help: 'Fringe is already in your salary rates, or you don’t charge it.' },
+];
+export const fringeMode = { mode: 'percent' };
+export const setFringeMode = (mode) => {
+  fringeMode.mode = FRINGE_MODES.some((m) => m.key === mode) ? mode : 'percent';
+  return fringeMode.mode;
+};
+
+/** The standard benefit categories, plus one the vendor names. */
+export const FRINGE_BENEFITS = [
+  { key: 'retirement', label: 'Retirement / 401(k)' },
+  { key: 'health', label: 'Health insurance' },
+  { key: 'life', label: 'Life insurance' },
+  { key: 'fica', label: 'Social security / FICA' },
+  { key: 'other-insurance', label: 'Other insurance' },
+  { key: 'custom', label: '', vendorDefined: true },
+];
+export const fringeBenefit = (key) => FRINGE_BENEFITS.find((b) => b.key === key);
+/** A benefit-category line: typed, one total for all staff. */
+export const isBenefitLine = (line) => line?.category === 'personnel-fringe' && !line?.base;
+
+/**
+ * The sample budget's benefit totals. They add up to exactly what the same
+ * budget's per-position percentages generate ($37,175.65), so switching the
+ * shape of fringe does not move the total — only how it is stated.
+ */
+export const seedBenefitLines = () =>
+  [
+    ['retirement', 9_800],
+    ['health', 16_200],
+    ['life', 620],
+    ['fica', 8_426.55],
+    ['other-insurance', 2_129.1],
+  ].map(([key, amount]) => ({
+    id: `ben-${key}`,
+    category: 'personnel-fringe',
+    shape: SHAPES.LUMP,
+    benefit: key,
+    label: fringeBenefit(key).label,
+    acctCode: '5200',
+    amount,
+    allocations: { B: 55, E: 30, A: 15 },
+  }));
+
+/**
+ * The fringe rate a salary line carries — its override, or the budget default.
+ * A LOADED rate (fringe and indirect already inside the hourly figure, common
+ * for professional services) carries none.
+ */
+export const fringePctOf = (line) => (line?.loaded ? 0 : (line?.fringePct ?? fringeDefaults.pct));
 
 /** Whether a salary line overrides the budget's default fringe rate. */
 export const isFringeOverride = (line) => isSalaryLine(line) && line.fringePct != null;
@@ -2097,7 +2221,10 @@ export const acctCodeOf = (line, lines = costLines) => {
  * it is a per-budget choice. Off, every position lists under one heading; the
  * type each line carries is kept, so turning it back on loses nothing.
  */
-export const personnelSplit = { on: true };
+/* Off since the SME review (3.2): Personnel is one bucket. No SME had seen the
+   technical / administrative split; an overhead roll-up is a later analytics
+   feature, not an entry requirement. The switch is no longer offered. */
+export const personnelSplit = { on: false };
 
 /** A generated fringe line — the ones nothing may type into. */
 export const isDerivedFringe = (line) =>
@@ -2155,9 +2282,13 @@ function inheritedAllocation(sal, weightOf) {
  *  order the positions first appear, so the section reads down like the salary
  *  section it follows. */
 export function fringeLinesFor(lines = costLines) {
+  /* Only the percent shape GENERATES fringe. Benefit categories are typed, and
+     no fringe is no lines. */
+  if (fringeMode.mode !== 'percent') return [];
   const keys = [];
   for (const l of lines) {
-    if (isSalaryLine(l) && l.staffKey && !keys.includes(l.staffKey)) keys.push(l.staffKey);
+    /* A position entered at a loaded rate has no fringe line to generate. */
+    if (isSalaryLine(l) && l.staffKey && !l.loaded && !keys.includes(l.staffKey)) keys.push(l.staffKey);
   }
 
   return keys.map((staffKey) => {
@@ -2196,7 +2327,9 @@ export function fringeLinesFor(lines = costLines) {
 export function syncFringeLines(lines = costLines) {
   const next = fringeLinesFor(lines);
   for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].category === 'personnel-fringe') lines.splice(i, 1);
+    /* Only the GENERATED lines are replaced: a typed benefit-category line is the
+       vendor's, and stays where it is. */
+    if (isDerivedFringe(lines[i])) lines.splice(i, 1);
   }
   const lastSalary = lines.map((l) => l.category).lastIndexOf('personnel-salary');
   lines.splice(lastSalary + 1, 0, ...next);
@@ -2258,7 +2391,7 @@ export const gsaAboveLines = (lines = costLines) =>
     return cmp != null && (l.rate ?? 0) > cmp;
   });
 
-/** Kept for the frozen sheet and wizard surfaces, which still read it as a count. */
+/** The name the grid's review counts still read. */
 export const gsaFailingLines = gsaAboveLines;
 
 /**
@@ -2345,8 +2478,8 @@ export function filingConsequence(line, cfg = indirectConfig) {
     ? `in the indirect base at ${pct(cfg.rate)}`
     : 'excluded from the indirect base';
   return isCapitalLine(line)
-    ? `Capitalized — ${indirect}, and tracked on Property Inventory.`
-    : `A supply — ${indirect}.`;
+    ? `Capitalized: ${indirect}, and tracked on the Property Inventory.`
+    : `A supply: ${indirect}.`;
 }
 
 /**
@@ -2414,6 +2547,12 @@ export const unfundedWorkElements = (lines = costLines) =>
 export const unlocatedTravel = (lines = costLines) =>
   lines.filter((l) => l.shape === SHAPES.TRAVEL && !travelLocality(l).trim());
 
+/** Lines that price to nothing. A generated fringe line is its salary line's to fix. */
+export const zeroLines = (lines = costLines) => {
+  const a = priceLines(lines).amounts;
+  return lines.filter((l) => !isDerivedFringe(l) && !(a[l.id] > 0));
+};
+
 /** Vendor-defined lines that do not yet say what they are. */
 export const undescribedLines = (lines = costLines) =>
   lines.filter((l) => {
@@ -2434,13 +2573,14 @@ export const untypedVehicles = (lines = costLines) =>
  * gate and is noted for the COR: it is submitted, and the CO decides.
  */
 export const indirectProblem = (cfg = indirectConfig) => {
+  if (!ratesOnFile.on) return null;
   const r = resolveIndirect(cfg);
   if (!r.picks.length) return 'No indirect rate picked';
   const unusable = r.picks.filter((x) => !RATE_STATUS[x.status]?.usable);
-  if (unusable.length) return `${unusable.map((x) => x.label).join(', ')} ${unusable.length === 1 ? 'is' : 'are'} ${RATE_STATUS[unusable[0].status].label.toLowerCase()} — pick an approved or pending rate`;
+  if (unusable.length) return `${unusable.map((x) => x.label).join(', ')} ${unusable.length === 1 ? 'is' : 'are'} ${RATE_STATUS[unusable[0].status].label.toLowerCase()}. Pick an approved or pending rate`;
   if (r.gapMonths) {
     const gaps = r.segments.filter((sg) => !sg.rateId).map((sg) => sg.period).join(', ');
-    return `No rate covers ${gaps} — add the next rate, or plan a line item transfer or CCR once it’s approved`;
+    return `No rate covers ${gaps}. Add the next rate, or plan a line item transfer or CCR once it’s approved`;
   }
   return null;
 };
@@ -2456,18 +2596,13 @@ export const uncodedLines = (lines = costLines) =>
  */
 export function submitChecksFor(lines = costLines, cfg = indirectConfig) {
   const { totals } = priceLines(lines, cfg);
-  const unallocated = unallocatedLines(lines);
   const months = monthsOverPeriod(lines);
   const untitled = untitledPositionLines(lines);
-  const unfunded = unfundedWorkElements(lines);
   const unlocated = unlocatedTravel(lines);
   const undescribed = undescribedLines(lines);
   const untyped = untypedVehicles(lines);
   const n = (arr, word) => `${arr.length} ${word}${arr.length === 1 ? '' : 's'}`;
   return [
-    { key: 'allocation', label: 'Every cost line is allocated to a work element',
-      pass: unallocated.length === 0,
-      detail: unallocated.length === 0 ? 'All lines total 100%' : `${n(unallocated, 'line')} unallocated` },
     { key: 'named', label: 'Every personnel line names a position',
       pass: untitled.length === 0,
       detail: untitled.length === 0
@@ -2481,18 +2616,19 @@ export function submitChecksFor(lines = costLines, cfg = indirectConfig) {
     { key: 'located', label: 'Every travel cost says where it goes',
       pass: unlocated.length === 0,
       detail: unlocated.length === 0 ? 'Every travel line has a destination' : `${n(unlocated, 'line')} with no destination` },
-    { key: 'vehicle-type', label: 'Every vehicle has a vehicle type',
+    { key: 'vehicle-type', label: 'Every vehicle line has a vehicle type',
       pass: untyped.length === 0,
-      detail: untyped.length === 0 ? 'Every vehicle line is typed' : `${n(untyped, 'line')} with no vehicle type` },
+      detail: untyped.length === 0 ? 'Every vehicle line has a type' : `${n(untyped, 'line')} with no vehicle type` },
     { key: 'described', label: 'Every vendor-defined line is described',
       pass: undescribed.length === 0,
       detail: undescribed.length === 0 ? 'Every line is described' : `${n(undescribed, 'line')} with no description` },
+    /* A LIB cannot contain a zero-value line (SME review, 3.1). */
+    { key: 'nonzero', label: 'No line is $0',
+      pass: zeroLines(lines).length === 0,
+      detail: zeroLines(lines).length === 0 ? 'Every line carries an amount' : `${n(zeroLines(lines), 'line')} at $0. Enter an amount or delete ${zeroLines(lines).length === 1 ? 'it' : 'them'}` },
     { key: 'indirect', label: 'An approved indirect rate covers the whole period',
       pass: !indirectProblem(cfg),
       detail: indirectProblem(cfg) ?? `${pct(cfg.rate)}${resolveIndirect(cfg).segments.length > 1 ? ' blended' : ''} — ${resolveIndirect(cfg).referenceDoc}` },
-    { key: 'funded', label: 'Every work element carries budget',
-      pass: unfunded.length === 0,
-      detail: unfunded.length === 0 ? `All ${workElements.length} work elements funded` : `${n(unfunded, 'element')} unfunded` },
     { key: 'ceiling', label: 'Total is within the Contract Value',
       pass: totals.total <= contract.contractValue,
       detail: totals.total <= contract.contractValue
@@ -2534,13 +2670,13 @@ export function advisoriesFor(lines = costLines, cfg = indirectConfig) {
     { key: 'placed', label: 'Equipment moved by hand', ids: placed.map((l) => l.id),
       detail: `${n(placed, 'item')}, against the ${usd(contract.capitalizationThreshold)} threshold` },
     { key: 'lumps', label: 'Large lump-sum supply lines', ids: lumps.map((l) => l.id),
-      detail: `${n(lumps, 'lump')} at or above ${usd(contract.capitalizationThreshold)} — could hold capital items` },
+      detail: `${n(lumps, 'lump sum')} at or above ${usd(contract.capitalizationThreshold)} that could include capital items` },
     { key: 'fringe', label: 'Fringe overrides', ids: fringe.map((l) => l.id),
       detail: `${n(fringe, 'line')} off the ${pct(fringeDefaults.pct, 1)} default` },
     { key: 'vendor-defined', label: 'Vendor-defined lines', ids: vendor.map((l) => l.id),
       detail: n(vendor, 'line') },
     { key: 'uncoded', label: 'Lines with no accounting code', ids: uncoded.map((l) => l.id),
-      detail: `${n(uncoded, 'line')} — invoices can’t be matched to them yet` },
+      detail: `${n(uncoded, 'line')}. Invoices can’t be matched to them yet` },
   ];
 }
 
@@ -2563,9 +2699,9 @@ export function advisoriesFor(lines = costLines, cfg = indirectConfig) {
 
 export const SUB_TYPES = [
   { value: 'cr-tm', label: 'Cost reimbursement or time & materials',
-    needs: 'An itemized budget: every cost broken down with a quantity and a rate. No lump sums, no contingency and no indirect rate.' },
+    needs: 'An itemized budget: every cost broken down with a quantity and a rate. No lump sums and no contingency. Indirect applies only at the subcontractor’s own rate.' },
   { value: 'ffp-estimate', label: 'Firm fixed price, not bid yet',
-    needs: 'The same itemized budget as cost reimbursement. Most engineer’s estimates don’t carry this detail — you can wait for bids instead, and BPA will amend the contract to add the funds.' },
+    needs: 'The same itemized budget as cost reimbursement. Most engineer’s estimates don’t carry this detail. You can wait for bids instead, and BPA will amend the contract to add the funds.' },
   { value: 'ffp-bid', label: 'Firm fixed price, already bid out',
     needs: 'No itemized budget. A summary of the bid results, a copy of the winning bid, and why the winner was chosen if it wasn’t the lowest bid.' },
 ];
@@ -2605,10 +2741,13 @@ export function subLineProblem(line) {
 /** Everything that blocks the subcontract, in the order its page reads. */
 export function subSheetIssues(sheet, lines = sheet.lines) {
   const errors = [];
+  /* The one work-element requirement on a subcontract: say, in words, which
+     ones it supports. No per-line split (SME review, 3.11). */
+  if (!(sheet.supports ?? '').trim()) errors.push('Say which work elements this subcontract supports.');
   if (subItemized(sheet)) {
     const e = sheet.estimator ?? {};
     if (!(e.name ?? '').trim() || !(e.basis ?? '').trim())
-      errors.push('Say who prepared the budget and why they can price this work — an engineer or a general contractor, for example.');
+      errors.push('Say who prepared the budget and why they can price this work, such as an engineer or a general contractor.');
     const own = lines.filter((l) => l.shape !== SHAPES.PCT_OF_BASE);
     if (!own.length) errors.push('Enter the subcontract’s budget. BPA doesn’t accept a lump sum.');
     const bad = own.filter((l) => subLineProblem(l));
@@ -2638,9 +2777,24 @@ let subSeq = 0;
 export const newSubId = (prefix = 'bid') => `${prefix}-${Date.now().toString(36)}-${(subSeq++).toString(36)}`;
 
 /** A blank subcontract for a line added in the grid — its page starts empty. */
+/**
+ * Who a subcontract might go to. Often nobody yet — the work is out to bid or
+ * priced from an engineer's estimate — so '' is a complete answer (SME review,
+ * 3.11). A known vendor brings its own indirect rate, where it has one on file.
+ */
+export const SUB_VENDORS = [
+  { key: '', label: 'Not selected yet' },
+  { key: 'psmfc', label: 'Pacific States Marine Fisheries Commission', rate: 0.1548, rateLabel: 'PSMFC NICRA 2026-03' },
+  { key: 'crgl', label: 'Columbia River Genetics Lab' },
+  { key: 'cascade', label: 'Cascade Genomics', rate: 0.1, rateLabel: 'De minimis rate' },
+];
+export const subVendor = (key) => SUB_VENDORS.find((v) => v.key === (key ?? '')) ?? SUB_VENDORS[0];
+
 export const blankSubSheet = (id = 'new', parentLine = null) => ({
   id,
   parentLine,
+  vendor: '',
+  supports: '',
   type: 'cr-tm',
   costShare: { on: false, bpaShare: null },
   estimator: { name: '', basis: '' },
@@ -2653,6 +2807,8 @@ export const subcontractSheets = {
   'sub-sheet-1': {
     id: 'sub-sheet-1',
     parentLine: 'sub-1',
+    vendor: 'crgl',
+    supports: 'B (157 Collect/Generate/Validate Field and Lab Data) and E (60 Operate and Maintain Hatchery).',
     type: 'cr-tm',
     costShare: { on: false, bpaShare: null },
     estimator: {
@@ -2724,7 +2880,8 @@ export const subCategories = (tripList = []) =>
     .map((c) => (c.key === 'travel' ? { ...c, blocks: travelBlocksFor(tripList) } : c));
 
 /** What the active budget allows. Read by the grid's checks and add menus. */
-export const budgetRules = { kind: 'contract', allocate: true, lumps: true, indirect: true, sheetId: null };
+/* `allocate` is off on every budget: a LIB carries no work element allocation. */
+export const budgetRules = { kind: 'contract', allocate: false, lumps: true, indirect: true, sheetId: null };
 
 export function budgetFor(id) {
   const sheet = id && id !== 'main' ? subcontractSheets[id] : null;

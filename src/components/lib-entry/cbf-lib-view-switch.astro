@@ -1,28 +1,26 @@
 ---
 /*
- * cbf-lib-view-switch — the jump between the three LIB entry prototypes.
+ * cbf-lib-view-switch — the jump between the two LIB entry prototypes.
  *
- *   Grid       /lib-entry         a live control in every cell; lines entered inline.
- *   Side sheet /lib-entry-sheet   a read-only ledger; every edit on a side sheet.
- *   Wizard     /lib-entry-wizard  one category per step, front to back.
+ *   Grid        /lib-entry              a live control in every cell; lines entered inline.
+ *   Spreadsheet /lib-entry-spreadsheet  lines as rows in a table, edited cell by cell.
  *
  * A prototype device with no production counterpart: CBFish ships ONE of these. The
- * control itself is the shared cbf-route-switch; this file only names the three.
+ * control itself is the shared cbf-route-switch; this file only names the two.
  */
 import CbfRouteSwitch from '../shared/cbf-route-switch.astro';
 import { withBase } from '../../lib/base';
 
 interface Props {
-  /** Which of the three this page IS. */
-  active: 'grid' | 'sheet' | 'wizard';
+  /** Which of the two this page IS. */
+  active: 'grid' | 'spreadsheet';
 }
 const { active } = Astro.props;
 
 const views = [
   { key: 'grid', label: 'Grid', href: withBase('/lib-entry') },
-  { key: 'sheet', label: 'Side sheet', href: withBase('/lib-entry-sheet') },
-  { key: 'wizard', label: 'Wizard', href: withBase('/lib-entry-wizard') },
+  { key: 'spreadsheet', label: 'Spreadsheet', href: withBase('/lib-entry-spreadsheet') },
 ];
 ---
 
-<CbfRouteSwitch views={views} active={active} label="Entry model" note="Three versions of the same budget" />
+<CbfRouteSwitch views={views} active={active} label="Entry model" note="Two versions of the same budget" />

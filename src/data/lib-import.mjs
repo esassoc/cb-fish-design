@@ -25,6 +25,7 @@ import {
   MEETING_KINDS,
   OTHER_KINDS,
   TIME_UNITS,
+  FRINGE_BENEFITS,
   workElements,
   categories,
   positionKey,
@@ -38,36 +39,37 @@ import {
  * vendor filling it in never has to come back to this screen to ask.
  */
 export const TEMPLATE_COLUMNS = [
-  { key: 'category', hint: 'Personnel, Travel, Training, Vehicles, Supplies, Rent, Other or Subcontracts' },
-  { key: 'kind', hint: 'Travel, training, vehicle or other kind — e.g. Lodging, M&IE per diem, Subscription, GSA lease, Honorarium' },
-  { key: 'description', hint: 'Position title, item, course or cost — what the line is' },
-  { key: 'position_type', hint: 'Personnel only: Technical or Administrative' },
+  { key: 'category', hint: 'Personnel, Fringe, Travel, Training, Vehicles, Supplies, Rent, Other or Subcontracts' },
+  { key: 'kind', hint: 'Travel, training, vehicle, other or fringe benefit kind, e.g. Lodging, M&IE per diem, Tuition, GSA lease, Honorarium, Health insurance' },
+  { key: 'description', hint: 'What the line is: position title, item, course or cost' },
+  { key: 'notes', hint: 'Any line: notes about the cost' },
+  { key: 'loaded_rate', hint: 'Personnel only: Yes if the rate already includes fringe and indirect' },
   { key: 'staff', hint: 'Personnel only: how many people (default 1)' },
   { key: 'quantity', hint: 'Time per person, count, travelers, months…' },
-  { key: 'unit', hint: 'Personnel: hours, days, weeks, months or years. Supplies: any unit' },
+  { key: 'unit', hint: 'Personnel: hours, days, weeks, months, years or pay periods. Supplies: any unit' },
   { key: 'quantity_2', hint: 'Travel: nights/days/miles/rides. Mileage: miles per month. Stipend: months' },
   { key: 'travel_days_75', hint: 'M&IE only: first and last travel days, paid at 75%' },
   { key: 'rate', hint: 'Cost per unit. GSA vehicle kinds: leave blank for the GSA rate' },
-  { key: 'amount', hint: 'Lump sums only — leave quantity and rate blank' },
-  { key: 'fringe_pct', hint: 'Personnel only: leave blank to use the budget default' },
+  { key: 'amount', hint: 'Lump sums and fringe benefit totals. Leave quantity and rate blank' },
+  { key: 'fringe_pct', hint: 'Personnel only, when fringe is a percent per position: leave blank to use the budget default' },
   { key: 'destination', hint: 'Required for travel: City, ST' },
   { key: 'purpose', hint: 'Travel: why the trip happens' },
   { key: 'vehicle_type', hint: 'Vehicles: from the vehicle type list, e.g. ½-ton pickup 4x4, crew cab' },
   { key: 'accounting_code', hint: 'Your own GL or cost code' },
-  { key: 'work_elements', hint: 'Split as WE:percent, e.g. B:60; E:40 — must total 100' },
 ];
 
 /** A sample workbook, so the path can be tried without preparing one. */
 export const SAMPLE_ROWS = [
-  { category: 'Personnel', description: 'Fish Biologist 2', position_type: 'Technical', staff: '1', quantity: '120', unit: 'hours', rate: '31.50', accounting_code: '5100-10', work_elements: 'B:50; E:50' },
-  { category: 'Personnel', description: 'Seasonal Technician', position_type: 'Technical', staff: '1', quantity: '80', unit: 'hours', rate: '16.60', fringe_pct: '22.3', accounting_code: '5100-20', work_elements: 'E:100' },
-  { category: 'Travel', kind: 'Car rental', destination: 'Lewiston, ID', purpose: 'Spawning ground surveys on the Clearwater', quantity: '1', quantity_2: '4', rate: '68', accounting_code: '5300', work_elements: 'E:100' },
-  { category: 'Travel', kind: 'M&IE per diem', destination: 'Lewiston, ID', purpose: 'Spawning ground surveys on the Clearwater', quantity: '2', quantity_2: '2', travel_days_75: '2', rate: '68', accounting_code: '5300', work_elements: 'E:100' },
-  { category: 'Training', kind: 'Registration or tuition', description: 'Electrofishing safety certification', quantity: '2', rate: '350', accounting_code: '5350', work_elements: 'F:100' },
-  { category: 'Vehicles', kind: 'Commercial lease (non-GSA)', vehicle_type: 'Midsize SUV 4x4', quantity: '1', rate: '415', accounting_code: '5400', work_elements: 'B:100' },
-  { category: 'Supplies', description: 'Hip chain and flagging', quantity: '12', unit: 'kits', rate: '42', work_elements: 'B:100' },
-  { category: 'Other', kind: 'Honorarium', description: 'Guest instructor — traditional fishing practices', quantity: '1', rate: '400', accounting_code: '5700', work_elements: 'C:100' },
-  { category: 'Vehicles', kind: 'GSA lease', vehicle_type: 'Hovercraft', quantity: '12', accounting_code: '5400', work_elements: 'B:100' },
+  { category: 'Personnel', description: 'Fish Biologist 2', staff: '1', quantity: '120', unit: 'hours', rate: '31.50', accounting_code: '5100-10' },
+  { category: 'Personnel', description: 'Seasonal Technician', staff: '1', quantity: '80', unit: 'hours', rate: '16.60', fringe_pct: '22.3', accounting_code: '5100-20' },
+  { category: 'Fringe', kind: 'Health insurance', amount: '16200', accounting_code: '5200' },
+  { category: 'Travel', kind: 'Car rental', destination: 'Lewiston, ID', purpose: 'Spawning ground surveys on the Clearwater', quantity: '1', quantity_2: '4', rate: '68', accounting_code: '5300' },
+  { category: 'Travel', kind: 'M&IE per diem', destination: 'Lewiston, ID', purpose: 'Spawning ground surveys on the Clearwater', quantity: '2', quantity_2: '2', travel_days_75: '2', rate: '68', accounting_code: '5300' },
+  { category: 'Training', kind: 'Registration', description: 'Electrofishing safety certification', quantity: '2', rate: '350', accounting_code: '5350' },
+  { category: 'Vehicles', kind: 'Commercial lease (non-GSA)', vehicle_type: 'Midsize SUV 4x4', quantity: '1', rate: '415', accounting_code: '5400' },
+  { category: 'Supplies', description: 'Hip chain and flagging', quantity: '12', unit: 'kits', rate: '42' },
+  { category: 'Other', kind: 'Honorarium', description: 'Guest instructor — traditional fishing practices', quantity: '1', rate: '400', accounting_code: '5700' },
+  { category: 'Vehicles', kind: 'GSA lease', vehicle_type: 'Hovercraft', quantity: '12', accounting_code: '5400' },
 ];
 
 // ── CSV ─────────────────────────────────────────────────────────────────────
@@ -128,6 +130,7 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9&½¾]+/g, ' 
 
 const CATEGORY_WORDS = {
   'personnel-salary': ['personnel', 'salary', 'personnel salary', 'staff', 'labor'],
+  'personnel-fringe': ['fringe', 'fringe benefits', 'benefits', 'personnel fringe'],
   travel: ['travel'],
   meetings: ['training', 'meetings', 'professional meetings & training', 'professional meetings training', 'meetings & training'],
   vehicles: ['vehicles', 'vehicle'],
@@ -162,28 +165,6 @@ export const numberFrom = (text) => {
   return Number.isFinite(v) ? v : NaN;
 };
 
-/** "B:60; E:40" → { B: 60, E: 40 }, with what was wrong with it. */
-export function allocationFrom(text) {
-  const s = String(text ?? '').trim();
-  if (!s) return { allocations: {}, note: 'No work-element split. Add one in the grid.' };
-  const out = {};
-  const ids = new Set(workElements.map((w) => w.id));
-  for (const part of s.split(/[;|/]+/)) {
-    const [id, p] = part.split(/[:=]/).map((x) => x?.trim());
-    if (!id) continue;
-    const key = id.toUpperCase();
-    const n = numberFrom(p);
-    if (!ids.has(key) || n == null || Number.isNaN(n)) {
-      return { allocations: {}, note: `“${part.trim()}” isn’t a work element on this contract. Split it in the grid.` };
-    }
-    out[key] = (out[key] ?? 0) + n;
-  }
-  const total = Object.values(out).reduce((a, b) => a + b, 0);
-  return total === 100
-    ? { allocations: out, note: '' }
-    : { allocations: out, note: `Split totals ${total}%, not 100%. Fix it in the grid.` };
-}
-
 // ── Rows → line records ─────────────────────────────────────────────────────
 
 /**
@@ -205,28 +186,35 @@ export function recordFromRow(row) {
     if (Number.isNaN(nums[k])) return skip(row, `“${row[k]}” in ${k.replace(/_/g, ' ')} is not a number.`);
   }
   if (!category) return skip(row, row.category ? `“${row.category}” is not a LIB category.` : 'Category is blank.');
-  if (category === 'personnel-fringe') return skip(row, 'Fringe lines are generated from salary. Put the rate in the salary row’s fringe_pct column.');
-  const { allocations, note: allocNote } = allocationFrom(row.work_elements);
-  const notes = allocNote ? [allocNote] : [];
-  const base = { allocations, acctCode: code || undefined };
+  const notes = [];
+  const base = { allocations: {}, acctCode: code || undefined };
   let record;
 
-  if (category === 'personnel-salary') {
+  if (category === 'personnel-fringe') {
+    /* One total per benefit category, for all staff (SME review, 3.3). */
+    const b = byWord(FRINGE_BENEFITS, row.kind) ?? byWord(FRINGE_BENEFITS, desc) ?? FRINGE_BENEFITS.find((x) => x.vendorDefined);
+    if (nums.amount == null) return skip(row, 'A fringe benefit needs its total in the amount column.');
+    if (b.vendorDefined && !desc && !(row.kind ?? '').trim()) return skip(row, 'Name the benefit.');
+    record = { ...base, category, shape: SHAPES.LUMP, kind: b.key, amount: nums.amount };
+    if (b.vendorDefined) record.label = desc || (row.kind ?? '').trim();
+    notes.push('Imports only when fringe is entered by benefit category.');
+  } else if (category === 'personnel-salary') {
     if (!desc) return skip(row, 'A personnel line needs a position title.');
     const unitWord = norm(row.unit || 'months');
     const unit = TIME_UNITS.find((u) => norm(u.plural) === unitWord || norm(u.label) === unitWord || norm(u.key) === unitWord);
-    if (!unit) return skip(row, `“${row.unit}” is not a time unit — use hours, days, weeks, months or years.`);
-    const admin = norm(row.position_type).startsWith('admin');
+    if (!unit) return skip(row, `“${row.unit}” is not a time unit. Use hours, days, weeks, months, years or pay periods.`);
     record = {
-      ...base, category, block: admin ? 'admin' : 'technical', shape: SHAPES.QTY_RATE,
+      ...base, category, block: 'technical', shape: SHAPES.QTY_RATE,
       label: desc, staffKey: positionKey(desc), staff: Math.max(1, Math.round(nums.staff ?? 1)),
       qty: nums.quantity ?? 0, timeUnit: unit.key, qtyUnit: unit.plural, rate: nums.rate ?? 0,
     };
     if (nums.fringe_pct != null) record.fringePct = nums.fringe_pct / 100;
+    /* Fringe and indirect are already inside a loaded rate (SME review, 3.2). */
+    if (/^(y|yes|true|1|x)$/.test(norm(row.loaded_rate))) record.loaded = true;
   } else if (category === 'travel') {
     const k = byWord(TRAVEL_KINDS, row.kind);
-    if (!k) return skip(row, row.kind ? `“${row.kind}” is not a travel kind.` : 'A travel line needs a kind — lodging, M&IE per diem, airfare…');
-    if (!(row.destination ?? '').trim()) notes.push('No destination. Add one in the grid.');
+    if (!k) return skip(row, row.kind ? `“${row.kind}” is not a travel kind.` : 'A travel line needs a kind: lodging, M&IE per diem, airfare…');
+    if (!(row.destination ?? '').trim()) notes.push('No destination. Add one on the budget.');
     record = {
       ...base, category, block: NO_TRIP, shape: SHAPES.TRAVEL, kind: k.key, trip: null,
       locality: (row.destination ?? '').trim(), purpose: (row.purpose ?? '').trim() || undefined,
@@ -253,7 +241,7 @@ export function recordFromRow(row) {
     if (!byWord(list, row.kind) && row.kind) notes.push(`“${row.kind}” isn’t a standard kind, so it imports as vendor-defined.`);
   } else if (category === 'vehicles') {
     const k = byWord(VEHICLE_KINDS, row.kind);
-    if (!k) return skip(row, row.kind ? `“${row.kind}” is not a vehicle kind.` : 'A vehicle line needs a kind — GSA lease, motor pool, fuel…');
+    if (!k) return skip(row, row.kind ? `“${row.kind}” is not a vehicle kind.` : 'A vehicle line needs a kind: GSA lease, motor pool, fuel…');
     const t = byWord(VEHICLE_TYPES, row.vehicle_type);
     if (k.needsType && !t) {
       return skip(row, row.vehicle_type
@@ -289,9 +277,12 @@ export function recordFromRow(row) {
     if (!desc) return skip(row, 'Description is blank.');
     if (nums.amount == null) return skip(row, 'A subcontract needs an amount.');
     record = { ...base, category, shape: SHAPES.LUMP, label: desc, amount: nums.amount };
-    notes.push('Build its itemized sheet in the grid.');
+    notes.push('Build its itemized sheet on the budget.');
   }
 
+  /* Every line carries a description beside its kind (SME review, 3.1). */
+  const extra = (row.notes ?? '').trim();
+  if (record && extra && !record.desc) record.desc = extra;
   if (!code) notes.push('No accounting code.');
   return {
     record,

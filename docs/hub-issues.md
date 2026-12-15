@@ -838,9 +838,11 @@ size, or document the intended pairing (which select size sits beside which fiel
 
 ## esa-side-dialog — `position="right"` renders on the left, content-height
 
-**Status:** Open — needs upstream change (2-line fix below). Worked around locally in
-`cbf-lib-cost-table` (the LIB grid's line-details side peek) by appending the fix to that one
-instance's shadow root.
+**Status:** Open — needs upstream change (2-line fix below). Worked around locally with
+`fixSideDialog()` (`src/lib/side-dialog-fix.ts`), which appends the fix to one instance's
+shadow root. Call sites: `cbf-lib-cost-table` (line-details side peek), `cbf-contract-people`,
+`cbf-lib-indirect-config` (the indirect rate drawer), `cbf-lib-settings` (budget settings). Any `esa-side-dialog` NOT on that list
+still renders pinned left and content-height — add the call, or land the hub fix.
 **Affects:** Every `esa-side-dialog`, in Chromium at least. `position="right"` (the default)
 opens as a short box pinned to the top-left; `position="left"` happens to land on the left but
 is still content-height rather than full-height.
@@ -871,3 +873,63 @@ fit-content` beats the `top` + `bottom` stretch. Measured: rect `x=0, y=16, w=40
 
 **Requested change:**
 Add start/end alignment to match `esa-dropdown-menu` (`bottom-start`, `bottom-end`, …), and/or clamp the panel inside the viewport after measuring.
+
+---
+
+## esa-select — `aria-label` on the host does not name the trigger
+
+**Status:** Open — needs upstream change  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-peek`), 2026-12-09  
+**Affects:** Any `<esa-select>` used without a visible `label`
+
+**Problem:**  
+The nameless-control warning accepts `aria-label` as a name (`if (this.label || this.getAttribute('aria-label')) return`), but the rendered trigger only ever gets `aria-labelledby=${this.label ? 'label' : nothing}`. With `aria-label` and no `label`, the warning is silenced and the combobox button still has no accessible name. `esa-text-field` has the same check and the same gap (logged above under "esa-text-field — no accessible name without a VISIBLE label").
+
+**Workaround in the spoke:** every select in the peek carries a visible `label`, so the property list is labeled fields rather than a name-and-value row. The table's in-cell `esa-text-field` sets `aria-label` on the shadow `<input>` itself after first render.
+
+**Requested change:** forward the host's `aria-label` to the trigger (and to the searchable input) when `label` is empty.
+
+---
+
+## esa-dropdown-menu / esa-popover — cannot be opened at an arbitrary anchor
+
+**Status:** Open — enhancement  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-table`), 2026-12-09  
+**Affects:** Tables and lists whose rows are re-rendered in the browser
+
+**Problem:**  
+Both legos anchor to a trigger slotted INTO them, so a menu needs one instance per trigger. A table that repaints its rows after every edit, and opens a menu from any cell, row handle or text caret (a type picker, a multi-select, a "/" list), has no way to use them: there is no `anchor` element or rect, and no imperative `openAt()`.
+
+**Workaround in the spoke:** `cbf-libss__menu`, one fixed-position menu in `cbf-libss-table`, positioned from the asking element's rect.
+
+**Requested change:** an `anchor` property (element or DOMRect) on `esa-dropdown-menu`, or a headless `esa-menu` the two can share. The same gap is why client-rendered rows cannot use `esa-pill` (server-only `.astro` with scoped styles): a `.ts` pill, or the pill styles as a shared stylesheet, would close it.
+
+---
+
+## Type tokens — the fluid ramp puts every field under 16px on a phone
+
+**Status:** Open — needs upstream decision  
+**Found in:** `/lib-entry-spreadsheet` (`cbf-libss-table`, `cbf-libss-peek`), 2026-12-14  
+**Affects:** Every `esa-text-field`, `esa-select` and `esa-textarea` on a phone; all body text
+
+**Problem:**  
+The `--font-size-*` steps are `clamp()`s that fall with the viewport, so text is smallest where it is hardest to read. At 375px `body-sm` (the table's text) is about 11px against 14px on desktop, and the field text is about 12px at `size="md"` and about 14px at `size="lg"`. iOS Safari zooms the page into any input under 16px and does not zoom back out, so no field size avoids the zoom on an iPhone.
+
+**Workaround in the spoke:** under `@media (pointer: coarse)` the spreadsheet's fields are mounted at `size="md"` and their hosts set `--typography-microcopy-md-subtle-font-size` and `--typography-body-md-font-size` to `1rem`. For body text, `theme-cb-fish.css` holds steps 050–300 at their desktop size at 600px and under; headings stay fluid.
+
+**Requested change:** hold field text at 16px or more under a coarse pointer inside the legos, and reconsider whether the body ramp should shrink below its desktop size on narrow viewports at all.
+
+---
+
+## esa-nav-dropdown — a closed panel widens the page on a phone
+
+**Status:** Open — needs upstream change  
+**Found in:** every page with the contract nav (`cbf-contract-frame`), 2026-12-14  
+**Affects:** Any `esa-nav-dropdown` near the right edge of a narrow viewport
+
+**Problem:**  
+The closed `.esa-nav-dropdown__panel` is hidden but still takes part in layout. At 390px wide the contract nav's right-hand menus put their closed panels 50–110px past the viewport, so the document's scroll width becomes 429px or more. Phone browsers widen the layout viewport to fit: the page scrolls sideways, and anything sized to the viewport (an `esa-dialog` bottom sheet) is cut off at the right. An OPEN panel in the same position is off screen too.
+
+**Workaround in the spoke:** `theme-cb-fish.css` sets `overflow-x: clip` on `html, body` at 600px and under.
+
+**Requested change:** take the closed panel out of layout (`display: none` or the popover API), and clamp or flip an open panel so it stays inside the viewport.

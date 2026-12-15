@@ -77,7 +77,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
           mode="autocomplete"
           label="Location"
           data-std-locality
-          placeholder="Pick the schedule location"
+          placeholder="Pick a location"
           help-text="Some places have their own rate. Everywhere else, including travel outside the U.S., uses the one CONUS rate."
         ></esa-combobox>
       </span>
@@ -88,8 +88,8 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
           size="md"
           label="Season"
           data-std-season-select
-          placeholder="Pick the season of the stay"
-          help-text="Lodging here is published by season. Pick the one the stay falls in."
+          placeholder="Pick a season"
+          help-text="Lodging here is published by season. Use the season the stay falls in."
         ></esa-select>
       </span>
       <esa-select
@@ -97,8 +97,8 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
         size="md"
         label="Rate year"
         data-std-year
-        placeholder="Pick the rate year"
-        help-text="Rates change each October 1. Pick the fiscal year whose schedule this line uses."
+        placeholder="Pick a fiscal year"
+        help-text="Rates change each October 1. Pick the fiscal year whose rates this line uses."
       ></esa-select>
       {/* Said out loud, never silently: this destination is not on the list. */}
       <p class="cbf-lsr__note typography-body-sm" data-std-seed hidden></p>
@@ -108,7 +108,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
         whole argument for the dialog: the vendor confirms a number, not a pair
         of dropdowns. */}
     <div class="cbf-lsr__result stack" data-gap="2xs">
-      <span class="cbf-lsr__result-label typography-label-xs">This line would be rated at</span>
+      <span class="cbf-lsr__result-label typography-label-xs">Rate for this line</span>
       <span class="cluster" data-gap="sm">
         <strong class="cbf-lsr__amount" data-std-amount></strong>
         <span data-std-badge hidden>
@@ -124,7 +124,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
       <EsaButton size="sm" variant="secondary" appearance="outline">Cancel</EsaButton>
     </span>
     <span data-std-confirm>
-      <EsaButton size="sm" variant="primary">Use this standard rate</EsaButton>
+      <EsaButton size="sm" variant="primary">Use standard rate</EsaButton>
     </span>
   </div>
 </esa-dialog>
@@ -197,7 +197,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
         $('[data-std-kept]'),
         typedRate == null
           ? ''
-          : `Your own rate of ${money(typedRate)} is kept and comes back if you drop the claim.`,
+          : `Your own rate of ${money(typedRate)} is kept and comes back if you stop using the standard rate.`,
       );
 
       /* The seed note fires on the case that used to cost money silently: a
@@ -268,7 +268,7 @@ import EsaBadge from '@esa/ecology/esa-badge.astro';
       setText($('[data-std-scope]'), scope);
       show($('[data-std-scope]'), !!scope);
       const confirmLabel = $('[data-std-confirm] button .esa-button__label') ?? $('[data-std-confirm] button');
-      setText(confirmLabel, prior ? 'Update the claim' : 'Use this standard rate');
+      setText(confirmLabel, prior ? 'Update standard rate' : 'Use standard rate');
       fill();
       dialog.show();
     });

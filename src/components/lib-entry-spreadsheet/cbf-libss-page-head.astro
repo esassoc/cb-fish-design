@@ -1,0 +1,232 @@
+---
+/*
+ * cbf-libss-page-head — the budget's own properties, above its lines.
+ *
+ * On /lib-entry the running total and the submit gate live in a rail beside the
+ * grid. Here the budget is a page, and a page states its facts at the top:
+ * a property list (who, when, the Contract Value) whose last rows are ROLLUPS of
+ * the table below it (direct, indirect, total, remaining), kept live as lines
+ * change. The submit gate is a checklist that ticks itself: each check is a to-do
+ * the lines complete, not a verdict delivered on Submit.
+ *
+ * Reads src/lib/lib-spreadsheet-store.ts; writes nothing to it.
+ *
+ * bcn-lego-checked: the catalog was walked (ls node_modules/@esa/ecology/src/components/).
+ * Submit is esa-button, the status is esa-badge, the total against the Contract
+ * Value is esa-progress-bar, the checklist folds in esa-collapsible, and its
+ * "show the lines" action is esa-button. The property list is a <dl> on the
+ * layout primitives: esa-stat is a dashboard figure (value over label, with an
+ * accent), not a name-and-value row, and no description-list lego exists. The
+ * check marks are glyphs, not esa-checkbox: a control the user cannot tick
+ * should not look like one. Beacon is not cloned on this machine.
+ */
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaProgressBar from '@esa/ecology/esa-progress-bar.astro';
+import EsaCollapsible from '@esa/ecology/esa-collapsible.astro';
+import { rollups, checks } from '../../lib/lib-spreadsheet-store';
+
+const r = rollups();
+const list = checks();
+const failing = list.filter((c: any) => !c.pass).length;
+
+/* Only the money. Which contract this is, and its period, are stated once by the
+   contract frame above this page (number, title, implementation dates); saying
+   them again here made the budget's own figures harder to find. */
+const facts = [
+  { label: 'Contract Value', value: r.value },
+];
+---
+
+<section class="cbf-libss-head stack" data-gap="md" data-libss-head aria-label="Budget summary">
+  {/* Inside a subcontract: where you are, and the way back out. */}
+  <div class="cbf-libss-head__sub stack" data-gap="xs" data-sub-only hidden>
+    <div><EsaButton variant="ghost" size="sm" icon="arrow-left" data-exit-sub>Back to the line item budget</EsaButton></div>
+    <h3 class="cbf-libss-head__subtitle typography-heading-md">Subcontract: <span data-out="subname"></span></h3>
+    <p class="cbf-libss-head__quiet cbf-libss-head__summary typography-body-md">
+      This subcontract’s own budget. Its total becomes the amount of its line on the contract’s budget.
+      Every line item needs a quantity and a rate: no lump sums, no contingency, and no indirect rate.
+    </p>
+  </div>
+  <div class="repel" data-gap="sm" data-main-only>
+    <div class="cluster" data-gap="sm">
+      <span class="cbf-libss-head__quiet typography-body-sm">Changes save as you type.</span>
+    </div>
+    <div class="cluster" data-gap="sm">
+      <span class="cbf-libss-head__quiet typography-body-sm" data-out="gate" aria-live="polite">{failing ? `${failing} ${failing === 1 ? 'check' : 'checks'} to fix before you submit` : 'Ready to submit'}</span>
+      <EsaButton variant="primary" size="sm" data-submit disabled={failing > 0}>Submit for review</EsaButton>
+    </div>
+  </div>
+
+  <dl class="cbf-libss-head__props typography-body-md">
+    {facts.map((f) => (
+      <div class="cbf-libss-head__prop">
+        <dt>{f.label}</dt>
+        <dd>{f.value}</dd>
+      </div>
+    ))}
+    <div class="cbf-libss-head__prop">
+      <dt>Direct costs</dt>
+      <dd data-out="direct">{r.direct}</dd>
+    </div>
+    <div class="cbf-libss-head__prop" data-main-only>
+      <dt>Indirect</dt>
+      <dd><span data-out="indirect">{r.indirect}</span> <span class="cbf-libss-head__quiet" data-out="indirectNote">{r.indirectNote}</span></dd>
+    </div>
+    <div class="cbf-libss-head__prop">
+      <dt>Total</dt>
+      <dd class="cbf-libss-head__total">
+        <strong data-out="total">{r.total}</strong>
+        <span class="cbf-libss-head__bar" data-bar data-main-only><EsaProgressBar value={r.pct} size="sm" variant={r.over ? 'danger' : 'primary'} label="Share of the Contract Value" /></span>
+      </dd>
+    </div>
+    <div class="cbf-libss-head__prop" data-main-only>
+      <dt>Remaining</dt>
+      <dd data-out="remaining" data-over={r.over ? '' : undefined}>{r.remaining}</dd>
+    </div>
+  </dl>
+
+  <EsaCollapsible title="Before you submit" icon="circle-check" open={failing > 0}>
+    <div class="stack" data-gap="sm">
+      <div class="repel" data-gap="sm">
+        <p class="cbf-libss-head__summary typography-body-md" data-out="summary">
+          {failing ? `${failing} of ${list.length} checks still to fix.` : `All ${list.length} checks pass.`}
+        </p>
+        <span data-attention-wrap hidden={failing === 0}>
+          <EsaButton variant="secondary" appearance="outline" size="sm" icon="filter" data-attention>Show the line items to fix</EsaButton>
+        </span>
+      </div>
+      <ul class="cbf-libss-head__checks typography-body-md" data-checks>
+        {list.map((c: any) => (
+          <li class="cbf-libss-head__check" data-pass={c.pass ? '' : undefined}>
+            <span class="cbf-libss-head__mark" aria-hidden="true"></span>
+            <span><span class="cbf-libss-head__checklabel">{c.label}</span> <span class="cbf-libss-head__quiet">· {c.detail}</span></span>
+            <span class="visually-hidden">{c.pass ? 'Done' : 'To fix'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </EsaCollapsible>
+</section>
+
+<script>
+  import * as S from '../../lib/lib-spreadsheet-store';
+  import { contract } from '../../data/lib-entry.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-libss-head]');
+  if (root) {
+    const out = (k: string) => root.querySelector<HTMLElement>(`[data-out="${k}"]`);
+    const submit = root.querySelector<HTMLButtonElement>('button[data-submit]');
+
+    let wasFailing = root.querySelectorAll('[data-checks] > :not([data-pass])').length;
+
+    function paint() {
+      const r = S.rollups();
+      /* A subcontract's budget has no ceiling, indirect rate or submit of its own. */
+      root!.querySelectorAll<HTMLElement>('[data-sub-only]').forEach((el) => { el.hidden = !r.sub; });
+      root!.querySelectorAll<HTMLElement>('[data-main-only]').forEach((el) => { el.hidden = !!r.sub; });
+      const subname = out('subname');
+      if (subname) subname.textContent = r.sub;
+      for (const k of ['direct', 'indirect', 'indirectNote', 'total', 'remaining'] as const) {
+        const el = out(k);
+        if (el) el.textContent = r[k];
+      }
+      out('remaining')?.toggleAttribute('data-over', r.over);
+
+      /* esa-progress-bar is server-rendered, so its value is moved here. */
+      const bar = root!.querySelector<HTMLElement>('[data-bar] .esa-progress-bar');
+      const shown = Math.max(0, Math.min(100, r.pct));
+      bar?.setAttribute('aria-valuenow', String(shown));
+      const fill = bar?.querySelector<HTMLElement>('.esa-progress-bar__fill');
+      if (fill) fill.style.width = `${shown}%`;
+      const value = bar?.querySelector<HTMLElement>('.esa-progress-bar__value');
+      if (value) value.textContent = `${r.pct}%`;
+
+      const list = S.checks();
+      const failing = list.filter((c: any) => !c.pass).length;
+      const gate = out('gate');
+      if (gate) gate.textContent = failing ? `${failing} ${failing === 1 ? 'check' : 'checks'} to fix before you submit` : 'Ready to submit';
+      /* A check that starts failing opens the list: a folded list would hide why
+         Submit just went quiet. */
+      if (failing > wasFailing) root!.querySelector('details')?.setAttribute('open', '');
+      wasFailing = failing;
+      const summary = out('summary');
+      if (summary) summary.textContent = failing ? `${failing} of ${list.length} checks still to fix.` : `All ${list.length} checks pass.`;
+      root!.querySelector<HTMLElement>('[data-attention-wrap]')!.hidden = failing === 0;
+      root!.querySelector('[data-checks]')!.innerHTML = list.map((c: any) => `
+        <li class="cbf-libss-head__check" ${c.pass ? 'data-pass' : ''}>
+          <span class="cbf-libss-head__mark" aria-hidden="true"></span>
+          <span><span class="cbf-libss-head__checklabel">${S.esc(c.label)}</span> <span class="cbf-libss-head__quiet">· ${S.esc(c.detail)}</span></span>
+          <span class="visually-hidden">${c.pass ? 'Done' : 'To fix'}</span>
+        </li>`).join('');
+      if (submit) {
+        submit.disabled = failing > 0;
+        submit.closest('.esa-button')?.classList.toggle('esa-button--disabled', failing > 0);
+      }
+    }
+    S.subscribe(paint);
+
+    root.querySelector('[data-exit-sub]')?.addEventListener('click', () => {
+      S.exitSub();
+      root!.scrollIntoView({ block: 'start' });
+    });
+
+    root.querySelector('[data-attention]')?.addEventListener('click', () =>
+      document.dispatchEvent(new CustomEvent('cbf-libss:show-attention')));
+
+    submit?.addEventListener('click', () => {
+      if (submit.disabled) return;
+      (document.querySelector('[data-snackbar]') as any)?.success?.(
+        `${contract.fiscalYear} line item budget submitted to BPA for review.`, { duration: 4000 });
+    });
+  }
+</script>
+
+<style>
+  .cbf-libss-head__quiet { color: var(--color-content-default-secondary); }
+  .cbf-libss-head__summary { margin: 0; }
+  .cbf-libss-head__subtitle { margin: 0; }
+  .cbf-libss-head [hidden] { display: none !important; }
+
+  /* The property list: a name and its value per row, two rows abreast when
+     there is room. */
+  .cbf-libss-head__props {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+    gap: var(--spacing-300) var(--spacing-600);
+    margin: 0;
+  }
+  .cbf-libss-head__prop {
+    display: grid;
+    align-content: start;
+    gap: var(--spacing-050);
+  }
+  .cbf-libss-head__prop dt {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-200);
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-libss-head__prop dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .cbf-libss-head__total { display: flex; align-items: center; gap: var(--spacing-300); }
+  .cbf-libss-head__bar { flex: 1; max-inline-size: 14rem; }
+  .cbf-libss-head__prop dd[data-over] { color: var(--color-content-utility-danger); font-weight: var(--typography-font-weight-semibold); }
+
+  /* The checklist. A check the lines complete: an empty box until it passes. */
+  .cbf-libss-head__checks { display: grid; gap: var(--spacing-150); margin: 0; padding: 0; list-style: none; }
+  .cbf-libss-head__checks :global(.cbf-libss-head__check) { display: flex; align-items: baseline; gap: var(--spacing-200); }
+  .cbf-libss-head__checks :global(.cbf-libss-head__mark) {
+    flex: none;
+    inline-size: 1rem;
+    block-size: 1rem;
+    translate: 0 0.15em;
+    border: 1.5px solid var(--color-border-default-strong);
+    border-radius: var(--radius-xs);
+  }
+  .cbf-libss-head__checks :global([data-pass] .cbf-libss-head__mark) {
+    border-color: var(--color-background-brand);
+    background: var(--color-background-brand)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 0.75rem no-repeat;
+  }
+  .cbf-libss-head__checks :global(.cbf-libss-head__quiet) { color: var(--color-content-default-secondary); }
+  .cbf-libss-head__checks :global(:not([data-pass]) > span > .cbf-libss-head__checklabel) { font-weight: var(--typography-font-weight-medium); }
+</style>

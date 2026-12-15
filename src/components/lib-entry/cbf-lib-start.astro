@@ -1,0 +1,195 @@
+---
+/*
+ * cbf-lib-start — how a vendor begins a line item budget that has no lines yet.
+ *
+ * An empty grid asks "what is your first line?", which is the wrong first
+ * question for most vendors: most contracts renew last year's, and the budget
+ * mostly exists already. So an empty budget opens on this instead, and it asks
+ * where the budget is coming FROM:
+ *
+ *   copy     the previous contract on this project, named and summarized, because
+ *            the system knows which one it is (src/data/lib-start.mjs). The lead
+ *            option whenever there is one.
+ *   import   the workbook the vendor already keeps in Excel.
+ *   blank    add lines section by section.
+ *
+ * It asks nothing else. How the vendor budgets fringe is a setup choice too, but
+ * it means nothing before there is a salary line and a copied budget already
+ * made it, so it lives in Budget settings with the rest (cbf-lib-settings).
+ *
+ * All three land lines in the same grid through the same door, so none of them
+ * is a commitment: a budget copied from last year can still take an import or a
+ * hand-typed line. Changing an APPROVED budget is not offered here. That is a
+ * change request and it starts from the approved budget (cbf-lib-change-panel).
+ *
+ * WHEN IT SHOWS: the budget is blank (the demo's "Clear all entries") and the
+ * viewer is the vendor. While it shows, `<html data-cbf-lib-starting>` hides the
+ * grid, the blocks under it and the reconciliation rail (a $0 total and a submit
+ * checklist say nothing about a budget that does not exist yet; the contract
+ * value, the one number that matters here, is in the lede), so the screen asks
+ * one question. It leaves as
+ * soon as lines arrive, or the vendor chooses the empty budget.
+ *
+ * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
+ * DISPATCH 'cbf-lib:open-copy'    detail: { whole: true, contract? }
+ * DISPATCH 'cbf-lib:open-import'
+ * LISTEN   'cbf-lib:imported'     lines arrived by any path: the start is over
+ *
+ *
+ * bcn-lego-checked: each option is an esa-card holding esa-button actions, the
+ * recommended marker is esa-badge, and the layout is the stack / repel / grid
+ * primitives. esa-empty-state was considered and does not fit: it states one
+ * absence with one recovery action, and this is a choice between three paths
+ * with a summary on the lead one. The only CSS here is text color, the measure
+ * of the lede, and the page-state rule that hides the grid. Beacon is not cloned
+ * on this machine.
+ */
+import EsaCard from '@esa/ecology/esa-card.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+import { contract, usd } from '../../data/lib-entry.mjs';
+import { predecessor, budgetSummary } from '../../data/lib-start.mjs';
+
+const prev = predecessor();
+const sum = prev ? budgetSummary(prev) : null;
+---
+
+<section class="cbf-lst" data-lib-start data-prev={prev?.id ?? ''} aria-labelledby="cbf-lst-title" hidden>
+  <div class="stack" data-gap="lg">
+    <header class="stack" data-gap="2xs">
+      <h2 id="cbf-lst-title" class="typography-heading-md">Start this budget</h2>
+      <p class="cbf-lst__lede typography-body-md">
+        This contract has no budget lines yet, and a contract value of {usd(contract.contractValue)}.
+        Choose where the lines come from. You can still add, copy or import more afterward.
+      </p>
+    </header>
+
+    <EsaCard variant="outlined">
+      <div class="repel" data-gap="lg">
+        <div class="stack" data-gap="xs">
+          {prev && sum ? (
+            <>
+              <div class="cluster" data-gap="xs">
+                <h3 class="typography-heading-sm">Copy from {prev.number}</h3>
+                <EsaBadge value="Recommended" variant="info" size="sm" />
+              </div>
+              <p class="cbf-lst__text typography-body-md">
+                <span class="cbf-lst__detail">{prev.period} · {sum.lines} lines · {usd(sum.direct)}</span>
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 class="typography-heading-sm">Copy from another contract</h3>
+              <p class="cbf-lst__text typography-body-md">
+                Bring the lines over from another contract {contract.sponsor} manages, then edit them.
+              </p>
+            </>
+          )}
+        </div>
+        <div class="cluster" data-gap="sm">
+          {prev && (
+            <span data-start-copy>
+              <EsaButton size="md" variant="primary" icon="copy">Review and copy</EsaButton>
+            </span>
+          )}
+          <span data-start-copy-other>
+            <EsaButton size="md" variant="secondary" appearance={prev ? 'ghost' : 'outline'}>
+              {prev ? 'Choose another contract' : 'Choose a contract'}
+            </EsaButton>
+          </span>
+        </div>
+      </div>
+    </EsaCard>
+
+    <div class="grid" data-gap="lg" style="--grid-min: 22rem">
+      <EsaCard variant="outlined">
+        <div class="stack" data-gap="sm">
+          <h3 class="typography-heading-sm">Import a spreadsheet</h3>
+          <p class="cbf-lst__text typography-body-md">
+            Upload the budget you keep in Excel. You check every line before it’s added.
+          </p>
+          <span data-start-import>
+            <EsaButton size="md" variant="secondary" appearance="outline" icon="upload">Import from Excel</EsaButton>
+          </span>
+        </div>
+      </EsaCard>
+      <EsaCard variant="outlined">
+        <div class="stack" data-gap="sm">
+          <h3 class="typography-heading-sm">Start with an empty budget</h3>
+          <p class="cbf-lst__text typography-body-md">
+            Add lines section by section. For a new project with nothing to reuse.
+          </p>
+          <span data-start-blank>
+            <EsaButton size="md" variant="secondary" appearance="outline" icon="plus">Add the first line</EsaButton>
+          </span>
+        </div>
+      </EsaCard>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { isBlank, isAllSubs } from '../../data/lib-demo.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lib-start]');
+  if (root) init(root);
+
+  function init(root: HTMLElement) {
+    const html = document.documentElement;
+    const isVendor = () => html.dataset.cbfRole !== 'cor';
+    /* Once lines have arrived, or the vendor chose the empty budget, the start
+       is over for this page load, whatever the role lens does next. */
+    let done = !isBlank() || isAllSubs();
+
+    const paint = () => {
+      const on = !done && isVendor();
+      root.hidden = !on;
+      html.toggleAttribute('data-cbf-lib-starting', on);
+    };
+    const finish = () => { done = true; paint(); };
+
+    root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-start-copy]')) {
+        document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { whole: true, contract: root.dataset.prev } }));
+      } else if (t.closest('[data-start-copy-other]')) {
+        document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { whole: true } }));
+      } else if (t.closest('[data-start-import]')) {
+        document.dispatchEvent(new CustomEvent('cbf-lib:open-import'));
+      } else if (t.closest('[data-start-blank]')) {
+        finish();
+        /* Straight into the grid's own "Add line", so the next thing on screen
+           is the list of line types rather than an empty table. */
+        window.requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>('[data-add-any-open]')?.click();
+        });
+      }
+    });
+
+    document.addEventListener('cbf-lib:imported', (e: any) => { if (e.detail?.count) finish(); });
+    document.addEventListener('cbf-role:change', paint);
+    paint();
+  }
+</script>
+
+<style>
+  .cbf-lst__lede { margin: 0; max-width: 65ch; color: var(--color-content-default-secondary); }
+  .cbf-lst__text { margin: 0; max-width: 65ch; }
+  /* The contract number is the card's heading; this line only supports it. */
+  .cbf-lst__detail { color: var(--color-content-default-secondary); }
+  .cbf-lst__note { margin: 0; max-width: 75ch; color: var(--color-content-default-secondary); }
+  .cbf-lst h3 { margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+
+<style is:global>
+  /* Page state, like the demo controls' reveal gate: while the start screen is
+     up, the surfaces that only make sense once there are lines stand down, the
+     reconciliation rail and its column included. */
+  html[data-cbf-lib-starting] .cbf-lib-entry__rail,
+  html[data-cbf-lib-starting] .cbf-lct,
+  html[data-cbf-lib-starting] .cbf-lic,
+  html[data-cbf-lib-starting] .cbf-lcs {
+    display: none;
+  }
+</style>

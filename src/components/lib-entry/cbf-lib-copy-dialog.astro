@@ -6,12 +6,15 @@
  * Opened from a section's three-dot menu ("Copy lines from another contract…").
  * The vendor picks the contract, ticks the lines, and they land in the grid as
  * ordinary lines — through the same door the Excel import uses, so every check
- * runs on them. What does not come across (WSE splits, trips, subcontract
+ * runs on them. What does not come across (trips, subcontract
  * sheets) is said in the dialog, before the copy, not discovered after it. See
  * src/data/lib-org-contracts.mjs for why each one stays behind.
  *
  * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
- * LISTEN   'cbf-lib:open-copy'     detail: { category }
+ * LISTEN   'cbf-lib:open-copy'     detail: { category } for one section, or
+ *                                  { whole: true, contract? } for the whole budget (the start screen)
+ * DISPATCH 'cbf-lib:baseline'      detail: { source, lines, amounts, total } — whole budget only: the
+ *                                  source budget, for the change panel to compare against
  * DISPATCH 'cbf-lib:import-lines'  detail: { lines: record[] } — the grid adds them
  *
  * bcn-lego-checked: the modal is esa-dialog, the contract picker esa-select, each
@@ -38,10 +41,12 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
       <ul class="cbf-lcd__list" data-copy-lines></ul>
     </div>
 
-    <EsaAlertBox variant="info" title="What comes across">
-      Lines keep their quantities, rate and accounting code, but arrive without a WSE split, and travel
-      arrives outside any trip. Check the rates — they’re from the other contract.
+    <EsaAlertBox variant="info" title="What gets copied">
+      Lines keep their quantities, rate and accounting code. Travel arrives outside any trip. Check the rates: they’re from the other contract.
     </EsaAlertBox>
+    <p class="cbf-lcd__note typography-body-sm" data-copy-whole-note hidden>
+      How fringe is budgeted comes across. The indirect rate, subcontract detail and trips don’t: you set those for this contract.
+    </p>
   </div>
 
   <div slot="footer" class="cluster cbf-lcd__actions" data-gap="sm">
@@ -58,7 +63,8 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-checkbox';
-  import { contractsWithLinesIn, orgContract, copyRecordOf, sectionLabel, managingOrg } from '../../data/lib-org-contracts.mjs';
+  import { ORG_CONTRACTS, contractsWithLinesIn, orgContract, copyRecordOf, sectionLabel, managingOrg } from '../../data/lib-org-contracts.mjs';
+  import { budgetOf, copyRecordWithBase, chooseFringe } from '../../data/lib-start.mjs';
   import { priceLines, gsaKeyForVehicle, usd, SHAPES } from '../../data/lib-entry.mjs';
   import * as V from '../../lib/lib-entry-view';
 
@@ -70,6 +76,11 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
     const setText = (el: Element | null, t: string) => { if (el) el.textContent = t; };
     const show = (el: Element | null, on: boolean) => { if (el) (el as HTMLElement).hidden = !on; };
     let category = '';
+    /* The whole budget, not one section: the start screen's "copy last year's
+       budget". Every line is in scope, and each copied line stays tied to the
+       line it came from so the budget can be compared with its source. */
+    let whole = false;
+    const inScope = (l: any) => whole || l.category === category;
     let source: any = null;
     let picked = new Set<number>();
 
@@ -85,9 +96,9 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
 
     const paintCount = () => {
       const n = picked.size;
-      setText($('[data-copy-count]'), source ? `${n} of ${source.lines.filter((l: any) => l.category === category).length} selected` : '');
+      setText($('[data-copy-count]'), source ? `${n} of ${source.lines.filter(inScope).length} selected` : '');
       const all: any = $('[data-copy-all]');
-      const total = source ? source.lines.filter((l: any) => l.category === category).length : 0;
+      const total = source ? source.lines.filter(inScope).length : 0;
       if (all) all.checked = n > 0 && n === total;
       const btn = $('[data-copy-confirm] button') as HTMLButtonElement | null;
       if (btn) btn.disabled = n === 0;
@@ -100,7 +111,7 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
       list.replaceChildren();
       if (!source) { show($('[data-copy-pick]'), false); paintCount(); return; }
       source.lines.forEach((l: any, i: number) => {
-        if (l.category !== category) return;
+        if (!inScope(l)) return;
         const p = preview(l);
         const li = document.createElement('li');
         li.className = 'cbf-lcd__row';
@@ -111,7 +122,7 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
         box.checked = picked.has(i);
         const meta = document.createElement('span');
         meta.className = 'cbf-lcd__meta';
-        meta.textContent = `${p.detail} · ${p.amount}`;
+        meta.textContent = `${whole ? `${sectionLabel(l.category)} · ` : ''}${p.detail} · ${p.amount}`;
         li.append(box, meta);
         list.append(li);
       });
@@ -120,17 +131,24 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
     };
 
     document.addEventListener('cbf-lib:open-copy', (e: any) => {
-      category = e.detail?.category ?? '';
-      source = null;
-      picked = new Set();
-      dialog.heading = `Copy ${sectionLabel(category).toLowerCase()} lines`;
+      whole = !!e.detail?.whole;
+      category = whole ? '' : (e.detail?.category ?? '');
+      const section = sectionLabel(category).toLowerCase();
+      source = whole ? (orgContract(e.detail?.contract ?? '') ?? null) : null;
+      picked = new Set(source ? source.lines.map((_l: any, i: number) => i) : []);
+      dialog.heading = whole ? 'Copy a budget from another contract' : `Copy ${section} lines`;
       setText($('[data-copy-subject]'), `From another contract managed by ${managingOrg()}.`);
       const sel: any = $('[data-copy-contract]');
-      const options = contractsWithLinesIn(category).map((c: any) => ({
+      const options = (whole ? ORG_CONTRACTS : contractsWithLinesIn(category)).map((c: any) => ({
         label: `${c.number} · ${c.fiscalYear} · ${c.project} ${c.title}`,
         value: c.id,
       }));
-      if (sel) { sel.options = options; sel.value = ''; sel.helpText = options.length ? '' : `No other contract has ${sectionLabel(category).toLowerCase()} lines.`; }
+      if (sel) {
+        sel.options = options;
+        sel.value = source?.id ?? '';
+        sel.helpText = options.length ? '' : `No other contract has ${section} lines.`;
+      }
+      show($('[data-copy-whole-note]'), whole);
       paintLines();
       dialog.show();
     });
@@ -142,13 +160,13 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
         source = orgContract(String(v ?? ''));
         /* A fresh contract opens with every line in this section ticked — the
            common case is "bring last year's travel", then untick the exceptions. */
-        picked = new Set(source ? source.lines.map((l: any, i: number) => (l.category === category ? i : -1)).filter((i: number) => i >= 0) : []);
+        picked = new Set(source ? source.lines.map((l: any, i: number) => (inScope(l) ? i : -1)).filter((i: number) => i >= 0) : []);
         paintLines();
         return;
       }
       if ((el.dataset as any)?.copyAll != null) {
         const on = !!(el as any).checked;
-        picked = new Set(on && source ? source.lines.map((l: any, i: number) => (l.category === category ? i : -1)).filter((i: number) => i >= 0) : []);
+        picked = new Set(on && source ? source.lines.map((l: any, i: number) => (inScope(l) ? i : -1)).filter((i: number) => i >= 0) : []);
         dialog.querySelectorAll('[data-copy-line]').forEach((b: any) => { b.checked = picked.has(Number(b.dataset.copyLine)); });
         paintCount();
         return;
@@ -165,7 +183,19 @@ import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
       if (t.closest('[data-copy-cancel]')) { dialog.close(); return; }
       if (t.closest('[data-copy-confirm]')) {
         if (!source || !picked.size) return;
-        const lines = [...picked].sort((a, b) => a - b).map((i) => copyRecordOf(source.lines[i]));
+        const order = [...picked].sort((a, b) => a - b);
+        const lines = order.map((i) => (whole ? copyRecordWithBase(source.lines[i], i) : copyRecordOf(source.lines[i])));
+        /* A whole budget arrives WITH its source as a baseline, announced first
+           so the comparison is ready when the lines land. */
+        if (whole) {
+          /* How the source budget showed fringe comes with it, before its
+             salary lines land, so the vendor is not asked what they already
+             decided last year. */
+          if (source.fringe) chooseFringe(source.fringe);
+          document.dispatchEvent(new CustomEvent('cbf-lib:baseline', {
+            detail: { source: { number: source.number, fiscalYear: source.fiscalYear }, ...budgetOf(source) },
+          }));
+        }
         document.dispatchEvent(new CustomEvent('cbf-lib:import-lines', { detail: { lines } }));
         dialog.close();
       }

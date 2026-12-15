@@ -28,6 +28,13 @@
  * is exactly the line a reviewer checks. Under MTDC only the first $25,000 of
  * each subaward counts, and the block says so.
  *
+ * ON THE PAGE IT IS ONE LINE
+ * The pick is made once per budget, so the page shows only the summary — rate,
+ * agreement, base, status — and a Change (or, read-only, View details) button.
+ * The picker, the record's facts and the subaward-cap note live in an esa-dialog.
+ * The dialog's content stays in this section's light DOM, so every selector
+ * below still finds it.
+ *
  * WHAT V1 LEAVES OUT (vs the /lib-entry block)
  * Picking several rates with month-by-month coverage and a blended rate (v2), an
  * editable scope and its deviation notes, the configuration drawer with its
@@ -51,7 +58,8 @@
  * esa-radio-group (single choice is its exact job; esa-select was checked and
  * passed over because it hides the three or four alternatives behind a click, and
  * seeing them side by side is how a vendor checks they have the current one),
- * status = esa-badge, the subaward cap note = esa-alert-box, the panel = esa-card.
+ * status = esa-badge, the subaward cap note = esa-alert-box, the panel = esa-card,
+ * the details = esa-dialog, the open / done actions = esa-button.
  * The only bespoke CSS is the facts list (a <dl> — ecology has no description-
  * list lego, same finding as cbf-baselines-table and cbf-lib-pi-documents) and
  * the one-line summary strip. Beacon is not cloned on this machine.
@@ -59,6 +67,7 @@
 import EsaCard from '@esa/ecology/esa-card.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
 import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
 import {
   indirectConfig,
   indirectScopes,
@@ -107,7 +116,6 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
   aria-label={heading}
 >
   <EsaCard variant="outlined" padding="compact">
-    <div class="stack" data-gap="md">
       {/* ── One line: WHICH rate, from WHICH agreement, on WHAT base ── */}
       <div class="cbf-libmvp-ic__strip repel">
         <p class="cbf-libmvp-ic__authority typography-body-md">
@@ -120,15 +128,24 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
             <span class="cbf-libmvp-ic__meta">on <span data-ic-base>{base?.short ?? ''}</span></span>
           </span>
         </p>
-        <span class="cbf-libmvp-ic__status">
-          {statusKeys.map((k) => (
-            <span data-ic-status={k} hidden={config.status !== k}>
-              <EsaBadge value={(RATE_STATUS as any)[k].label} variant={(RATE_STATUS as any)[k].variant} size="sm" />
-            </span>
-          ))}
-        </span>
+        <div class="cluster" data-gap="sm">
+          <span class="cbf-libmvp-ic__status">
+            {statusKeys.map((k) => (
+              <span data-ic-status={k} hidden={config.status !== k}>
+                <EsaBadge value={(RATE_STATUS as any)[k].label} variant={(RATE_STATUS as any)[k].variant} size="sm" />
+              </span>
+            ))}
+          </span>
+          <EsaButton size="sm" variant="secondary" appearance="soft" data-ic-open aria-haspopup="dialog">
+            {config.rateId ? 'Change' : 'Select rate'}
+          </EsaButton>
+        </div>
       </div>
+  </EsaCard>
 
+  {/* ── The pick and the record's facts, on demand ── */}
+  <esa-dialog data-ic-dialog size="md" heading={heading}>
+    <div class="stack" data-gap="md">
       <div class="cbf-libmvp-ic__body grid" data-gap="lg">
         {/* ── The pick — the vendor's lens only, while they can edit ── */}
         <div class="stack" data-gap="xs" data-ic-picker>
@@ -183,11 +200,18 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
         Read-only — <span data-ic-locked-why>the budget is with the COR</span>.
       </p>
     </div>
-  </EsaCard>
+    <div slot="footer" class="repel" data-gap="sm">
+      <span></span>
+      <span data-ic-done>
+        <EsaButton size="md" variant="primary">Done</EsaButton>
+      </span>
+    </div>
+  </esa-dialog>
 </section>
 
 <script>
   import '@esa/ecology/esa-radio-group';
+  import '@esa/ecology/esa-dialog';
   import {
     EVENTS,
     indirectScopes,
@@ -218,6 +242,14 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
     const seeded = JSON.parse(root.dataset.config || '{}');
     const config: any = withResolvedIndirect(isBlank() ? blankConfig() : { ...blankConfig(), rateId: seeded.rateId ?? null });
     const pick = $<HTMLElement & { value: string | null }>('[data-ic-pick]');
+    const dialog = $<HTMLElement & { show(): void; close(): void }>('[data-ic-dialog]');
+    const openLabel = $('button[data-ic-open] .esa-button__label') ?? $('button[data-ic-open]');
+    let editable = true;
+    const paintOpen = () => {
+      if (openLabel) openLabel.textContent = !editable ? 'View details' : config.rateId ? 'Change' : 'Select rate';
+    };
+    $('button[data-ic-open]')?.addEventListener('click', () => dialog?.show());
+    $('[data-ic-done]')?.addEventListener('click', () => dialog?.close());
 
     const scopeText = (keys: string[]) =>
       indirectScopes
@@ -250,6 +282,7 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
       setText('[data-ic-left]', scopeText(left));
       show('[data-ic-left-wrap]', picked && left.length > 0);
       show('[data-ic-cap]', !!config.subawardCap);
+      paintOpen();
     };
 
     root.addEventListener('change', (e: Event) => {
@@ -264,7 +297,7 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
     let review: any = loadReview();
     const applyLock = () => {
       const cor = document.documentElement.dataset.cbfRole === 'cor';
-      const editable = !cor && vendorCanEdit(review);
+      editable = !cor && vendorCanEdit(review);
       show('[data-ic-picker]', editable);
       show('[data-ic-locked]', !editable);
       setText(
@@ -282,6 +315,7 @@ const statusKeys = Object.keys(RATE_STATUS).filter((k) => (RATE_STATUS as any)[k
           : 'No indirect rate selected yet.',
       );
       root.dataset.readonly = String(!editable);
+      paintOpen();
     };
     document.addEventListener(EVENTS.review, (e: Event) => {
       const next = (e as CustomEvent).detail?.review;

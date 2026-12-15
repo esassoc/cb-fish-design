@@ -16,7 +16,6 @@
 //     remaining: number,      // contract.contractValue - total (NEGATIVE when over)
 //     pctOfValue: number,     // total / contract.contractValue, as a FRACTION (0.9059)
 //     failing: number,        // lines over their GSA ceiling      → `gsa` check
-//     unallocated: number,    // lines not totalling 100%          → `allocation` check
 //     capitalFailing: number, // equipment the capitalization sort could not
 //                             // settle — overrides + untestable lumps
 //                             //                                → `capital` check
@@ -38,12 +37,11 @@
 // the rail is correct before a single byte of script runs; the listeners only
 // move numbers that are already on screen.
 //
-// Five of the SEVEN gate checks are recomputed from the totals detail (allocation
-// ← unallocated, gsa ← failing, capital ← capitalFailing, months ← monthsFailing,
-// ceiling ← total vs contractValue). `indirect` carries no pass/fail on either event — it restates
-// the approved reference and only its detail line follows a config change — and
-// `funded` (every work element carries budget) is on neither event, so both hold
-// their server-rendered state. Noted here so the omission reads as deliberate.
+// When the totals event carries no check list, four gate checks are recomputed
+// from its detail (gsa ← failing, capital ← capitalFailing, months ← monthsFailing,
+// ceiling ← total vs contractValue). `indirect` carries no pass/fail on either
+// event: it restates the approved reference and only its detail line follows a
+// config change, so it holds its server-rendered state.
 //
 // bcn-lego-checked: every primitive here is a lego — esa-progress-bar is the
 // proportional readout, esa-badge the fail marker, esa-button the submit action,
@@ -103,7 +101,7 @@ const rc = reviewCounts(review);
 const reviewGateApplies = isIssued(review) && rc.total > 0;
 const reviewCheck: SubmitCheck = {
   key: 'review',
-  label: 'The changes BPA asked for are addressed',
+  label: 'Every change BPA asked for is addressed',
   pass: rc.outstanding === 0,
   detail:
     rc.outstanding === 0
@@ -139,7 +137,7 @@ const isOver = totals.total > contract.contractValue;
 const meterValue = Math.round(Math.max(0, Math.min(100, totals.pctOfValue * 100)) * 10) / 10;
 
 const remainingText = isOver
-  ? `${usd(Math.abs(totals.remaining))} over the ceiling`
+  ? `${usd(Math.abs(totals.remaining))} over the Contract Value`
   : `${usd(totals.remaining)} remaining`;
 
 // The indirect rate now lives on indirectConfig, and it is SCOPED: `appliesTo`
@@ -154,7 +152,7 @@ const scopeText = `on ${indirectConfig.appliesTo.length} of ${indirectScopes.len
 const blockedText = (n: number) =>
   n === 0
     ? 'All checks clear. Submitting sends the budget to BPA and locks it for review.'
-    : `${n} check${n === 1 ? '' : 's'} still ${n === 1 ? 'stands' : 'stand'} between you and submitting.`;
+    : `Clear ${n} more check${n === 1 ? '' : 's'} to submit.`;
 ---
 <aside
   class:list={['cbf-lib-rail', 'stack', isOver && 'is-over']}
@@ -193,7 +191,7 @@ const blockedText = (n: number) =>
       <dt class="typography-body-sm">Direct costs</dt>
       <dd class="cbf-lib-rail__amount typography-body-sm" data-ledger="direct">{usd(totals.direct)}</dd>
     </div>
-    <div class="repel" data-gap="sm">
+    <div class="repel" data-gap="sm" data-ledger-row="indirect">
       <dt class="typography-body-sm">
         <span>Indirect at <span data-ledger="indirect-rate">{ratePct}</span></span>
         {/* Scope first, then the dollars it produces — the base is a consequence
@@ -247,7 +245,7 @@ const blockedText = (n: number) =>
               clearly from the green check plus their detail line, and a second
               chip on every row would be decoration, not information. */}
           <span class="cbf-lib-rail__check-badge">
-            <EsaBadge value="Needs fix" variant="warning" />
+            <EsaBadge value="Fix needed" variant="warning" />
           </span>
         </li>
       ))}
@@ -264,7 +262,7 @@ const blockedText = (n: number) =>
   >
     <div class="stack" data-gap="3xs">
       <h3 class="typography-title">Noted for the COR</h3>
-      <p class="cbf-lib-rail__check-detail typography-body-sm">These don’t block submitting. The COR sees each one.</p>
+      <p class="cbf-lib-rail__check-detail typography-body-sm">These don’t block submitting, but the COR sees each one.</p>
     </div>
     <ul class="cbf-lib-rail__checks stack" data-gap="2xs">
       {advisories.map((a) => (
@@ -287,7 +285,7 @@ const blockedText = (n: number) =>
        return and approve — belong to the review panel, next to the marks that
        justify them, not beside the vendor's submit button. ── */}
   <p class="cbf-lib-rail__cor typography-body-sm" data-rail-cor>
-    You're viewing the vendor's reconciliation. Return or approve the budget from your review,
+    You’re viewing the vendor’s reconciliation. Return or approve the budget from your review,
     next to the marks you made.
   </p>
 
@@ -334,7 +332,6 @@ const blockedText = (n: number) =>
     remaining: number;
     pctOfValue: number;
     failing: number;
-    unallocated: number;
     capitalFailing: number;
     monthsFailing?: number;
     checks?: { key: string; pass: boolean; detail: string }[];
@@ -385,7 +382,7 @@ const blockedText = (n: number) =>
       text(
         '[data-remaining]',
         over
-          ? `${usd(Math.abs(d.remaining))} over the ceiling`
+          ? `${usd(Math.abs(d.remaining))} over the Contract Value`
           : `${usd(d.remaining)} remaining`,
       );
 
@@ -432,7 +429,7 @@ const blockedText = (n: number) =>
         '[data-submit-reason]',
         failed === 0
           ? 'All checks clear. Submitting sends the budget to BPA and locks it for review.'
-          : `${failed} check${plural(failed)} still ${failed === 1 ? 'stands' : 'stand'} between you and submitting.`,
+          : `Clear ${failed} more check${plural(failed)} to submit.`,
       );
 
       const blockers = rail.querySelector<HTMLElement>('[data-submit-blockers]');
@@ -475,13 +472,6 @@ const blockedText = (n: number) =>
       }
       if (Array.isArray(d.checks)) { refreshGate(); return; }
 
-      setCheck(
-        'allocation',
-        d.unallocated === 0,
-        d.unallocated === 0
-          ? 'All lines total 100%'
-          : `${d.unallocated} line${plural(d.unallocated)} unallocated`,
-      );
       setCheck(
         'gsa',
         d.failing === 0,
@@ -609,11 +599,19 @@ const blockedText = (n: number) =>
        dragging the page or jacking the scroll. */
     max-height: calc(100vh - var(--cbf-contract-bar-h, 0px) - var(--spacing-800));
     overflow-y: auto;
+    /* A small scroller inside the page, so it gets the thin native bar, and its
+       scroll stops at its own end instead of handing the wheel to the page. */
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
   }
   /* Once the layout stacks (the page drops the rail above the grid rather than
      squeezing it), sticky would pin a tall panel across a short viewport and eat
-     the grid. Below that breakpoint the rail is a normal block that scrolls away. */
-  @media (max-width: 1380px) {
+     the grid. Below that breakpoint the rail is a normal block that scrolls away.
+     The breakpoint is the page's WRAP point (see --sidebar-content-min in
+     pages/lib-entry.astro), not a device size: at 1380 the rail stayed a capped
+     inner scroller for the whole 1381–1841px range where it is already stacked.
+     Move one and you move the other. */
+  @media (max-width: 1841px) {
     .cbf-lib-rail {
       position: static;
       max-height: none;
@@ -630,6 +628,9 @@ const blockedText = (n: number) =>
     color: var(--color-content-default-secondary);
     font-weight: var(--typography-font-weight-medium);
   }
+
+  /* The headline figure recomputes on every keystroke in the grid. */
+  .cbf-lib-rail__total :global(.esa-stat__value) { font-variant-numeric: tabular-nums; }
 
   /* Over the ceiling: the headline figure and the remaining line both say so. */
   .cbf-lib-rail.is-over .cbf-lib-rail__total :global(.esa-stat__value),
@@ -761,4 +762,8 @@ const blockedText = (n: number) =>
     content: '— ';
     color: var(--color-content-default-tertiary);
   }
+  /* A vendor with no indirect rate on file never sees the indirect option. */
+  :global(html[data-cbf-rates='none']) [data-ledger-row='indirect'],
+  :global(html[data-cbf-rates='none']) [data-check='indirect'],
+  :global(html[data-cbf-rates='none']) [data-blocker='indirect'] { display: none; }
 </style>

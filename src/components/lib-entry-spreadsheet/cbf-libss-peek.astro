@@ -1,0 +1,388 @@
+---
+/*
+ * cbf-libss-peek — a budget line opened as a page, in a side peek.
+ *
+ * The table (cbf-libss-table) shows a line as one row of one schema. This is
+ * the same line with every property it actually has: the parts of a travel
+ * chain, a position's time unit and staff count, exact work-element shares, and
+ * the comments on it. A trip opens here too, as the page its costs sit under.
+ *
+ * There is no Save. A property is written to the shared store
+ * (src/lib/lib-spreadsheet-store.ts) as it is typed, and the table behind repaints.
+ *
+ * Opened by the document event cbf-libss:open ({ id } or { trip }).
+ *
+ * bcn-lego-checked: the drawer is esa-side-dialog; every property is
+ * esa-text-field or esa-select carrying its own visible label; the comment box
+ * is esa-textarea; the actions are esa-button. The property list is the `grid`
+ * layout primitive. The only bespoke markup is the read-only property
+ * (cbf-libss-peek__ro: a label over a value), which has no lego: esa-stat is a
+ * dashboard figure, and a disabled field would say "you may not" about a value
+ * that is calculated, not locked. Catalog walked (ls
+ * node_modules/@esa/ecology/src/components/); Beacon is not cloned on this machine.
+ */
+import EsaButton from '@esa/ecology/esa-button.astro';
+---
+
+<esa-side-dialog position="right" size="md" heading="Line item" data-libss-peek>
+  <div class="cbf-libss-peek stack" data-gap="lg">
+    <div class="stack" data-gap="md" data-body></div>
+
+    <section class="cbf-libss-peek__comments stack" data-gap="sm" data-comments-wrap>
+      <h3 class="cbf-libss-peek__h typography-label-md">Comments</h3>
+      <ul class="cbf-libss-peek__thread stack" data-gap="sm" data-comments></ul>
+      <esa-textarea label="Add a comment" size="sm" rows="2" data-comment></esa-textarea>
+      <div><EsaButton variant="secondary" appearance="outline" size="sm" data-comment-add>Comment</EsaButton></div>
+    </section>
+  </div>
+
+  <div slot="footer" class="repel" data-gap="sm">
+    <EsaButton variant="danger" appearance="soft" size="sm" icon="trash-2" data-delete>Delete</EsaButton>
+    <span class="cbf-libss-peek__saved typography-body-sm">Changes save as you type.</span>
+  </div>
+</esa-side-dialog>
+{/* On a phone the same content rises from the bottom instead: esa-dialog docks to
+    the bottom edge as a sheet at 600px and under, like the table's menus. The
+    script moves the body and footer between the two hosts when a line is opened. */}
+<esa-dialog heading="Line item" data-libss-peek-sheet></esa-dialog>
+
+<script>
+  import '@esa/ecology/esa-side-dialog';
+  import '@esa/ecology/esa-dialog';
+  import '@esa/ecology/esa-text-field';
+  import '@esa/ecology/esa-select';
+  import '@esa/ecology/esa-textarea';
+  import { fixSideDialog } from '../../lib/side-dialog-fix';
+  import * as S from '../../lib/lib-spreadsheet-store';
+  import * as V from '../../lib/lib-entry-view';
+  import {
+    SHAPES, NO_TRIP, TIME_UNITS, trips, tripOf, tripLabel, travelKind, isSalaryLine, isDerivedFringe,
+    effectiveRate, effectiveQty, gsaKeyForVehicle, fringePctOf, weLabel, qtyFmt,
+  } from '../../data/lib-entry.mjs';
+
+  const dialog = document.querySelector<HTMLElement & { show(): void; close(): void; heading: string }>('[data-libss-peek]');
+  if (dialog) {
+    fixSideDialog(dialog);
+    const body = dialog.querySelector<HTMLElement>('[data-body]')!;
+    const thread = dialog.querySelector<HTMLElement>('[data-comments]')!;
+    const commentsWrap = dialog.querySelector<HTMLElement>('[data-comments-wrap]')!;
+    const commentBox = dialog.querySelector<HTMLElement & { value: string }>('[data-comment]')!;
+    /* ── Drawer or bottom sheet ──────────────────────────────────────────────
+       A drawer from the side is a wide screen's pattern. On a phone the line opens
+       as a bottom sheet, the same surface the table's menus use there. One body,
+       two hosts: it is moved into whichever fits before it opens. The query is the
+       width at which esa-dialog becomes a sheet; keep the two in step. */
+    type Host = HTMLElement & { show(): void; close(): void; heading: string; open: boolean };
+    const side = dialog as Host;
+    const sheet = document.querySelector<Host>('[data-libss-peek-sheet]')!;
+    const content = dialog.querySelector<HTMLElement>('.cbf-libss-peek')!;
+    const footer = dialog.querySelector<HTMLElement>('[slot="footer"]')!;
+    const narrow = matchMedia('(max-width: 600px)');
+    let host: Host = side;
+    const place = () => {
+      const want = narrow.matches ? sheet : side;
+      if (want === host) return;
+      host.close();
+      want.append(content, footer);
+      host = want;
+    };
+    let current: { id?: string; trip?: string } = {};
+
+    const { esc } = S;
+    type Opt = { label: string; value: string };
+    let selects: Record<string, { options: Opt[]; value: string }> = {};
+
+    /* ── Property builders ─────────────────────────────────────────────────── */
+    /* iOS zooms the page into any input under 16px and never zooms back, so a
+       finger gets the full-size controls; a mouse keeps the compact ones. */
+    const fsize = matchMedia('(pointer: coarse)').matches ? 'md' : 'sm';
+    commentBox.setAttribute('size', fsize);
+    const field = (prop: string, label: string, value: unknown, o: { prefix?: string; suffix?: string; numeric?: boolean; help?: string; placeholder?: string } = {}) =>
+      `<esa-text-field size="${fsize}" data-prop="${prop}" label="${esc(label)}" value="${esc(value ?? '')}"
+        ${o.prefix ? `prefix="${esc(o.prefix)}"` : ''} ${o.suffix ? `suffix="${esc(o.suffix)}"` : ''}
+        ${o.numeric ? 'inputmode="decimal"' : ''} ${o.help ? `help-text="${esc(o.help)}"` : ''} ${o.placeholder ? `placeholder="${esc(o.placeholder)}"` : ''}></esa-text-field>`;
+    const select = (prop: string, label: string, value: string, options: Opt[], help = '') => {
+      selects[prop] = { options, value };
+      return `<esa-select size="${fsize}" data-prop="${prop}" label="${esc(label)}" ${help ? `help-text="${esc(help)}"` : ''}></esa-select>`;
+    };
+    const ro = (label: string, value: string, out = '') =>
+      `<div class="cbf-libss-peek__ro"><span class="cbf-libss-peek__rolabel typography-label-sm">${esc(label)}</span><span class="cbf-libss-peek__rovalue typography-body-md"${out ? ` data-out="${out}"` : ''}>${esc(value)}</span></div>`;
+
+    function lineProps(l: any): string[] {
+      const out: string[] = [];
+      const t = S.typeOf(l);
+      if (isDerivedFringe(l)) {
+        return [
+          ro('Type', 'Calculated'),
+          ro('Rate', S.rateText(l)),
+          ro('Change it', 'Set the fringe rate on the position’s salary line.'),
+        ];
+      }
+      if (t.options) out.push(select('type', 'Type', (l as any)[t.field!] ?? t.options[0].value, t.options));
+      else if (t.label) out.push(ro('Type', t.label));
+
+      if (l.shape === SHAPES.TRAVEL) {
+        const k = travelKind(l.travelKind) as any;
+        out.push(select('trip', 'Trip', l.trip ?? '', [{ label: 'Not part of a trip', value: '' }, ...trips.map((x: any) => ({ label: tripLabel(x), value: x.key }))]));
+        if (l.trip) out.push(ro('Destination', tripLabel(tripOf(l.trip))));
+        else {
+          out.push(field('locality', 'Destination', l.locality, { placeholder: 'e.g. Portland, OR' }));
+          out.push(field('purpose', 'Purpose', l.purpose));
+        }
+        out.push(field('count', `Number of ${k?.countLabel ?? 'units'}`, l.count ?? 1, { numeric: true }));
+        if (k?.durationLabel) out.push(field('duration', `Number of ${k.durationLabel}`, l.duration ?? 0, { numeric: true }));
+        if (k?.partialRate) out.push(field('partialDays', 'Travel days at 75%', l.partialDays ?? 0, { numeric: true }));
+        if (l.standard || l._standard) {
+          out.push(select('rateSource', 'Rate source', l.standard ? 'published' : 'own', [
+            { label: 'Published rate', value: 'published' }, { label: 'My own rate', value: 'own' },
+          ]));
+        }
+        out.push(l.standard ? ro('Rate', `${V.money(effectiveRate(l))}. ${V.standardSrcText(l)}`) : field('rate', 'Rate', l.rate, { prefix: '$', numeric: true }));
+      } else if (l.shape === SHAPES.LUMP) {
+        out.push(l.category === 'subcontracts' ? ro('Amount', 'The total of this subcontract’s own budget. Open its budget from the table to change it.') : field('amount', 'Amount', l.amount, { prefix: '$', numeric: true }));
+      } else {
+        if (l.category === 'vehicles') {
+          out.push(select('vehicleType', 'Vehicle type', l.vehicleType ?? '', V.vehicleTypeOptions()));
+        }
+        if (isSalaryLine(l)) {
+          out.push(field('qty', 'Time budgeted', l.qty, { numeric: true, help: 'For each person in the position.' }));
+          out.push(select('timeUnit', 'Time unit', l.timeUnit ?? 'month', TIME_UNITS.map((u: any) => ({ label: u.plural, value: u.key }))));
+          out.push(field('staff', 'Staff', l.staff ?? 1, { numeric: true, help: 'People in this position.' }));
+        } else if (l.qtyFrom) {
+          out.push(ro('Quantity', `${qtyFmt(effectiveQty(l, S.store.lines))} ${l.qtyUnit ?? ''}, following ${S.nameOf(S.byId(l.qtyFrom)) || 'another line'}`));
+        } else {
+          out.push(field('qty', 'Quantity', l.qty, { numeric: true, suffix: V.unitLocked(l) ? V.lockedUnit(l) : '' }));
+          if (!V.unitLocked(l)) out.push(field('qtyUnit', 'Unit', l.qtyUnit, { placeholder: 'e.g. units' }));
+          if (l.qty2 != null) out.push(field('qty2', `Number of ${V.lockedUnit2(l) || 'units'}`, l.qty2, { numeric: true }));
+        }
+        out.push(l.shape === SHAPES.AUTHORITY
+          ? ro('Rate', `${V.money(effectiveRate(l))}, the GSA rate for this vehicle type`)
+          : field('rate', V.rateLabelOf(l), l.rate, { prefix: '$', numeric: true }));
+        if (isSalaryLine(l) && S.fringeModeNow() === 'percent') {
+          out.push(field('fringePct', 'Fringe rate', l.fringePct != null ? (l.fringePct * 100).toFixed(1) : '', {
+            suffix: '%', numeric: true, placeholder: (fringePctOf({}) * 100).toFixed(1), help: 'Leave empty to use the budget default.',
+          }));
+        }
+      }
+      if (S.hasCode(l)) out.push(field('acctCode', 'Accounting code', l.acctCode ?? '', { help: 'Your own ledger code.' }));
+      return out;
+    }
+
+    const allocNote = (l: any) => {
+      const s = V.allocSum(l);
+      return s === 100 ? 'Shares total 100%.' : s === 0 ? 'No work element yet.' : `Shares total ${s}%. They must total 100%.`;
+    };
+
+    function renderLine(l: any) {
+      selects = {};
+      const name = S.nameOf(l);
+      const problem = S.problemOf(l);
+      const derived = isDerivedFringe(l);
+      const title = S.nameTyped(l)
+        ? field('label', isSalaryLine(l) ? 'Position title' : 'Name', l.label ?? '', { placeholder: 'Untitled' })
+        : `<h3 class="cbf-libss-peek__title typography-heading-md">${esc(name)}</h3>`;
+      body.innerHTML = `
+        <header class="stack" data-gap="xs">
+          <p class="cbf-libss-peek__scope typography-body-sm">${esc(V.scopeOf(l))}</p>
+          ${title}
+          <p class="cbf-libss-peek__problem typography-body-sm" data-out="problem" ${problem ? '' : 'hidden'}>${esc(problem ?? '')}</p>
+        </header>
+        <div class="cbf-libss-peek__amount">
+          ${ro('Amount', V.money(S.amountOf(l)), 'amount')}
+          ${ro('How it is calculated', S.formulaText(l), 'formula')}
+        </div>
+        <div class="stack" data-gap="md">${lineProps(l).join('')}</div>
+        ${derived || !S.SHOW_WE ? '' : `
+        <section class="stack" data-gap="sm">
+          <h3 class="cbf-libss-peek__h typography-label-md">Work elements</h3>
+          <p class="cbf-libss-peek__note typography-body-sm" data-out="alloc">${esc(allocNote(l))}</p>
+          <div class="stack" data-gap="sm">
+            ${S.workElements.map((we: any) => field(`we:${we.id}`, weLabel(we.id), (l.allocations ?? {})[we.id] ?? '', { suffix: '%', numeric: true })).join('')}
+          </div>
+        </section>`}`;
+      for (const [prop, s] of Object.entries(selects)) {
+        const el = body.querySelector<HTMLElement & { options: Opt[]; value: string }>(`esa-select[data-prop="${prop}"]`);
+        if (el) { el.options = s.options; el.value = s.value; }
+      }
+      paintComments();
+    }
+
+    function renderTrip(t: any) {
+      selects = {};
+      const kids = S.store.lines.filter((l) => l.trip === t.key);
+      const total = kids.reduce((a, l) => a + S.amountOf(l), 0);
+      body.innerHTML = `
+        <header class="stack" data-gap="xs">
+          <p class="cbf-libss-peek__scope typography-body-sm">Travel · Trip</p>
+          ${field('locality', 'Destination', t.locality, { placeholder: 'e.g. Portland, OR', help: 'Every line item under this trip takes this destination.' })}
+        </header>
+        <div class="cbf-libss-peek__amount">
+          ${ro('Trip total', V.money(total), 'trip-total')}
+          ${ro('Line items', `${kids.length} under this trip`)}
+        </div>
+        <div class="stack" data-gap="md">
+          ${field('purpose', 'Purpose', t.purpose)}
+          ${field('window', 'When', t.window)}
+          ${field('occurrences', 'Times it happens', t.occurrences ?? 1, { numeric: true, help: 'Each line item under the trip repeats this many times.' })}
+        </div>`;
+    }
+
+    function paintComments() {
+      const list = current.id ? (S.store.comments[current.id] ?? []) : [];
+      thread.innerHTML = list.length
+        ? list.map((c) => `<li class="cbf-libss-peek__comment"><span class="typography-label-sm">${esc(c.who)}</span> <span class="cbf-libss-peek__when typography-body-sm">${esc(c.when)}</span><p class="typography-body-md">${esc(c.text)}</p></li>`).join('')
+        : '<li class="cbf-libss-peek__note typography-body-sm">No comments on this line item.</li>';
+    }
+
+    const setOut = (key: string, text: string) => {
+      const el = body.querySelector<HTMLElement>(`[data-out="${key}"]`);
+      if (el) el.textContent = text;
+      return el;
+    };
+    function paintOuts() {
+      if (current.trip) {
+        const total = S.store.lines.filter((l) => l.trip === current.trip).reduce((a, l) => a + S.amountOf(l), 0);
+        setOut('trip-total', V.money(total));
+        return;
+      }
+      const l = current.id ? S.byId(current.id) : null;
+      if (!l) return;
+      setOut('amount', V.money(S.amountOf(l)));
+      setOut('formula', S.formulaText(l));
+      setOut('alloc', allocNote(l));
+      const problem = S.problemOf(l);
+      const p = setOut('problem', problem ?? '');
+      if (p) p.hidden = !problem;
+    }
+
+    /* ── Writing a property ────────────────────────────────────────────────── */
+    /** Properties whose value changes which other properties the line has. */
+    const STRUCTURAL = new Set(['type', 'trip', 'timeUnit', 'rateSource']);
+
+    function write(prop: string, value: string) {
+      if (current.trip) {
+        S.patchTrip(current.trip, prop === 'occurrences' ? { occurrences: Math.max(1, Math.round(S.num(value))) } : { [prop]: value });
+        paintOuts();
+        return;
+      }
+      const l = current.id ? S.byId(current.id) : null;
+      if (!l) return;
+      const id = l.id;
+      if (prop.startsWith('we:')) S.setShare(id, prop.slice(3), S.num(value));
+      else if (prop === 'type') S.patch(id, S.typePatch(l, value));
+      else if (prop === 'trip') S.patch(id, { trip: value || null, block: value || NO_TRIP });
+      else if (prop === 'timeUnit') S.patch(id, { timeUnit: value, qtyUnit: (TIME_UNITS.find((u: any) => u.key === value) as any)?.plural ?? 'months' });
+      else if (prop === 'rateSource') S.patch(id, value === 'own' ? { _standard: l.standard, standard: null } : { standard: l._standard, _standard: undefined });
+      else if (prop === 'vehicleType') S.patch(id, { vehicleType: value, ...(l.shape === SHAPES.AUTHORITY ? { gsaKey: gsaKeyForVehicle(l.vehicleKind, value) } : {}) });
+      else if (prop === 'fringePct') S.patch(id, { fringePct: value.trim() === '' ? undefined : S.num(value) / 100 });
+      else if (prop === 'staff') S.patch(id, { staff: Math.max(1, Math.round(S.num(value))) });
+      else if (['qty', 'qty2', 'rate', 'amount', 'count', 'duration', 'partialDays'].includes(prop)) S.patch(id, { [prop]: S.num(value) });
+      else S.patch(id, { [prop]: value });
+
+      if (STRUCTURAL.has(prop)) renderLine(S.byId(id));
+      else paintOuts();
+    }
+
+    body.addEventListener('change', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement & { value: unknown }>('[data-prop]');
+      if (!el) return;
+      const v = (e as CustomEvent).detail?.value ?? el.value;
+      write(el.dataset.prop!, Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''));
+    });
+
+    /* ── Open, comment, delete ─────────────────────────────────────────────── */
+    document.addEventListener('cbf-libss:open', (e) => {
+      const d = (e as CustomEvent).detail ?? {};
+      const trip = d.trip ? tripOf(d.trip) : null;
+      const line = d.id ? S.byId(d.id) : null;
+      if (!trip && !line) return;
+      current = trip ? { trip: trip.key } : { id: line.id };
+      place();
+      host.heading = trip ? 'Trip' : 'Line item';
+      commentsWrap.hidden = !!trip;
+      commentBox.value = '';
+      if (trip) renderTrip(trip);
+      else renderLine(line);
+      /* On a phone the sheet is a history entry, so the back gesture or button
+         closes it and returns to the table instead of leaving the budget. */
+      if (host === sheet && !pushed) { history.pushState({ cbfLibssPeek: true }, ''); pushed = true; }
+      host.show();
+    });
+
+    let pushed = false;
+    window.addEventListener('popstate', () => { if (pushed) { pushed = false; host.close(); } });
+    /* Closed some other way (the X, the scrim, Esc, Delete): take the entry back out. */
+    sheet.addEventListener('close', (e) => { if (e.target === sheet && pushed) { pushed = false; history.back(); } });
+
+    dialog.querySelector('[data-comment-add]')?.addEventListener('click', () => {
+      const text = (commentBox.value ?? '').trim();
+      if (!text || !current.id) return;
+      S.addComment(current.id, text);
+      commentBox.value = '';
+      paintComments();
+    });
+
+    dialog.querySelector('[data-delete]')?.addEventListener('click', () => {
+      if (current.trip) {
+        /* The table owns deleting and its undo; a trip with line items asks first. */
+        const key = current.trip;
+        host.close();
+        document.dispatchEvent(new CustomEvent('cbf-libss:delete', { detail: { trip: key } }));
+        return;
+      }
+      if (current.id && !isDerivedFringe(S.byId(current.id))) {
+        host.close();
+        document.dispatchEvent(new CustomEvent('cbf-libss:delete', { detail: { id: current.id } }));
+      }
+    });
+  }
+</script>
+
+<style>
+  /* iOS zooms into any input under 16px. The hub's fluid type ramp puts every
+     field size under that on a phone, so under a finger they are held at 1rem. */
+  @media (pointer: coarse) {
+    .cbf-libss-peek :global(esa-text-field),
+    .cbf-libss-peek :global(esa-select),
+    .cbf-libss-peek :global(esa-textarea) { --typography-microcopy-md-subtle-font-size: 1rem; --typography-body-md-font-size: 1rem; }
+  }
+  .cbf-libss-peek :global(.cbf-libss-peek__title),
+  .cbf-libss-peek :global(.cbf-libss-peek__scope),
+  .cbf-libss-peek :global(.cbf-libss-peek__problem),
+  .cbf-libss-peek :global(.cbf-libss-peek__note),
+  .cbf-libss-peek :global(.cbf-libss-peek__comment p),
+  .cbf-libss-peek__h { margin: 0; }
+  .cbf-libss-peek :global(.cbf-libss-peek__scope),
+  .cbf-libss-peek :global(.cbf-libss-peek__note),
+  .cbf-libss-peek :global(.cbf-libss-peek__when),
+  .cbf-libss-peek :global(.cbf-libss-peek__rolabel),
+  .cbf-libss-peek__saved { color: var(--color-content-default-secondary); }
+  .cbf-libss-peek :global(.cbf-libss-peek__problem) {
+    padding: var(--spacing-200) var(--spacing-300);
+    color: var(--color-content-utility-warning);
+    background: var(--color-background-utility-warning-subtle);
+    border-radius: var(--radius-sm);
+  }
+  .cbf-libss-peek :global([hidden]) { display: none; }
+
+  /* The calculated block: what the line comes to and how. Set apart from the
+     properties because it is the one part of the page nobody types. */
+  .cbf-libss-peek :global(.cbf-libss-peek__amount) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--spacing-500);
+    padding: var(--spacing-300) var(--spacing-400);
+    background: var(--color-background-elevation-sunken);
+    border-radius: var(--radius-md);
+  }
+  .cbf-libss-peek :global(.cbf-libss-peek__ro) { display: grid; gap: var(--spacing-100); align-content: start; }
+  .cbf-libss-peek :global([data-out='amount']),
+  .cbf-libss-peek :global([data-out='trip-total']) { font-weight: var(--typography-font-weight-semibold); font-variant-numeric: tabular-nums; }
+
+  .cbf-libss-peek__thread { margin: 0; padding: 0; list-style: none; }
+  .cbf-libss-peek :global(.cbf-libss-peek__comment) {
+    padding: var(--spacing-200) var(--spacing-300);
+    background: var(--color-background-elevation-sunken);
+    border-radius: var(--radius-md);
+  }
+</style>

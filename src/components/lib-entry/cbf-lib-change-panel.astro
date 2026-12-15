@@ -1,0 +1,434 @@
+---
+/*
+ * cbf-lib-change-panel — this budget compared with the version it came from.
+ *
+ * A change request (CCR) and a renewal ask the same question of two baselines:
+ * "what is different from the budget we already agreed to?" (src/data/lib-start.mjs).
+ * This panel answers it once, for both:
+ *
+ *   CHANGE    the contract is in its CCR stage. The baseline is the approved
+ *             version; the grid holds the proposed one. The vendor sees what the
+ *             request amounts to before sending it, and the COR reviews the
+ *             difference instead of re-reading a budget they already approved.
+ *   RENEWAL   the budget was copied whole from last year's contract. The baseline
+ *             is that contract's budget, so "what changed from FY2026" is on
+ *             screen for the vendor now and for the COR later.
+ *   PROMPT    the budget is approved and nothing is open on it: one sentence and
+ *             the way to start a change request. This is the fourth way into a
+ *             budget, and it lives here, on the approved budget, not on the start
+ *             screen.
+ *
+ * It lists every added, changed and removed line with what it was and what it is,
+ * totals the difference, and puts a removed line back. The grid marks the same
+ * lines in place ("New", "Was $4,700") from the comparison this panel sends it.
+ *
+ * WHICH STATE: the contract header's stage lens (`<html data-cbf-stage>`) picks
+ * CHANGE ('change') or PROMPT ('issued'); a whole-budget copy ('cbf-lib:baseline')
+ * picks RENEWAL. Any other stage, or a cleared budget, hides the panel.
+ *
+ * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
+ * LISTEN   'cbf-lib:totals'       detail: { lines, amounts, config, total, direct }
+ * LISTEN   'cbf-lib:baseline'     detail: { source, lines, amounts, total } — a whole-budget copy
+ * LISTEN   'cbf-stage:change', 'cbf-fringe:change', 'cbf-role:change'
+ * DISPATCH 'cbf-lib:changes'      detail: { byId: { [lineId]: { kind, was } } } — the grid marks rows
+ * DISPATCH 'cbf-lib:focus-line'   detail: { lineId } — "Go to line"
+ * DISPATCH 'cbf-lib:import-lines' detail: { lines } — "Restore" puts a removed line back
+ *
+ * bcn-lego-checked: the frame is esa-card, the three figures esa-stat, the kind
+ * markers esa-badge, the actions esa-button, the net-zero warning esa-alert-box,
+ * the no-changes state esa-empty-state, and the start/details form esa-dialog
+ * with esa-radio-group and esa-textarea. The only CSS is the divided list the
+ * change rows sit in (the same frame cbf-lib-copy-dialog uses; ecology has no
+ * list lego) and its column template. Beacon is not cloned on this machine.
+ */
+import EsaCard from '@esa/ecology/esa-card.astro';
+import EsaStat from '@esa/ecology/esa-stat.astro';
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
+import { changeRequest } from '../../data/lib-start.mjs';
+import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
+---
+
+<section class="cbf-lcp" data-change-panel data-stage-key={LIB_STAGE_KEY} aria-labelledby="cbf-lcp-title" hidden>
+  <EsaCard variant="outlined">
+    {/* ── Approved, nothing open: the way into a change request ─────────── */}
+    <div class="repel" data-gap="lg" data-cp-when="prompt">
+      <div class="stack" data-gap="2xs">
+        <h2 class="typography-heading-md">This budget is approved</h2>
+        <p class="cbf-lcp__note typography-body-md">
+          Version {changeRequest.baseVersion}, approved {changeRequest.approvedOn}. To change it, start a
+          change request. This version stays in force until BPA approves the new one.
+        </p>
+      </div>
+      <span data-cp-start data-cp-role="vendor">
+        <EsaButton size="md" variant="primary">Start a change request</EsaButton>
+      </span>
+    </div>
+
+    {/* ── The comparison ───────────────────────────────────────────────── */}
+    <div class="stack" data-gap="lg" data-cp-when="compare">
+      <header class="repel cbf-lcp__head" data-gap="md">
+        <div class="stack" data-gap="2xs">
+          <div class="cluster" data-gap="xs">
+            <h2 id="cbf-lcp-title" class="typography-heading-md" data-cp-title></h2>
+            <span data-cp-version>
+              <EsaBadge value={`Version ${changeRequest.version}, draft`} variant="info" size="sm" />
+            </span>
+          </div>
+          <p class="cbf-lcp__note typography-body-sm" data-cp-sub></p>
+          <p class="cbf-lcp__reason typography-body-md" data-cp-reason></p>
+        </div>
+        <span data-cp-edit data-cp-role="vendor">
+          <EsaButton size="sm" variant="secondary" appearance="outline" icon="pencil">Edit details</EsaButton>
+        </span>
+      </header>
+
+      <div class="cluster" data-gap="xl">
+        <div data-cp-stat="was"><EsaStat value="$0" label="Approved budget" sub="Version 1" /></div>
+        <div data-cp-stat="now"><EsaStat value="$0" label="Proposed budget" sub="Version 2" /></div>
+        <div data-cp-stat="net"><EsaStat value="$0" label="Net change" sub="No change" /></div>
+      </div>
+
+      <div data-cp-transfer hidden>
+        <EsaAlertBox variant="warning" title="Doesn’t net to zero">
+          <span data-cp-transfer-text></span>
+        </EsaAlertBox>
+      </div>
+
+      <div class="stack" data-gap="xs">
+        <div class="repel" data-gap="sm">
+          <h3 class="typography-heading-sm">What changed</h3>
+          <span class="cbf-lcp__note typography-body-sm" role="status" data-cp-count></span>
+        </div>
+        <ul class="cbf-lcp__list" data-cp-list></ul>
+        <div data-cp-empty hidden>
+          <EsaEmptyState title="No changes yet" description="Edit the budget below to see each difference here." size="sm" />
+        </div>
+      </div>
+    </div>
+  </EsaCard>
+
+  {/* Rows are cloned from these, so the legos in them are the real ones. */}
+  <template data-cp-row>
+    <li class="cbf-lcp__row">
+      <span data-row-kind></span>
+      <span class="stack" data-gap="3xs">
+        <span class="cbf-lcp__name typography-body-md" data-row-name></span>
+        <span class="cbf-lcp__note typography-body-sm" data-row-facts></span>
+      </span>
+      <span class="cbf-lcp__money typography-body-sm" data-row-span></span>
+      <strong class="cbf-lcp__money typography-body-md" data-row-delta></strong>
+      <span class="cbf-lcp__act">
+        <span data-row-go><EsaButton size="sm" variant="ghost">Go to line</EsaButton></span>
+        <span data-row-restore data-cp-role="vendor"><EsaButton size="sm" variant="ghost" icon="undo-2">Restore</EsaButton></span>
+      </span>
+    </li>
+  </template>
+  <template data-cp-kind="added"><EsaBadge value="Added" variant="success" size="sm" /></template>
+  <template data-cp-kind="changed"><EsaBadge value="Changed" variant="info" size="sm" /></template>
+  <template data-cp-kind="removed"><EsaBadge value="Removed" variant="danger" size="sm" /></template>
+
+  <esa-dialog data-cp-dialog size="md" heading="Start a change request">
+    <div class="stack" data-gap="md">
+      <esa-radio-group data-cp-type size="md" label="What is changing"></esa-radio-group>
+      <esa-textarea
+        data-cp-why
+        size="md"
+        rows="4"
+        label="Reason for the change"
+        help-text="BPA reads this first. Say what changed in the work, not in the numbers."
+      ></esa-textarea>
+      <p class="cbf-lcp__note typography-body-sm">
+        The approved budget stays in force, and invoices keep billing against it, until BPA approves
+        the change. You edit a copy, and every difference is listed for the reviewer.
+      </p>
+    </div>
+    <div slot="footer" class="cluster cbf-lcp__actions" data-gap="sm">
+      <span data-cp-confirm><EsaButton size="sm" variant="primary">Start change request</EsaButton></span>
+      <span data-cp-cancel><EsaButton size="sm" variant="secondary" appearance="outline">Cancel</EsaButton></span>
+    </div>
+  </esa-dialog>
+</section>
+
+<script>
+  import '@esa/ecology/esa-dialog';
+  import '@esa/ecology/esa-radio-group';
+  import '@esa/ecology/esa-textarea';
+  import { contract, categoryOf, priceLines, isDerivedFringe, usd } from '../../data/lib-entry.mjs';
+  import { isBlank } from '../../data/lib-demo.mjs';
+  import {
+    CHANGE_STAGE, APPROVED_STAGE, CHANGE_TYPES, changeType, loadChange, saveChange,
+    approvedFrom, diffBudget, signedUsd,
+  } from '../../data/lib-start.mjs';
+  import * as V from '../../lib/lib-entry-view';
+
+  const root = document.querySelector<HTMLElement>('[data-change-panel]');
+  if (root) init(root);
+
+  function init(root: HTMLElement) {
+    const html = document.documentElement;
+    const $ = <T extends HTMLElement = HTMLElement>(sel: string, scope: ParentNode = root) => scope.querySelector<T>(sel);
+    const setText = (el: Element | null | undefined, t: string) => { if (el) el.textContent = t; };
+    const show = (el: Element | null | undefined, on: boolean) => { if (el) (el as HTMLElement).hidden = !on; };
+    const stage = () => html.dataset.cbfStage ?? '';
+
+    /** The version the grid is compared with, once there is one. */
+    let approved: { lines: any[]; amounts: Record<string, number>; total: number } | null = null;
+    let renewal: { source: any; lines: any[]; amounts: Record<string, number>; total: number } | null = null;
+    let live: any = null;
+    let change = loadChange();
+    let lastDiff: any[] = [];
+
+    const mode = () => {
+      if (renewal) return 'renewal';
+      if (isBlank()) return 'off';
+      if (stage() === CHANGE_STAGE) return 'change';
+      if (stage() === APPROVED_STAGE) return 'prompt';
+      return 'off';
+    };
+
+    const stat = (key: string, value: string, label: string, sub: string) => {
+      const el = $(`[data-cp-stat="${key}"]`);
+      setText(el?.querySelector('.esa-stat__value'), value);
+      setText(el?.querySelector('.esa-stat__label'), label);
+      setText(el?.querySelector('.esa-stat__sub'), sub);
+    };
+
+    const sendChanges = (diff: any[]) => {
+      const byId: Record<string, any> = {};
+      diff.forEach((c) => { if (c.kind !== 'removed') byId[c.id] = { kind: c.kind, was: c.was }; });
+      document.dispatchEvent(new CustomEvent('cbf-lib:changes', { detail: { byId } }));
+    };
+
+    const paintList = (diff: any[], baseLines: any[]) => {
+      const list = $('[data-cp-list]');
+      const tpl = $<HTMLTemplateElement>('template[data-cp-row]');
+      if (!list || !tpl) return;
+      list.replaceChildren();
+      diff.forEach((c) => {
+        const li = (tpl.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+        li.dataset.kind = c.kind;
+        li.dataset.line = c.id;
+        const kind = $<HTMLTemplateElement>(`template[data-cp-kind="${c.kind}"]`);
+        if (kind) $('[data-row-kind]', li)?.append(kind.content.cloneNode(true));
+        const among = c.kind === 'removed' ? baseLines : live.lines;
+        setText($('[data-row-name]', li), V.displayLabel(c.line, among) || c.line.label || 'Untitled line');
+        setText($('[data-row-facts]', li), [categoryOf(c.category)?.label ?? '', ...c.facts].filter(Boolean).join(' · '));
+        setText(
+          $('[data-row-span]', li),
+          c.kind === 'changed' ? `${usd(c.was)} → ${usd(c.now)}` : c.kind === 'added' ? usd(c.now) : usd(c.was),
+        );
+        setText($('[data-row-delta]', li), signedUsd(c.delta));
+        show($('[data-row-go]', li), c.kind !== 'removed');
+        show($('[data-row-restore]', li), c.kind === 'removed');
+        list.append(li);
+      });
+      const n = (k: string) => diff.filter((c) => c.kind === k).length;
+      const parts = [[n('changed'), 'changed'], [n('added'), 'added'], [n('removed'), 'removed']]
+        .filter(([count]) => count)
+        .map(([count, word]) => `${count} ${word}`);
+      setText($('[data-cp-count]'), parts.join(' · '));
+      show(list, diff.length > 0);
+      show($('[data-cp-empty]'), diff.length === 0);
+    };
+
+    const render = () => {
+      const m = mode();
+      root.hidden = m === 'off';
+      root.dataset.mode = m;
+      if (m === 'off' || m === 'prompt' || !live) {
+        if (m !== 'change' && m !== 'renewal') sendChanges([]);
+        return;
+      }
+
+      if (m === 'change') {
+        /* The approved version is captured once, from the first budget the grid
+           prices, so the lines the grid generates are in both versions. */
+        if (!approved) {
+          const lines = approvedFrom(live.lines);
+          const priced = priceLines(lines, { ...live.config });
+          approved = { lines, amounts: priced.amounts, total: priced.totals.total };
+        }
+        const diff = diffBudget(approved, live);
+        const net = live.total - approved.total;
+        const over = live.total - contract.contractValue;
+        setText($('[data-cp-title]'), `Change request ${change.number}`);
+        show($('[data-cp-version]'), true);
+        show($('[data-cp-edit]'), true);
+        setText(
+          $('[data-cp-sub]'),
+          `Compared with version ${change.baseVersion}, approved ${change.approvedOn}. That version stays in force until BPA approves this one.`,
+        );
+        setText($('[data-cp-reason]'), `${changeType(change.type).label}. ${change.reason}`);
+        show($('[data-cp-reason]'), true);
+        stat('was', usd(approved.total), 'Approved budget', `Version ${change.baseVersion}`);
+        stat('now', usd(live.total), 'Proposed budget', `Version ${change.version}`);
+        stat(
+          'net', signedUsd(net), 'Net change',
+          over > 0.005 ? `${usd(over)} over the contract value` : `Within the ${usd(contract.contractValue)} contract value`,
+        );
+        const offBalance = change.type === 'transfer' && Math.abs(net) > 0.005;
+        show($('[data-cp-transfer]'), offBalance);
+        setText(
+          $('[data-cp-transfer-text]'),
+          `A line item transfer keeps the total the same. This one changes it by ${signedUsd(net)}.`,
+        );
+        lastDiff = diff;
+        paintList(diff, approved.lines);
+        sendChanges(diff);
+        return;
+      }
+
+      /* Renewal: direct costs only. The indirect rate is this contract's to set,
+         so last year's has no place in the comparison, and neither do the fringe
+         rows the grid derives from it. */
+      const base = renewal!;
+      const diff = diffBudget(base, live, isDerivedFringe);
+      const nowDirect = live.lines
+        .filter((l: any) => !isDerivedFringe(l))
+        .reduce((sum: number, l: any) => sum + (live.amounts[l.id] ?? 0), 0);
+      setText($('[data-cp-title]'), `Compared with ${base.source.fiscalYear}`);
+      show($('[data-cp-version]'), false);
+      show($('[data-cp-edit]'), false);
+      setText(
+        $('[data-cp-sub]'),
+        `Copied from ${base.source.number}. Direct costs only: the indirect rate and fringe are set on this contract.`,
+      );
+      show($('[data-cp-reason]'), false);
+      stat('was', usd(base.total), `${base.source.fiscalYear} budget`, base.source.number);
+      stat('now', usd(nowDirect), 'This budget', contract.number);
+      stat('net', signedUsd(nowDirect - base.total), 'Difference', `From ${base.source.fiscalYear}`);
+      show($('[data-cp-transfer]'), false);
+      lastDiff = diff;
+      paintList(diff, base.lines);
+      sendChanges(diff);
+    };
+
+    document.addEventListener('cbf-lib:totals', (e: any) => {
+      if (!e.detail?.amounts) return;
+      live = e.detail;
+      render();
+    });
+    document.addEventListener('cbf-lib:baseline', (e: any) => {
+      renewal = e.detail ?? null;
+      render();
+    });
+    document.addEventListener('cbf-stage:change', render);
+    /* The fringe lens regenerates rows, which is not a change to the budget:
+       the approved version is taken again from the regenerated one. */
+    document.addEventListener('cbf-fringe:change', (e: any) => { if (e.detail?.switched) approved = null; });
+
+    /* ── Rows: go to the line, or put a removed one back ─────────────────── */
+    root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const li = t.closest<HTMLElement>('.cbf-lcp__row');
+      if (li && t.closest('[data-row-go]')) {
+        document.dispatchEvent(new CustomEvent('cbf-lib:focus-line', { detail: { lineId: li.dataset.line } }));
+        return;
+      }
+      if (li && t.closest('[data-row-restore]')) {
+        const c = lastDiff.find((d) => d.kind === 'removed' && d.id === li.dataset.line);
+        if (!c) return;
+        const { id, ...rec } = c.line;
+        document.dispatchEvent(new CustomEvent('cbf-lib:import-lines', {
+          detail: { lines: [{ ...rec, kind: rec.kind ?? '', baseId: id }] },
+        }));
+        return;
+      }
+      if (t.closest('[data-cp-start]')) { openDialog(true); return; }
+      if (t.closest('[data-cp-edit]')) { openDialog(false); return; }
+      if (t.closest('[data-cp-cancel]')) { dialog?.close(); return; }
+      if (t.closest('[data-cp-confirm]')) confirm();
+    });
+
+    /* ── Starting a change request, and editing its details ──────────────── */
+    const dialog = $<any>('[data-cp-dialog]');
+    const typeField = $<any>('[data-cp-type]');
+    const whyField = $<any>('[data-cp-why]');
+    let starting = false;
+    const paintTypeHelp = () => { if (typeField) typeField.helpText = changeType(typeField.value).help; };
+
+    function openDialog(start: boolean) {
+      if (!dialog) return;
+      starting = start;
+      dialog.heading = start ? 'Start a change request' : 'Change request details';
+      setText($('[data-cp-confirm] .esa-button__label'), start ? 'Start change request' : 'Save details');
+      if (typeField) {
+        typeField.options = CHANGE_TYPES.map((t: any) => ({ label: t.label, value: t.key }));
+        typeField.value = start ? CHANGE_TYPES[0].key : change.type;
+        paintTypeHelp();
+      }
+      if (whyField) { whyField.value = start ? '' : change.reason; whyField.errorText = ''; }
+      dialog.show();
+    }
+    typeField?.addEventListener('change', paintTypeHelp);
+
+    function confirm() {
+      const reason = String(whyField?.value ?? '').trim();
+      if (!reason) {
+        if (whyField) whyField.errorText = 'Enter the reason for the change.';
+        return;
+      }
+      const patch = { type: typeField?.value ?? CHANGE_TYPES[0].key, reason };
+      saveChange(patch);
+      change = loadChange();
+      dialog?.close();
+      if (!starting) { render(); return; }
+      /* The contract moves to its CCR stage. The stage is the header lens's to
+         hold, so it is set the way the lens itself would and the page reloads. */
+      try {
+        window.sessionStorage?.setItem(root.dataset.stageKey ?? '', CHANGE_STAGE);
+      } catch {
+        /* no storage: the URL below still carries the stage */
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('stage', CHANGE_STAGE);
+      window.location.assign(url.toString());
+    }
+
+    render();
+  }
+</script>
+
+<style>
+  .cbf-lcp[data-mode='prompt'] [data-cp-when='compare'],
+  .cbf-lcp:not([data-mode='prompt']) [data-cp-when='prompt'] { display: none; }
+  :global(html[data-cbf-role='cor']) .cbf-lcp [data-cp-role='vendor'] { display: none !important; }
+
+  .cbf-lcp h2, .cbf-lcp h3 { margin: 0; }
+  .cbf-lcp__head { --align: flex-start; }
+  .cbf-lcp__note { margin: 0; max-width: 75ch; color: var(--color-content-default-secondary); }
+  .cbf-lcp__reason { margin: 0; max-width: 75ch; }
+  .cbf-lcp__actions { justify-content: flex-end; }
+
+  .cbf-lcp__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-200);
+    background: var(--color-background-elevation-raised);
+  }
+  /* Kind, the line, was → now, the difference, the action: one row per change,
+     the same columns down the list so the differences read as a column. */
+  .cbf-lcp__row {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(12rem, 1fr) minmax(9rem, auto) 6.5rem 7.5rem;
+    align-items: center;
+    gap: var(--spacing-300);
+    padding: var(--spacing-200) var(--spacing-300);
+    border-block-start: 1px solid var(--color-border-default-subtle);
+  }
+  .cbf-lcp__row:first-child { border-block-start: none; }
+  .cbf-lcp__name { font-weight: var(--typography-font-weight-medium, 500); }
+  .cbf-lcp__row[data-kind='removed'] .cbf-lcp__name { text-decoration: line-through; }
+  .cbf-lcp__money { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cbf-lcp__act { display: flex; justify-content: flex-end; }
+  @media (max-width: 60rem) {
+    .cbf-lcp__row { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
+    .cbf-lcp__act { grid-column: 2 / -1; justify-content: flex-start; }
+  }
+  [hidden] { display: none !important; }
+</style>
