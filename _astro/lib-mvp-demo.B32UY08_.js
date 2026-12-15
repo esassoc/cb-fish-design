@@ -1,0 +1,1 @@
+const e="cbf-libmvp-blank";function a(){return typeof document>"u"?!1:"cbfLibmvpBlank"in document.documentElement.dataset}const n=()=>({rateId:null,rate:0,base:"",label:"",referenceDoc:"",status:"",effectiveStart:"",effectiveEnd:"",subawardCap:!1,appliesTo:[]});export{e as B,n as b,a as i};

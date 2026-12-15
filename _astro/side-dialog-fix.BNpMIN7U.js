@@ -1,0 +1,2 @@
+function i(t){t&&customElements.whenDefined("esa-side-dialog").then(async()=>{await t.updateComplete;const e=t.shadowRoot;if(!e||e.querySelector("style[data-cbf-fix]"))return;const o=document.createElement("style");o.dataset.cbfFix="",o.textContent=`:host([position='right']) dialog.panel { left: auto; height: auto; }
+      :host([position='left']) dialog.panel { right: auto; height: auto; }`,e.appendChild(o)})}export{i as f};
