@@ -1,0 +1,2879 @@
+{
+  "name": "contract-overview",
+  "title": "Contract overview",
+  "description": "The shared contract header in use on the Overview tab: who the next action is assigned to, the full task list for both sides, and the contract’s summary and contacts. Same contract and header as the LIB.",
+  "dir": "contract-overview",
+  "url": "https://esassoc.github.io/cb-fish-design/contract-overview/",
+  "baseUrl": "https://esassoc.github.io/cb-fish-design/handoff/contract-overview/",
+  "theme": "cb-fish",
+  "generatedFrom": "spec",
+  "data": {
+    "fixture": "src/data/contract-shell.mjs",
+    "enums": {
+      "phase": [
+        "pre-award",
+        "active",
+        "closeout",
+        "closed"
+      ],
+      "action owner": [
+        "vendor",
+        "cor",
+        "bpa"
+      ],
+      "demo state": [
+        "vendor-action",
+        "cor-action",
+        "bpa",
+        "quiet",
+        "closeout"
+      ]
+    },
+    "notes": [
+      "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+      "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+    ]
+  },
+  "sections": [
+    {
+      "label": "Contract header",
+      "tag": "div",
+      "selector": ".cbf-cs__head",
+      "html": "<div class=\"cbf-cs__head\">\n  <div data-cs-v=\"vendor:vendor-action\">\n    <div class=\"stack\" data-gap=\"sm\">\n      <div class=\"esa-page-header\">\n        <div class=\"esa-page-header__bar\">\n          <div class=\"esa-page-header__titles\">\n            <p class=\"esa-page-header__eyebrow typography-label-md\">\n              <span>Contract CR-411206 · Active</span>\n            </p>\n            <h1 class=\"esa-page-header__title typography-heading-lg\">\n              Rock Creek Spring Chinook Supplementation Program\n            </h1>\n          </div>\n        </div>\n      </div>\n      <div class=\"cbf-cs-status stack\" data-gap=\"2xs\">\n        <p class=\"cbf-cs-status__line cluster\" data-gap=\"xs\">\n          <span class=\"cbf-cs-status__owner typography-label-md\">Assigned to you:</span\n          ><span class=\"cbf-cs-status__task typography-body-md\">Submit the Q3 status report</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span class=\"cbf-cs-status__when typography-body-md\">Due Oct 15</span\n          ><span class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\">\n            <span class=\"esa-badge__text\">Overdue</span>\n          </span>\n          <span class=\"cbf-cs-status-actions cluster\" data-gap=\"2xs\"\n            ><span\n              class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm\"\n              ><a\n                class=\"esa-button__native typography-microcopy-xs\"\n                href=\"/cb-fish-design/contract/reporting/status-reports\"\n                role=\"button\"\n                data-cs-goto=\"reporting/status-reports\"\n                ><span class=\"esa-button__label\">Submit status report</span\n                ><span class=\"esa-icon esa-icon--sm\" aria-hidden=\"true\">\n                  <svg\n                    width=\"16\"\n                    height=\"16\"\n                    viewBox=\"0 0 24 24\"\n                    fill=\"none\"\n                    stroke=\"currentColor\"\n                    stroke-width=\"2\"\n                    stroke-linecap=\"round\"\n                    stroke-linejoin=\"round\"\n                    focusable=\"false\"\n                  >\n                    <path d=\"M5 12h14\"></path>\n                    <path d=\"m12 5 7 7-7 7\"></path>\n                  </svg>\n                </span> </a></span\n            ><esa-dropdown-menu\n              position=\"below-start\"\n              data-cs-more='[{\"label\":\"Revise the line item budget: 3 required changes · Due Nov 1\",\"action\":\"goto:budget/lib-edit\"},{\"label\":\"Update the property inventory · Due Nov 15\",\"action\":\"goto:budget/property-inventory\"},{\"divider\":true,\"label\":\"\"},{\"label\":\"View all tasks\",\"action\":\"goto:overview/tasks\"}]'\n              ><span\n                class=\"esa-button esa-button--variant-secondary esa-button--appearance-ghost esa-button--sm\"\n                ><button class=\"esa-button__native typography-microcopy-xs\" type=\"button\">\n                  <span class=\"esa-button__label\">2 more tasks</span\n                  ><span class=\"esa-icon esa-icon--sm\" aria-hidden=\"true\">\n                    <svg\n                      width=\"16\"\n                      height=\"16\"\n                      viewBox=\"0 0 24 24\"\n                      fill=\"none\"\n                      stroke=\"currentColor\"\n                      stroke-width=\"2\"\n                      stroke-linecap=\"round\"\n                      stroke-linejoin=\"round\"\n                      focusable=\"false\"\n                    >\n                      <path d=\"m6 9 6 6 6-6\"></path>\n                    </svg>\n                  </span></button></span></esa-dropdown-menu\n          ></span>\n        </p>\n        <p class=\"cbf-cs-status__context cluster typography-body-sm\" data-gap=\"xs\">\n          <span\n            >Last update: Marguerite Ozuna sent a reminder that the Q3 status report is overdue (Oct\n            16)</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span\n            >COR:\n            <a href=\"mailto:mozuna@bpa.example\" title=\"mozuna@bpa.example\"\n              >Marguerite Ozuna</a\n            ></span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span><span>Month 6 of 12</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span\n            class=\"cbf-cs-status__pending\"\n            title=\"Shown once the running balance calculation is confirmed (open question Q14)\"\n          >\n            Running balance: not yet available\n          </span>\n        </p>\n      </div>\n    </div>\n  </div>\n  <div data-cs-v=\"vendor:cor-action\">\n    <div class=\"stack\" data-gap=\"sm\">\n      <div class=\"esa-page-header\">\n        <div class=\"esa-page-header__bar\">\n          <div class=\"esa-page-header__titles\">\n            <p class=\"esa-page-header__eyebrow typography-label-md\">\n              <span>Contract CR-411206 · Active</span>\n            </p>\n            <h1 class=\"esa-page-header__title typography-heading-lg\">\n              Rock Creek Spring Chinook Supplementation Program\n            </h1>\n          </div>\n        </div>\n      </div>\n      <div class=\"cbf-cs-status stack\" data-gap=\"2xs\">\n        <p class=\"cbf-cs-status__line cluster\" data-gap=\"xs\">\n          <span class=\"cbf-cs-status__owner typography-label-md\"\n            >Assigned to Marguerite Ozuna (COR):</span\n          ><span class=\"cbf-cs-status__task typography-body-md\"\n            >Review the resubmitted line item budget</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span class=\"cbf-cs-status__when typography-body-md\">Due Oct 28</span>\n        </p>\n        <p class=\"cbf-cs-status__context cluster typography-body-sm\" data-gap=\"xs\">\n          <span>Last update: Devon Iwasaki resubmitted the line item budget (Oct 18)</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span\n            >COR:\n            <a href=\"mailto:mozuna@bpa.example\" title=\"mozuna@bpa.example\"\n              >Marguerite Ozuna</a\n            ></span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span><span>Month 6 of 12</span\n          ><span class=\"cbf-cs-status__sep\" aria-hidden=\"true\">·</span\n          ><span\n            class=\"cbf-cs-status__pending\"\n            title=\"Shown once the running balance calculation is confirmed (open question Q14)\"\n          >\n            Running balance: not yet available\n          </span>\n        </p>\n      </div>\n    </div>\n  </div>\n  <!-- …and 8 more like this (<div>) -->\n</div>",
+      "css": ".typography-heading-lg {\n  font-family: var(--typography-heading-lg-font-family);\n  font-size: var(--typography-heading-lg-font-size);\n  font-weight: var(--typography-heading-lg-font-weight);\n  line-height: var(--typography-heading-lg-line-height);\n  letter-spacing: var(--typography-heading-lg-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.esa-icon {\n  --_icon-size: var(--icon-size-md, 20px);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: var(--_icon-size);\n  height: var(--_icon-size);\n  color: inherit;\n}\n.esa-icon--sm {\n  --_icon-size: var(--icon-size-sm, 16px);\n}\n.esa-icon svg {\n  display: block;\n  width: var(--_icon-size);\n  height: var(--_icon-size);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-primary {\n  --_accent-text: var(--color-content-brand);\n}\n.esa-button--variant-secondary {\n  --_accent: var(--color-background-brand-muted);\n  --_accent-hover: var(--color-background-brand-muted-hover);\n  --_on: var(--color-content-on-brand-muted, var(--color-content-default));\n  --_accent-text: var(--color-content-brand);\n  --_accent-border: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.cbf-cs-status-actions {\n  --align: center;\n}\n.cbf-cs-status__owner {\n  color: var(--color-content-default-secondary);\n}\n.cbf-cs-status__line,\n.cbf-cs-status__context {\n  margin: 0;\n  --align: center;\n}\n.cbf-cs-status__task {\n  color: var(--color-content-default);\n}\n.cbf-cs-status__when,\n.cbf-cs-status__context {\n  color: var(--color-content-default-secondary);\n}\n.cbf-cs-status__sep,\n.cbf-cs-status__pending {\n  color: var(--color-content-default-tertiary);\n}\n.cbf-cs-status__context a {\n  color: var(--color-content-link);\n}\n.cbf-cs-status-actions esa-dropdown-menu {\n  --dropdown-menu-min-width: 22rem;\n  --dropdown-menu-max-width: 26rem;\n}\n.cbf-cs-status-compact .cbf-cs-status__task {\n  color: var(--color-content-default-secondary);\n}\n.typography-heading-lg {\n  font-family: var(--typography-heading-lg-font-family);\n  font-size: var(--typography-heading-lg-font-size);\n  font-weight: var(--typography-heading-lg-font-weight);\n  line-height: var(--typography-heading-lg-line-height);\n  letter-spacing: var(--typography-heading-lg-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.esa-page-header {\n  --_ph-title-color: var(--color-content-default, #202020);\n  --_ph-title-font: var(\n    --typography-heading-lg-font-family,\n    var(--typography-font-family-display, \"DM Sans\", sans-serif)\n  );\n  --_ph-title-size: var(--typography-heading-lg-font-size, var(--font-size-600, 1.875rem));\n  --_ph-title-weight: var(\n    --typography-heading-lg-font-weight,\n    var(--typography-font-weight-semibold, 550)\n  );\n  --_ph-eyebrow-color: var(--color-content-default-secondary, #646464);\n  --_ph-eyebrow-size: var(--typography-label-md-font-size, var(--font-size-200, 0.9375rem));\n  --_ph-gap: var(--spacing-200, 0.5rem);\n  --_ph-bar-gap: var(--spacing-500, 1.5rem);\n  --_ph-crumb-gap: var(--spacing-300, 0.75rem);\n  --_ph-meta-label-color: var(--color-content-default-secondary, #646464);\n  --_ph-meta-label-size: var(--typography-label-sm-font-size, 0.875rem);\n  --_ph-meta-value-color: var(--color-content-default, #202020);\n  --_ph-meta-value-size: var(--typography-label-md-font-size, 0.9375rem);\n  --_ph-meta-gap: var(--spacing-500, 1.5rem);\n  --_ph-meta-top-gap: var(--spacing-300, 0.75rem);\n  display: block;\n  background: transparent;\n}\n.esa-page-header__eyebrow {\n  display: flex;\n  align-items: center;\n  gap: var(--spacing-100, 0.25rem);\n  margin: 0;\n  font-size: var(--_ph-eyebrow-size);\n  color: var(--_ph-eyebrow-color);\n}\n.esa-page-header__bar {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: var(--_ph-bar-gap);\n  flex-wrap: wrap;\n}\n.esa-page-header__titles {\n  display: flex;\n  flex-direction: column;\n  gap: var(--_ph-gap);\n  min-width: 0;\n}\n.esa-page-header__title {\n  margin: 0;\n  font-family: var(--_ph-title-font);\n  font-size: var(--_ph-title-size);\n  font-weight: var(--_ph-title-weight);\n  color: var(--_ph-title-color);\n}\n.esa-badge {\n  --_badge-bg: var(--badge-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_badge-text: var(--badge-text-color, var(--color-content-default-secondary, #646464));\n  --_badge-border: var(--badge-border-color, var(--color-border-default, #cecece));\n  --_badge-padding-y: var(--spacing-150, 0.375rem);\n  --_badge-padding-x: var(--spacing-200, 0.5rem);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: calc(1lh + 2 * var(--_badge-padding-y));\n  padding-block: var(--_badge-padding-y);\n  padding-inline: var(--_badge-padding-x);\n  border-radius: var(--radius-chip, var(--radius-sm, 0.25rem));\n  background: var(--_badge-bg);\n  color: var(--_badge-text);\n  white-space: nowrap;\n  box-sizing: border-box;\n}\n.esa-badge--sm {\n  --_badge-padding-y: var(--spacing-100, 0.25rem);\n  --_badge-padding-x: var(--spacing-150, 0.375rem);\n}\n.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-muted, #fff7c2);\n  --_badge-text: var(--color-content-utility-warning, #ab6400);\n  --_badge-border: var(--color-border-utility-warning, #f3d673);\n}\n.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-muted, #feebec);\n  --_badge-text: var(--color-content-utility-danger, #ce2c31);\n  --_badge-border: var(--color-border-utility-danger, #fdbdbe);\n}\n.esa-badge--neutral:not(.esa-badge--dot),\n.esa-badge--success:not(.esa-badge--dot),\n.esa-badge--warning:not(.esa-badge--dot),\n.esa-badge--danger:not(.esa-badge--dot),\n.esa-badge--info:not(.esa-badge--dot) {\n  border: 1px solid var(--_badge-border, transparent);\n}\n.esa-badge--dot.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-hover, #ffba18);\n}\n.esa-badge--dot.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-hover, #dc3e42);\n}\n@media (forced-colors: active) {\n  .esa-badge {\n    border: 1px solid CanvasText;\n  }\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}",
+      "guide": {
+        "intent": "The header every contract page shares. It says which contract this is and what phase it is in, who the next action is assigned to, and what that action is.",
+        "decisions": [
+          "The next action belongs to the contract, so it is the same on every tab. Actions that belong to one tab go in that tab’s own toolbar.",
+          "Assigned to you: the most urgent action, its due date, one primary button, and a menu for the rest. Assigned to someone else: what they owe and when, with no button.",
+          "When nothing is due the line stays and names the next scheduled thing, so the layout does not jump.",
+          "An action can belong to BPA staff who never sign in, such as a CO signature. It has no button for anyone, but the header still shows what the contract is waiting on.",
+          "Actions are computed from workflow state. v1 has no hand-made to-dos."
+        ],
+        "gotchas": [
+          "Every role and state combination is in the server HTML. CSS shows one, from data-cbf-role and data-contract-state on <html>.",
+          "This page has no prototype controls. It opens in the state last picked on /lib-entry, or use ?state=<demo state>.",
+          "Links to pages the prototype does not build carry #goto:<tab>/<page> and show a message."
+        ],
+        "acceptance": [
+          "The header, the task list and the tab badges agree for every role and state."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--badge-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-text-color",
+          "value": "#525252",
+          "tier": "component"
+        },
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted",
+          "value": "#2770b2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted-hover",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-hover",
+          "value": "#641723",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-muted",
+          "value": "#feebec",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-hover",
+          "value": "#ffba18",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-muted",
+          "value": "#fff7c2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-danger",
+          "value": "#fdbdbe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-warning",
+          "value": "#f3d673",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-tertiary",
+          "value": "#656565",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand-muted",
+          "value": "#203c25",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-danger",
+          "value": "#ce2c31",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-warning",
+          "value": "#ab6400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--font-size-200",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--font-size-600",
+          "value": "clamp(1.375rem, 1.2rem + .88vw, 1.875rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--icon-size-md",
+          "value": "20px",
+          "tier": "primitive"
+        },
+        {
+          "name": "--icon-size-sm",
+          "value": "16px",
+          "tier": "primitive"
+        },
+        {
+          "name": "--radius-chip",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-sm",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-150",
+          "value": ".375rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-family-display",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-lg-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-lg-font-size",
+          "value": "clamp(1.375rem, 1.2rem + .88vw, 1.875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-lg-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-lg-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-lg-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-cs",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-shell.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-cs-status",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-status.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-cs-status-actions",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-status.astro",
+          "target": null
+        },
+        {
+          "name": "esa-badge",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-dropdown-menu",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-dropdown-menu.ts",
+          "target": null
+        },
+        {
+          "name": "esa-icon",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-collapsible.astro",
+          "target": null
+        },
+        {
+          "name": "esa-page-header",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-page-header.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-shell.astro",
+        "src/data/contract-shell.mjs"
+      ],
+      "claudePath": "claude/contract-header.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\contract-header.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/contract-header.desktop.png",
+        "phone": "claude/contract-header.phone.png"
+      },
+      "bytes": 29440,
+      "specBytes": 29440,
+      "files": 1,
+      "collapsed": 8
+    },
+    {
+      "label": "Workflow view",
+      "tag": "section",
+      "selector": "#contract-workflow",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"lg\"\n  id=\"contract-workflow\"\n  aria-labelledby=\"cbf-ov-workflow\"\n>\n  <header class=\"cbf-ov-section__head repel\">\n    <h2 id=\"cbf-ov-workflow\" class=\"typography-heading-md\">Workflow</h2>\n    <div data-cs-s=\"vendor-action\">\n      <span class=\"cbf-ov-section__caption typography-meta\">Implementation, month 6 of 12</span>\n    </div>\n    <div data-cs-s=\"cor-action\">\n      <span class=\"cbf-ov-section__caption typography-meta\">Implementation, month 6 of 12</span>\n    </div>\n    <!-- …and 3 more like this (<div>) -->\n  </header>\n  <div data-cs-v=\"vendor:vendor-action\">\n    <div class=\"stack\" data-gap=\"lg\">\n      <div class=\"cbf-tracks grid\" data-gap=\"md\">\n        <div class=\"esa-card esa-card--outlined esa-card--padding-compact\">\n          <div class=\"esa-card__header\">\n            <div class=\"esa-card__header-content\">\n              <div class=\"esa-card__titles\">\n                <h3 class=\"esa-card__title typography-title-sm-strong\">Invoices</h3>\n              </div>\n            </div>\n          </div>\n          <div class=\"esa-card__body typography-body-md\">\n            <div class=\"stack\" data-gap=\"xs\">\n              <a\n                class=\"cbf-ov-link typography-body-md\"\n                href=\"/cb-fish-design/contract/invoices/invoices\"\n                >Invoice 4 (September)</a\n              ><span\n                ><span\n                  class=\"esa-badge esa-badge--success esa-badge--sm typography-microcopy-xs-strong\"\n                >\n                  <span class=\"esa-badge__text\">Approved Oct 12</span>\n                </span> </span\n              ><span class=\"cbf-tracks__quiet typography-body-sm\">No one is waiting on this</span>\n            </div>\n          </div>\n        </div>\n      </div>\n    </div>\n  </div>\n  <div data-cs-v=\"vendor:cor-action\">\n    <div class=\"stack\" data-gap=\"lg\">\n      <div class=\"cbf-tracks grid\" data-gap=\"md\">\n        <div class=\"esa-card esa-card--outlined esa-card--padding-compact\">\n          <div class=\"esa-card__header\">\n            <div class=\"esa-card__header-content\">\n              <div class=\"esa-card__titles\">\n                <h3 class=\"esa-card__title typography-title-sm-strong\">Invoices</h3>\n              </div>\n            </div>\n          </div>\n          <div class=\"esa-card__body typography-body-md\">\n            <div class=\"stack\" data-gap=\"xs\">\n              <a\n                class=\"cbf-ov-link typography-body-md\"\n                href=\"/cb-fish-design/contract/invoices/invoices\"\n                >Invoice 4 (September)</a\n              ><span\n                ><span\n                  class=\"esa-badge esa-badge--warning esa-badge--sm typography-microcopy-xs-strong\"\n                >\n                  <span class=\"esa-badge__text\">Waiting on the COR</span>\n                </span> </span\n              ><span class=\"typography-body-sm\">With the COR for 3 days, since Oct 17</span>\n            </div>\n          </div>\n        </div>\n      </div>\n    </div>\n  </div>\n  <!-- …and 13 more like this (<div>) -->\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-2xs {\n  font-family: var(--typography-body-2xs-font-family);\n  font-size: var(--typography-body-2xs-font-size);\n  font-weight: var(--typography-body-2xs-font-weight);\n  line-height: var(--typography-body-2xs-line-height);\n  letter-spacing: var(--typography-body-2xs-letter-spacing);\n}\n.typography-label-2xs {\n  font-family: var(--typography-label-2xs-font-family);\n  font-size: var(--typography-label-2xs-font-size);\n  font-weight: var(--typography-label-2xs-font-weight);\n  line-height: var(--typography-label-2xs-line-height);\n  letter-spacing: var(--typography-label-2xs-letter-spacing);\n}\n.typography-label-md-strong {\n  font-family: var(--typography-label-md-strong-font-family);\n  font-size: var(--typography-label-md-strong-font-size);\n  font-weight: var(--typography-label-md-strong-font-weight);\n  line-height: var(--typography-label-md-strong-line-height);\n  letter-spacing: var(--typography-label-md-strong-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-title-sm-strong {\n  font-family: var(--typography-title-sm-strong-font-family);\n  font-size: var(--typography-title-sm-strong-font-size);\n  font-weight: var(--typography-title-sm-strong-font-weight);\n  line-height: var(--typography-title-sm-strong-line-height);\n  letter-spacing: var(--typography-title-sm-strong-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.cbf-stage {\n  --grid-min: 10rem;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n.cbf-stage__name {\n  --align: center;\n  color: var(--color-content-default);\n}\n.cbf-stage__status,\n.cbf-stage__gate,\n.is-upcoming .cbf-stage__name {\n  color: var(--color-content-default-secondary);\n}\n.cbf-stage__mark {\n  inline-size: 0.625rem;\n  block-size: 0.625rem;\n  border-radius: 50%;\n  border: 2px solid currentColor;\n}\n.is-done .cbf-stage__mark {\n  background: currentColor;\n}\n.is-current .cbf-stage__mark {\n  border-color: var(--color-background-brand);\n  background: var(--color-background-brand);\n}\n.cbf-tracks {\n  --grid-min: 16rem;\n}\n.cbf-tracks__quiet {\n  color: var(--color-content-default-secondary);\n}\n.cbf-we-grid {\n  position: relative;\n  overflow-x: auto;\n}\n.cbf-we-grid table {\n  min-inline-size: 52rem;\n}\n.cbf-we-grid__we {\n  min-inline-size: 12rem;\n  background: transparent;\n  font-weight: inherit;\n}\n.cbf-we-grid__cell {\n  text-decoration: none;\n  color: var(--color-content-default);\n}\n.cbf-we-grid__cell:hover {\n  text-decoration: underline;\n}\n.cbf-we-grid__sub {\n  color: var(--color-content-default-secondary);\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-2xs {\n  font-family: var(--typography-body-2xs-font-family);\n  font-size: var(--typography-body-2xs-font-size);\n  font-weight: var(--typography-body-2xs-font-weight);\n  line-height: var(--typography-body-2xs-line-height);\n  letter-spacing: var(--typography-body-2xs-letter-spacing);\n}\n.typography-label-2xs {\n  font-family: var(--typography-label-2xs-font-family);\n  font-size: var(--typography-label-2xs-font-size);\n  font-weight: var(--typography-label-2xs-font-weight);\n  line-height: var(--typography-label-2xs-line-height);\n  letter-spacing: var(--typography-label-2xs-letter-spacing);\n}\n.typography-label-md-strong {\n  font-family: var(--typography-label-md-strong-font-family);\n  font-size: var(--typography-label-md-strong-font-size);\n  font-weight: var(--typography-label-md-strong-font-weight);\n  line-height: var(--typography-label-md-strong-line-height);\n  letter-spacing: var(--typography-label-md-strong-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-title-sm-strong {\n  font-family: var(--typography-title-sm-strong-font-family);\n  font-size: var(--typography-title-sm-strong-font-size);\n  font-weight: var(--typography-title-sm-strong-font-weight);\n  line-height: var(--typography-title-sm-strong-line-height);\n  letter-spacing: var(--typography-title-sm-strong-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.esa-card {\n  --_card-bg: var(--card-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_card-border: var(--card-border-color, var(--color-border-default, #cecece));\n  --_card-radius: var(--radius-md, 0.5rem);\n  --_card-padding: var(--spacing-500, 1.5rem);\n  --_card-header-bg: var(--card-header-bg, transparent);\n  --_card-header-color: var(--color-content-default, #202020);\n  --_card-header-border: var(--color-border-default-subtle, #d9d9d9);\n  --_card-meta-label-color: var(--color-content-default-secondary, #646464);\n  --_card-meta-label-size: var(--typography-label-sm-font-size, 0.875rem);\n  --_card-meta-value-size: var(--typography-label-md-font-size, 0.9375rem);\n  display: block;\n  background: var(--_card-bg);\n  border: var(--border-width-default, 1px) solid var(--_card-border);\n  border-radius: var(--_card-radius);\n  overflow: hidden;\n}\n.esa-card--outlined {\n  --_card-border: var(--color-border-default, #cecece);\n}\n.esa-card--header-primary .esa-card__header {\n  --_card-header-bg: var(--color-background-brand, #46a758);\n  --_card-header-color: var(--color-content-default-knockout, #fcfcfc);\n}\n.esa-card--header-muted .esa-card__header {\n  --_card-header-bg: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-card--padding-compact {\n  --_card-padding: var(--spacing-300, 0.75rem);\n}\n.esa-card__header {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: var(--spacing-400, 1rem) var(--_card-padding);\n  background: var(--_card-header-bg);\n  color: var(--_card-header-color);\n  border-bottom: var(--border-width-default, 1px) solid var(--_card-header-border);\n  min-height: 56px;\n}\n.esa-card__header-content {\n  display: flex;\n  align-items: center;\n  gap: var(--spacing-300, 0.75rem);\n}\n.esa-card__titles {\n  display: flex;\n  flex-direction: column;\n  gap: var(--spacing-050, 0.125rem);\n}\n.esa-card__title {\n  margin: 0;\n  color: inherit;\n}\n.esa-card__body {\n  padding: var(--_card-padding);\n}\n.esa-progress-bar {\n  --_progress-height: var(--progress-bar-height-md, 8px);\n  --_progress-radius: var(--radius-pill, 9999px);\n  --_progress-track-bg: var(--color-background-elevation-sunken, #f0f0f0);\n  --_progress-fill-bg: var(--color-background-brand, #46a758);\n  display: block;\n  width: 100%;\n}\n.esa-progress-bar__header {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  margin-bottom: var(--spacing-100, 0.25rem);\n}\n.esa-progress-bar__label {\n  color: var(--color-content-default, #202020);\n}\n.esa-progress-bar__value {\n  color: var(--color-content-default-secondary, #646464);\n  font-variant-numeric: tabular-nums;\n}\n.esa-progress-bar__track {\n  position: relative;\n  height: var(--_progress-height);\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-track-bg);\n  overflow: hidden;\n}\n.esa-progress-bar__fill {\n  height: 100%;\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-fill-bg);\n  transition: width 0.3s ease;\n}\n.esa-progress-bar--xs {\n  --_progress-height: var(--progress-bar-height-xs, 2px);\n}\n.esa-progress-bar--indeterminate .esa-progress-bar__fill {\n  width: 40% !important;\n  animation: esa-progress-indeterminate var(--animation-indeterminate, 1.5s ease-in-out infinite);\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar--indeterminate .esa-progress-bar__fill {\n    animation: esa-progress-pulse 2s ease-in-out infinite;\n    width: 100% !important;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar__fill {\n    transition: none;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__track {\n    border: 1px solid CanvasText;\n    background: Canvas;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__fill {\n    background: Highlight;\n  }\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-ov-section__head {\n  --align: baseline;\n  flex-wrap: wrap;\n}\n.cbf-ov-section__head h2,\n.cbf-ov-section__head h3 {\n  margin: 0;\n}\n.cbf-ov-section__caption {\n  color: var(--color-content-default-tertiary);\n}\n.cbf-ov-link {\n  color: var(--color-content-link);\n}\n.cbf-summary-table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.cbf-summary-table th,\n.cbf-summary-table td {\n  text-align: left;\n  vertical-align: top;\n  padding: var(--spacing-200) var(--spacing-400);\n  border-bottom: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-summary-table th {\n  background: var(--color-background-elevation-sunken, #f4f4f4);\n  font-weight: var(--typography-font-weight-semibold);\n}\n.cbf-summary-table .is-nowrap {\n  white-space: nowrap;\n}\n.cbf-summary-table .is-num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.cbf-summary-table a {\n  color: var(--color-content-link);\n}\n.visually-hidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  margin: -1px;\n  padding: 0;\n  border: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  clip: rect(0 0 0 0);\n  clip-path: inset(50%);\n}\n.esa-badge {\n  --_badge-bg: var(--badge-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_badge-text: var(--badge-text-color, var(--color-content-default-secondary, #646464));\n  --_badge-border: var(--badge-border-color, var(--color-border-default, #cecece));\n  --_badge-padding-y: var(--spacing-150, 0.375rem);\n  --_badge-padding-x: var(--spacing-200, 0.5rem);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: calc(1lh + 2 * var(--_badge-padding-y));\n  padding-block: var(--_badge-padding-y);\n  padding-inline: var(--_badge-padding-x);\n  border-radius: var(--radius-chip, var(--radius-sm, 0.25rem));\n  background: var(--_badge-bg);\n  color: var(--_badge-text);\n  white-space: nowrap;\n  box-sizing: border-box;\n}\n.esa-badge--sm {\n  --_badge-padding-y: var(--spacing-100, 0.25rem);\n  --_badge-padding-x: var(--spacing-150, 0.375rem);\n}\n.esa-badge--success {\n  --_badge-bg: var(--color-background-utility-success-muted, #e6f6eb);\n  --_badge-text: var(--color-content-utility-success, #218358);\n  --_badge-border: var(--color-border-utility-success, #adddc0);\n}\n.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-muted, #fff7c2);\n  --_badge-text: var(--color-content-utility-warning, #ab6400);\n  --_badge-border: var(--color-border-utility-warning, #f3d673);\n}\n.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-muted, #feebec);\n  --_badge-text: var(--color-content-utility-danger, #ce2c31);\n  --_badge-border: var(--color-border-utility-danger, #fdbdbe);\n}\n.esa-badge--info {\n  --_badge-bg: var(--color-background-utility-info-muted, #e6f4fe);\n  --_badge-text: var(--color-content-utility-info, #0d74ce);\n  --_badge-border: var(--color-border-utility-info, #acd8fc);\n}\n.esa-badge--neutral:not(.esa-badge--dot),\n.esa-badge--success:not(.esa-badge--dot),\n.esa-badge--warning:not(.esa-badge--dot),\n.esa-badge--danger:not(.esa-badge--dot),\n.esa-badge--info:not(.esa-badge--dot) {\n  border: 1px solid var(--_badge-border, transparent);\n}\n.esa-badge--dot.esa-badge--success {\n  --_badge-bg: var(--color-background-utility-success-hover, #2b9a66);\n}\n.esa-badge--dot.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-hover, #ffba18);\n}\n.esa-badge--dot.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-hover, #dc3e42);\n}\n.esa-badge--dot.esa-badge--info {\n  --_badge-bg: var(--color-background-utility-info-hover, #0588f0);\n}\n@media (forced-colors: active) {\n  .esa-badge {\n    border: 1px solid CanvasText;\n  }\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}\n.grid {\n  --gap: var(--spacing-400, 1rem);\n  --grid-min: 16rem;\n  display: grid;\n  gap: var(--gap);\n  grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min), 100%), 1fr));\n}",
+      "guide": {
+        "intent": "Where the contract stands: its phase, the contract-wide tracks such as invoices and an open change request, and a grid of work elements against compliance, budget, reporting and milestones.",
+        "decisions": [
+          "Setup, issuance and closeout show a stage strip. Implementation is only a label with the month of the period.",
+          "Each grid cell links to that work element in the matching section.",
+          "It comes first and spans the full width, because the grid needs the room."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--animation-indeterminate",
+          "value": "1.5s ease-in-out infinite",
+          "tier": "semantic"
+        },
+        {
+          "name": "--badge-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-text-color",
+          "value": "#525252",
+          "tier": "component"
+        },
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--card-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--card-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--card-header-bg",
+          "value": "transparent",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-hover",
+          "value": "#641723",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-muted",
+          "value": "#feebec",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-info-hover",
+          "value": "#113264",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-info-muted",
+          "value": "#e6f4fe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-success-hover",
+          "value": "#193b2d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-success-muted",
+          "value": "#e6f6eb",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-hover",
+          "value": "#ffba18",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-muted",
+          "value": "#fff7c2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-danger",
+          "value": "#fdbdbe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-info",
+          "value": "#c6dcf1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-success",
+          "value": "#adddc0",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-warning",
+          "value": "#f3d673",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-tertiary",
+          "value": "#656565",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-danger",
+          "value": "#ce2c31",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-info",
+          "value": "#0d74ce",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-success",
+          "value": "#218358",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-warning",
+          "value": "#ab6400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--gap",
+          "value": "1.5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-md",
+          "value": "8px",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-xs",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-chip",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-md",
+          "value": ".5rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-pill",
+          "value": "9999px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-sm",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-050",
+          "value": ".125rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-150",
+          "value": ".375rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--typography-body-2xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-2xs-font-size",
+          "value": "clamp(.5rem, .44rem + .3vw, .625rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-2xs-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-2xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-2xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-2xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-2xs-font-size",
+          "value": "clamp(.5rem, .44rem + .3vw, .625rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-2xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-2xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-2xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-strong-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-strong-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-line-height",
+          "value": "1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-size",
+          "value": "clamp(.8125rem, .71rem + .5vw, 1.0625rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-stage",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-stage-strip.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-tracks",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-tracks.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-we-grid",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-we-grid.astro",
+          "target": null
+        },
+        {
+          "name": "esa-badge",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-card",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-card.astro",
+          "target": null
+        },
+        {
+          "name": "esa-progress-bar",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-progress-bar.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-workflow.astro"
+      ],
+      "claudePath": "claude/workflow-view.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\workflow-view.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/workflow-view.desktop.png",
+        "phone": "claude/workflow-view.phone.png"
+      },
+      "bytes": 26504,
+      "specBytes": 26504,
+      "files": 1,
+      "collapsed": 16
+    },
+    {
+      "label": "Tasks",
+      "tag": "section",
+      "selector": "#contract-tasks",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-tasks\"\n  aria-labelledby=\"cbf-ov-tasks\"\n>\n  <h2 id=\"cbf-ov-tasks\" class=\"typography-heading-md\">Tasks</h2>\n  <div data-cs-v=\"vendor:vendor-action\">\n    <table class=\"cbf-summary-table\">\n      <thead>\n        <tr>\n          <th>Task</th>\n          <th>Assigned to</th>\n          <th>Due</th>\n        </tr>\n      </thead>\n      <tbody>\n        <tr>\n          <td>\n            <a href=\"/cb-fish-design/contract/reporting/status-reports\"\n              >Submit the Q3 status report</a\n            >\n          </td>\n          <td>You</td>\n          <td class=\"is-nowrap\">\n            <span class=\"cluster\" data-gap=\"xs\">\n              Oct 15\n              <span\n                class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n              >\n                <span class=\"esa-badge__text\">Overdue</span>\n              </span>\n            </span>\n          </td>\n        </tr>\n        <tr>\n          <td>\n            <a href=\"/cb-fish-design/lib-entry\">Revise the line item budget: 3 required changes</a>\n          </td>\n          <td>You</td>\n          <td class=\"is-nowrap\"><span class=\"cluster\" data-gap=\"xs\"> Nov 1 </span></td>\n        </tr>\n        <tr>\n          <td>\n            <a href=\"/cb-fish-design/contract/budget/property-inventory\"\n              >Update the property inventory</a\n            >\n          </td>\n          <td>You</td>\n          <td class=\"is-nowrap\"><span class=\"cluster\" data-gap=\"xs\"> Nov 15 </span></td>\n        </tr>\n      </tbody>\n    </table>\n  </div>\n  <div data-cs-v=\"vendor:cor-action\">\n    <table class=\"cbf-summary-table\">\n      <thead>\n        <tr>\n          <th>Task</th>\n          <th>Assigned to</th>\n          <th>Due</th>\n        </tr>\n      </thead>\n      <tbody>\n        <tr>\n          <td><a href=\"/cb-fish-design/lib-entry\">Review the resubmitted line item budget</a></td>\n          <td>Marguerite Ozuna (COR)</td>\n          <td class=\"is-nowrap\"><span class=\"cluster\" data-gap=\"xs\"> Oct 28 </span></td>\n        </tr>\n        <tr>\n          <td>\n            <a href=\"/cb-fish-design/contract/invoices/invoices\">Review invoice 4 (September)</a>\n          </td>\n          <td>Marguerite Ozuna (COR)</td>\n          <td class=\"is-nowrap\"><span class=\"cluster\" data-gap=\"xs\"> Nov 3 </span></td>\n        </tr>\n      </tbody>\n    </table>\n  </div>\n  <!-- …and 8 more like this (<div>) -->\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.cbf-tasks__none {\n  margin: 0;\n  color: var(--color-content-default-secondary);\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-summary-table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.cbf-summary-table th,\n.cbf-summary-table td {\n  text-align: left;\n  vertical-align: top;\n  padding: var(--spacing-200) var(--spacing-400);\n  border-bottom: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-summary-table th {\n  background: var(--color-background-elevation-sunken, #f4f4f4);\n  font-weight: var(--typography-font-weight-semibold);\n}\n.cbf-summary-table .is-nowrap {\n  white-space: nowrap;\n}\n.cbf-summary-table .is-num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.cbf-summary-table a {\n  color: var(--color-content-link);\n}\n.esa-badge {\n  --_badge-bg: var(--badge-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_badge-text: var(--badge-text-color, var(--color-content-default-secondary, #646464));\n  --_badge-border: var(--badge-border-color, var(--color-border-default, #cecece));\n  --_badge-padding-y: var(--spacing-150, 0.375rem);\n  --_badge-padding-x: var(--spacing-200, 0.5rem);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: calc(1lh + 2 * var(--_badge-padding-y));\n  padding-block: var(--_badge-padding-y);\n  padding-inline: var(--_badge-padding-x);\n  border-radius: var(--radius-chip, var(--radius-sm, 0.25rem));\n  background: var(--_badge-bg);\n  color: var(--_badge-text);\n  white-space: nowrap;\n  box-sizing: border-box;\n}\n.esa-badge--sm {\n  --_badge-padding-y: var(--spacing-100, 0.25rem);\n  --_badge-padding-x: var(--spacing-150, 0.375rem);\n}\n.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-muted, #feebec);\n  --_badge-text: var(--color-content-utility-danger, #ce2c31);\n  --_badge-border: var(--color-border-utility-danger, #fdbdbe);\n}\n.esa-badge--neutral:not(.esa-badge--dot),\n.esa-badge--success:not(.esa-badge--dot),\n.esa-badge--warning:not(.esa-badge--dot),\n.esa-badge--danger:not(.esa-badge--dot),\n.esa-badge--info:not(.esa-badge--dot) {\n  border: 1px solid var(--_badge-border, transparent);\n}\n.esa-badge--dot.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-hover, #dc3e42);\n}\n@media (forced-colors: active) {\n  .esa-badge {\n    border: 1px solid CanvasText;\n  }\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}",
+      "guide": {
+        "intent": "Every open task on the contract, for the vendor, the COR and BPA, with who it is assigned to and when it is due.",
+        "decisions": [
+          "The header shows one task. This is where its \"View all tasks\" lands.",
+          "The viewer’s own tasks come first and read \"You\".",
+          "An overdue task carries a badge beside its date."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--badge-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-text-color",
+          "value": "#525252",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-hover",
+          "value": "#641723",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-muted",
+          "value": "#feebec",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-danger",
+          "value": "#fdbdbe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-danger",
+          "value": "#ce2c31",
+          "tier": "semantic"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-chip",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-sm",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-150",
+          "value": ".375rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-tasks",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-tasks.astro",
+          "target": null
+        },
+        {
+          "name": "esa-badge",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-tasks.astro",
+        "src/data/contract-shell.mjs"
+      ],
+      "claudePath": "claude/tasks.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\tasks.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/tasks.desktop.png",
+        "phone": "claude/tasks.phone.png"
+      },
+      "bytes": 11127,
+      "specBytes": 11127,
+      "files": 1,
+      "collapsed": 8
+    },
+    {
+      "label": "Status",
+      "tag": "section",
+      "selector": "#contract-status",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-status\"\n  aria-labelledby=\"cbf-ov-status\"\n>\n  <header class=\"cbf-ov-section__head repel\">\n    <h2 id=\"cbf-ov-status\" class=\"typography-heading-md\">Status</h2>\n    <span class=\"cbf-ov-section__caption typography-meta\">As of Oct 20</span>\n  </header>\n  <div class=\"cbf-health cluster\" data-gap=\"xl\">\n    <div class=\"cbf-health__item stack\" data-gap=\"xs\">\n      <div class=\"esa-stat\">\n        <div class=\"esa-stat__value typography-display-sm\">1 due soon</div>\n        <div class=\"esa-stat__label typography-label-md\">Deliverables</div>\n        <div class=\"esa-stat__sub typography-body-sm\">0 of 5 concluded</div>\n      </div>\n      <a class=\"cbf-ov-link typography-body-sm\" href=\"#goto:reporting/milestones\"\n        >Open deliverables</a\n      >\n    </div>\n    <div class=\"cbf-health__item stack\" data-gap=\"xs\">\n      <div class=\"esa-stat\">\n        <div class=\"esa-stat__value typography-display-sm\">All cleared</div>\n        <div class=\"esa-stat__label typography-label-md\">Environmental compliance</div>\n        <div class=\"esa-stat__sub typography-body-sm\">3 of 3 work elements needing clearance</div>\n      </div>\n      <a class=\"cbf-ov-link typography-body-sm\" href=\"#goto:compliance/environmental\"\n        >Open compliance</a\n      >\n    </div>\n    <!-- …and 2 more like this (<div class=\"cbf-health__item stack\">) -->\n  </div>\n</section>",
+      "css": ".typography-display-sm {\n  font-family: var(--typography-display-sm-font-family);\n  font-size: var(--typography-display-sm-font-size);\n  font-weight: var(--typography-display-sm-font-weight);\n  line-height: var(--typography-display-sm-line-height);\n  letter-spacing: var(--typography-display-sm-letter-spacing);\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.cbf-health {\n  --align: flex-start;\n  row-gap: var(--spacing-500);\n}\n.cbf-health__item {\n  flex: 1 1 12rem;\n  max-inline-size: 18rem;\n}\n.typography-display-sm {\n  font-family: var(--typography-display-sm-font-family);\n  font-size: var(--typography-display-sm-font-size);\n  font-weight: var(--typography-display-sm-font-weight);\n  line-height: var(--typography-display-sm-line-height);\n  letter-spacing: var(--typography-display-sm-letter-spacing);\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.esa-stat {\n  --_stat-value-color: var(--stat-value-color, var(--color-content-default, #202020));\n  --_stat-value-font: var(\n    --typography-font-family-display,\n    var(\n      --typography-display-sm-font-family,\n      var(--typography-font-family-display, \"DM Sans\", sans-serif)\n    )\n  );\n  --_stat-value-size: var(\n    --stat-value-size,\n    var(--typography-display-sm-font-size, var(--font-size-700, 2.25rem))\n  );\n  --_stat-value-weight: var(\n    --typography-font-weight-bold,\n    var(--typography-display-sm-font-weight, var(--typography-font-weight-bold, 650))\n  );\n  --_stat-label-color: var(--color-content-default-secondary, #646464);\n  --_stat-label-size: var(\n    --font-size-200,\n    var(--typography-label-md-font-size, var(--font-size-200, 0.9375rem))\n  );\n  --_stat-label-weight: var(\n    --typography-font-weight-medium,\n    var(--typography-label-md-font-weight, var(--typography-font-weight-medium, 500))\n  );\n  --_stat-sub-color: var(--color-content-default-secondary, #646464);\n  --_stat-sub-size: var(\n    --font-size-150,\n    var(--typography-body-sm-font-size, var(--font-size-150, 0.875rem))\n  );\n  --_stat-accent-color: var(--stat-accent-color, var(--color-content-brand, #2a7e3b));\n  --_stat-gap: var(--spacing-050, 0.125rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--_stat-gap);\n  background: transparent;\n}\n.esa-stat__value {\n  font-family: var(--_stat-value-font);\n  font-size: var(--_stat-value-size);\n  font-weight: var(--_stat-value-weight);\n  color: var(--_stat-value-color);\n}\n.esa-stat--accent .esa-stat__value {\n  color: var(--_stat-accent-color);\n}\n.esa-stat__label {\n  font-size: var(--_stat-label-size);\n  font-weight: var(--_stat-label-weight);\n  color: var(--_stat-label-color);\n}\n.esa-stat__sub {\n  font-size: var(--_stat-sub-size);\n  color: var(--_stat-sub-color);\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-ov-section__head {\n  --align: baseline;\n  flex-wrap: wrap;\n}\n.cbf-ov-section__head h2,\n.cbf-ov-section__head h3 {\n  margin: 0;\n}\n.cbf-ov-section__caption {\n  color: var(--color-content-default-tertiary);\n}\n.cbf-ov-link {\n  color: var(--color-content-link);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}",
+      "guide": {
+        "intent": "Whether anything is off track: deliverables, environmental compliance, status reports and budget, each a figure that links to the tab with the detail.",
+        "decisions": [
+          "The Overview summarizes and links. The full grids live on their own tabs.",
+          "Budget compares the share of the contract value spent with the share of the period gone."
+        ],
+        "gotchas": [
+          "The running balance is left out on purpose until how it is calculated is settled."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-tertiary",
+          "value": "#656565",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--font-size-150",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--font-size-200",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--font-size-700",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--spacing-050",
+          "value": ".125rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--stat-accent-color",
+          "value": "#1e5386",
+          "tier": "component"
+        },
+        {
+          "name": "--stat-value-color",
+          "value": "#3d3d3d",
+          "tier": "component"
+        },
+        {
+          "name": "--stat-value-size",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "component"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-size",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-weight",
+          "value": "700",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-family-display",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-bold",
+          "value": "700",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-medium",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-health",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-health.astro",
+          "target": null
+        },
+        {
+          "name": "esa-stat",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-stat.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-health.astro",
+        "src/data/contract-overview.mjs"
+      ],
+      "claudePath": "claude/status.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\status.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/status.desktop.png",
+        "phone": "claude/status.phone.png"
+      },
+      "bytes": 12122,
+      "specBytes": 12122,
+      "files": 1,
+      "collapsed": 2
+    },
+    {
+      "label": "Scope",
+      "tag": "section",
+      "selector": "#contract-scope",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-scope\"\n  aria-labelledby=\"cbf-ov-scope\"\n>\n  <header class=\"cbf-ov-section__head repel\">\n    <h2 id=\"cbf-ov-scope\" class=\"typography-heading-md\">Scope</h2>\n    <span class=\"cluster\" data-gap=\"md\">\n      <a class=\"cbf-ov-link typography-body-sm\" href=\"#goto:scope/sow\">Open statement of work</a>\n      <a class=\"cbf-ov-link typography-body-sm\" href=\"#goto:scope/sow-report\">SOW report (PDF)</a>\n    </span>\n  </header>\n  <p class=\"cbf-scope__lede typography-body-md\">6 work elements, $312,500 in all.</p>\n  <table class=\"cbf-summary-table\">\n    <thead>\n      <tr>\n        <th>Accrual category</th>\n        <th class=\"is-num\">Work elements</th>\n        <th class=\"is-num\">Budget</th>\n        <th class=\"cbf-scope__share\">Share of budget</th>\n      </tr>\n    </thead>\n    <tbody>\n      <tr>\n        <td>Hatchery</td>\n        <td class=\"is-num\">1</td>\n        <td class=\"is-num\">$148,100</td>\n        <td class=\"cbf-scope__share\">\n          <div\n            class=\"esa-progress-bar esa-progress-bar--sm esa-progress-bar--primary\"\n            role=\"progressbar\"\n            aria-valuenow=\"47\"\n            aria-valuemin=\"0\"\n            aria-valuemax=\"100\"\n            aria-label=\"Progress\"\n          >\n            <div class=\"esa-progress-bar__header typography-body-xs\">\n              <span class=\"esa-progress-bar__value\">47%</span>\n            </div>\n            <div class=\"esa-progress-bar__track\">\n              <div class=\"esa-progress-bar__fill\" style=\"width: 47%\"></div>\n            </div>\n          </div>\n        </td>\n      </tr>\n      <tr>\n        <td>Research, Monitoring &amp; Evaluation</td>\n        <td class=\"is-num\">1</td>\n        <td class=\"is-num\">$96,400</td>\n        <td class=\"cbf-scope__share\">\n          <div\n            class=\"esa-progress-bar esa-progress-bar--sm esa-progress-bar--primary\"\n            role=\"progressbar\"\n            aria-valuenow=\"31\"\n            aria-valuemin=\"0\"\n            aria-valuemax=\"100\"\n            aria-label=\"Progress\"\n          >\n            <div class=\"esa-progress-bar__header typography-body-xs\">\n              <span class=\"esa-progress-bar__value\">31%</span>\n            </div>\n            <div class=\"esa-progress-bar__track\">\n              <div class=\"esa-progress-bar__fill\" style=\"width: 31%\"></div>\n            </div>\n          </div>\n        </td>\n      </tr>\n      <!-- …and 3 more like this (<tr>) -->\n    </tbody>\n  </table>\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.cbf-scope__lede {\n  margin: 0;\n  color: var(--color-content-default-secondary);\n}\n.cbf-scope__share {\n  inline-size: 30%;\n  min-inline-size: 10rem;\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.esa-progress-bar {\n  --_progress-height: var(--progress-bar-height-md, 8px);\n  --_progress-radius: var(--radius-pill, 9999px);\n  --_progress-track-bg: var(--color-background-elevation-sunken, #f0f0f0);\n  --_progress-fill-bg: var(--color-background-brand, #46a758);\n  display: block;\n  width: 100%;\n}\n.esa-progress-bar__header {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  margin-bottom: var(--spacing-100, 0.25rem);\n}\n.esa-progress-bar__value {\n  color: var(--color-content-default-secondary, #646464);\n  font-variant-numeric: tabular-nums;\n}\n.esa-progress-bar__track {\n  position: relative;\n  height: var(--_progress-height);\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-track-bg);\n  overflow: hidden;\n}\n.esa-progress-bar__fill {\n  height: 100%;\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-fill-bg);\n  transition: width 0.3s ease;\n}\n.esa-progress-bar--sm {\n  --_progress-height: var(--progress-bar-height-sm, 4px);\n}\n.esa-progress-bar--indeterminate .esa-progress-bar__fill {\n  width: 40% !important;\n  animation: esa-progress-indeterminate var(--animation-indeterminate, 1.5s ease-in-out infinite);\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar--indeterminate .esa-progress-bar__fill {\n    animation: esa-progress-pulse 2s ease-in-out infinite;\n    width: 100% !important;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar__fill {\n    transition: none;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__track {\n    border: 1px solid CanvasText;\n    background: Canvas;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__fill {\n    background: Highlight;\n  }\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-ov-section__head {\n  --align: baseline;\n  flex-wrap: wrap;\n}\n.cbf-ov-section__head h2,\n.cbf-ov-section__head h3 {\n  margin: 0;\n}\n.cbf-ov-link {\n  color: var(--color-content-link);\n}\n.cbf-summary-table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.cbf-summary-table th,\n.cbf-summary-table td {\n  text-align: left;\n  vertical-align: top;\n  padding: var(--spacing-200) var(--spacing-400);\n  border-bottom: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-summary-table th {\n  background: var(--color-background-elevation-sunken, #f4f4f4);\n  font-weight: var(--typography-font-weight-semibold);\n}\n.cbf-summary-table .is-nowrap {\n  white-space: nowrap;\n}\n.cbf-summary-table .is-num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.cbf-summary-table a {\n  color: var(--color-content-link);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}",
+      "guide": {
+        "intent": "What the contract pays for: its work elements rolled up by accrual category, with each category’s share of the budget, largest first.",
+        "decisions": [
+          "The work element grid stays on the Scope tab. This links there and to the SOW report."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--animation-indeterminate",
+          "value": "1.5s ease-in-out infinite",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-md",
+          "value": "8px",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-sm",
+          "value": "4px",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-pill",
+          "value": "9999px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-scope",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-scope-summary.astro",
+          "target": null
+        },
+        {
+          "name": "esa-progress-bar",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-progress-bar.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-scope-summary.astro"
+      ],
+      "claudePath": "claude/scope.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\scope.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/scope.desktop.png",
+        "phone": "claude/scope.phone.png"
+      },
+      "bytes": 12099,
+      "specBytes": 12099,
+      "files": 1,
+      "collapsed": 3
+    },
+    {
+      "label": "Recent activity",
+      "tag": "section",
+      "selector": "#contract-activity",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-activity\"\n  aria-labelledby=\"cbf-ov-activity\"\n>\n  <header class=\"cbf-ov-section__head repel\">\n    <h2 id=\"cbf-ov-activity\" class=\"typography-heading-md\">Recent activity</h2>\n    <a class=\"cbf-ov-link typography-body-sm\" href=\"#goto:changes/workflow\"\n      >Open approval history</a\n    >\n  </header>\n  <ol class=\"cbf-activity\" data-cs-s=\"vendor-action\">\n    <li class=\"cbf-activity__item\">\n      <span class=\"cbf-activity__date typography-body-sm\">Oct 16</span>\n      <span class=\"typography-body-md\"\n        >Marguerite Ozuna sent a reminder that the Q3 status report is overdue</span\n      >\n    </li>\n    <li class=\"cbf-activity__item\">\n      <span class=\"cbf-activity__date typography-body-sm\">Sep 30</span>\n      <span class=\"typography-body-md\">Devon Iwasaki submitted invoice 3 (August)</span>\n    </li>\n    <!-- …and 3 more like this (<li class=\"cbf-activity__item\">) -->\n  </ol>\n  <ol class=\"cbf-activity\" data-cs-s=\"cor-action\">\n    <li class=\"cbf-activity__item\">\n      <span class=\"cbf-activity__date typography-body-sm\">Oct 18</span>\n      <span class=\"typography-body-md\">Devon Iwasaki resubmitted the line item budget</span>\n    </li>\n    <li class=\"cbf-activity__item\">\n      <span class=\"cbf-activity__date typography-body-sm\">Sep 30</span>\n      <span class=\"typography-body-md\">Devon Iwasaki submitted invoice 3 (August)</span>\n    </li>\n    <!-- …and 3 more like this (<li class=\"cbf-activity__item\">) -->\n  </ol>\n  <!-- …and 3 more like this (<ol class=\"cbf-activity\">) -->\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.cbf-activity {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n.cbf-activity__item {\n  display: grid;\n  grid-template-columns: 7.5rem 1fr;\n  gap: var(--spacing-400);\n  padding-block: var(--spacing-200);\n  border-block-end: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-activity__date {\n  color: var(--color-content-default-secondary);\n  font-variant-numeric: tabular-nums;\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-ov-section__head {\n  --align: baseline;\n  flex-wrap: wrap;\n}\n.cbf-ov-section__head h2,\n.cbf-ov-section__head h3 {\n  margin: 0;\n}\n.cbf-ov-link {\n  color: var(--color-content-link);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}",
+      "guide": {
+        "intent": "The last handoffs between the vendor and BPA, newest first. The header shows only the latest one."
+      },
+      "tokens": [
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-activity",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-activity.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-activity.astro"
+      ],
+      "claudePath": "claude/recent-activity.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\recent-activity.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/recent-activity.desktop.png",
+        "phone": "claude/recent-activity.phone.png"
+      },
+      "bytes": 7270,
+      "specBytes": 7270,
+      "files": 1,
+      "collapsed": 9
+    },
+    {
+      "label": "Key contacts",
+      "tag": "section",
+      "selector": "#contract-contacts",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-contacts\"\n  aria-labelledby=\"cbf-ov-people\"\n>\n  <h2 id=\"cbf-ov-people\" class=\"typography-heading-md\">Key contacts</h2>\n  <ul class=\"cbf-people\">\n    <li class=\"cbf-people__item stack\" data-gap=\"3xs\">\n      <span class=\"cbf-people__role typography-label-sm\">COR</span>\n      <span class=\"typography-body-md\">Marguerite Ozuna</span>\n      <a class=\"cbf-ov-link cbf-people__reach typography-body-sm\" href=\"mailto:mozuna@bpa.example\"\n        >mozuna@bpa.example</a\n      >\n      <span class=\"cbf-people__phone typography-body-sm\">(503) 555-0136</span>\n    </li>\n    <li class=\"cbf-people__item stack\" data-gap=\"3xs\">\n      <span class=\"cbf-people__role typography-label-sm\">Contracting officer</span>\n      <span class=\"typography-body-md\">Renata Kowalski</span>\n      <a\n        class=\"cbf-ov-link cbf-people__reach typography-body-sm\"\n        href=\"mailto:rkowalski@bpa.example\"\n        >rkowalski@bpa.example</a\n      >\n      <span class=\"cbf-people__phone typography-body-sm\">(503) 555-0163</span>\n    </li>\n    <!-- …and 3 more like this (<li class=\"cbf-people__item stack\">) -->\n  </ul>\n  <span data-cs-drawer-open=\"contacts\">\n    <span\n      class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n      ><button class=\"esa-button__native typography-microcopy-xs\" type=\"button\">\n        <span class=\"esa-button__label\">All 8 contacts</span>\n      </button></span\n    >\n  </span>\n  <esa-side-dialog position=\"right\" size=\"lg\" heading=\"Contract contacts\" data-cs-drawer=\"contacts\">\n    <table class=\"cbf-summary-table\">\n      <thead>\n        <tr>\n          <th>Full name</th>\n          <th>Organization</th>\n          <!-- …and 4 more like this (<th>) -->\n        </tr>\n      </thead>\n      <tbody>\n        <tr>\n          <td>Devon Iwasaki</td>\n          <td>Rock Creek Fisheries Council</td>\n          <!-- …and 3 more like this (<td>) -->\n          <td class=\"is-nowrap\">(541) 555-0142</td>\n        </tr>\n        <tr>\n          <td>Leah Marchetti</td>\n          <td>Rock Creek Fisheries Council</td>\n          <!-- …and 3 more like this (<td>) -->\n          <td class=\"is-nowrap\">(541) 555-0177</td>\n        </tr>\n        <!-- …and 6 more like this (<tr>) -->\n      </tbody>\n    </table>\n    <div class=\"cbf-contacts__after\">\n      <span data-out-of-scope=\"Contact notifications\">\n        <span\n          class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n          ><button class=\"esa-button__native typography-microcopy-xs\" type=\"button\">\n            <span class=\"esa-button__label\">Notifications</span>\n          </button></span\n        >\n      </span>\n    </div>\n  </esa-side-dialog>\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-sm {\n  font-family: var(--typography-label-sm-font-family);\n  font-size: var(--typography-label-sm-font-size);\n  font-weight: var(--typography-label-sm-font-weight);\n  line-height: var(--typography-label-sm-line-height);\n  letter-spacing: var(--typography-label-sm-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-secondary {\n  --_accent: var(--color-background-brand-muted);\n  --_accent-hover: var(--color-background-brand-muted-hover);\n  --_on: var(--color-content-on-brand-muted, var(--color-content-default));\n  --_accent-text: var(--color-content-brand);\n  --_accent-border: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.cbf-contacts__after {\n  margin-block-start: var(--spacing-400);\n}\n.cbf-people {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n.cbf-people__item {\n  padding-block: var(--spacing-300);\n  border-block-end: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-people__item:first-child {\n  padding-block-start: 0;\n}\n.cbf-people__role,\n.cbf-people__phone {\n  color: var(--color-content-default-secondary);\n}\n.cbf-people__reach {\n  overflow-wrap: anywhere;\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-sm {\n  font-family: var(--typography-label-sm-font-family);\n  font-size: var(--typography-label-sm-font-size);\n  font-weight: var(--typography-label-sm-font-weight);\n  line-height: var(--typography-label-sm-line-height);\n  letter-spacing: var(--typography-label-sm-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.cbf-ov-link {\n  color: var(--color-content-link);\n}\n.cbf-summary-table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.cbf-summary-table th,\n.cbf-summary-table td {\n  text-align: left;\n  vertical-align: top;\n  padding: var(--spacing-200) var(--spacing-400);\n  border-bottom: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-summary-table th {\n  background: var(--color-background-elevation-sunken, #f4f4f4);\n  font-weight: var(--typography-font-weight-semibold);\n}\n.cbf-summary-table .is-nowrap {\n  white-space: nowrap;\n}\n.cbf-summary-table .is-num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.cbf-summary-table a {\n  color: var(--color-content-link);\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}",
+      "guide": {
+        "intent": "The five people you reach for on a contract, with email and phone: COR, contracting officer, environmental compliance lead, and the vendor’s contract manager and technical contact.",
+        "decisions": [
+          "The full contact table opens in a side drawer."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted",
+          "value": "#2770b2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted-hover",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand-muted",
+          "value": "#203c25",
+          "tier": "semantic"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-contacts",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-contacts.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-people",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-people.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-people.astro"
+      ],
+      "claudePath": "claude/key-contacts.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\key-contacts.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/key-contacts.desktop.png",
+        "phone": "claude/key-contacts.phone.png"
+      },
+      "bytes": 18100,
+      "specBytes": 18100,
+      "files": 1,
+      "collapsed": 19
+    },
+    {
+      "label": "Contract details",
+      "tag": "section",
+      "selector": "#contract-basics",
+      "html": "<section\n  class=\"cbf-ov-section stack\"\n  data-gap=\"sm\"\n  id=\"contract-basics\"\n  aria-labelledby=\"cbf-ov-details\"\n>\n  <h2 id=\"cbf-ov-details\" class=\"typography-heading-md\">Contract details</h2>\n  <dl class=\"cbf-details\">\n    <div class=\"cbf-details__row\">\n      <dt class=\"typography-label-sm\">Period of performance</dt>\n      <dd class=\"typography-body-md\">05/01/2026 – 04/30/2027</dd>\n    </div>\n    <div class=\"cbf-details__row\">\n      <dt class=\"typography-label-sm\">Current contract value</dt>\n      <dd class=\"typography-body-md\">$312,500</dd>\n    </div>\n    <!-- …and 5 more like this (<div class=\"cbf-details__row\">) -->\n  </dl>\n  <span data-cs-drawer-open=\"details\">\n    <span\n      class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n      ><button class=\"esa-button__native typography-microcopy-xs\" type=\"button\">\n        <span class=\"esa-button__label\">All contract details</span>\n      </button></span\n    >\n  </span>\n  <esa-side-dialog position=\"right\" size=\"lg\" heading=\"Contract CR-411206\" data-cs-drawer=\"details\">\n    <div class=\"cbf-summary\">\n      <p class=\"cbf-summary__modified typography-meta\">\n        Last modified by Marguerite Ozuna, 10/16/2026 3:42 PM\n      </p>\n      <div class=\"cbf-summary__basics\">\n        <div class=\"cbf-summary__basics-main\">\n          <dl class=\"cbf-summary__dl\">\n            <dt>Project number</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">2019-402-00</a></dd>\n            <dt>Project title</dt>\n            <dd>Rock Creek Spring Chinook Supplementation Program</dd>\n            <dt>BPA PM</dt>\n            <dd>Alana Whitcomb</dd>\n            <dt>Project stage</dt>\n            <dd>Implementation</dd>\n            <dt>Project area</dt>\n            <dd>\n              <table class=\"cbf-summary__subtable\">\n                <thead>\n                  <tr>\n                    <th>Province</th>\n                    <th>Subbasin</th>\n                    <th>%</th>\n                  </tr>\n                </thead>\n                <tbody>\n                  <tr>\n                    <td>Blue Mountain</td>\n                    <td>Grande Ronde</td>\n                    <td>100.00%</td>\n                  </tr>\n                </tbody>\n              </table>\n            </dd>\n            <dt>Contract number</dt>\n            <dd>CR-411206</dd>\n            <dt>Contract title</dt>\n            <dd>Rock Creek Spring Chinook Supplementation Program</dd>\n            <dt>Contract continuation</dt>\n            <dd>\n              <table class=\"cbf-summary__subtable\">\n                <thead>\n                  <tr>\n                    <th>Previous</th>\n                    <th>Will be renewed</th>\n                    <th>Next</th>\n                  </tr>\n                </thead>\n                <tbody>\n                  <tr>\n                    <td>\n                      <span class=\"cbf-doc-link\"\n                        >CR-398114: Rock Creek Spring Chinook Supplementation Program FY2026</span\n                      >\n                    </td>\n                    <td>Yes</td>\n                    <td>—</td>\n                  </tr>\n                </tbody>\n              </table>\n            </dd>\n            <dt>Contract status</dt>\n            <dd>Issued</dd>\n            <dt>Contract description</dt>\n            <dd>\n              <p class=\"cbf-summary__desc-lede\">\n                Rock Creek Spring Chinook Supplementation Program - Project 201940200\n              </p>\n              <p class=\"cbf-summary__desc\">\n                The Rock Creek Fisheries Council collects, spawns and rears spring Chinook\n                broodstock at the Rock Creek acclimation site, releases smolts into Rock Creek each\n                spring, and monitors adult returns at the weir. FY2027 adds a second acclimation\n                pond and a genetics study of returning adults.\n              </p>\n            </dd>\n            <dt>Account type(s)</dt>\n            <dd>Expense</dd>\n            <dt>Contract start date</dt>\n            <dd>05/01/2026</dd>\n            <dt>Contract end date</dt>\n            <dd>04/30/2027</dd>\n            <dt>Current contract value</dt>\n            <dd>$312,500</dd>\n            <dt>Expenditures</dt>\n            <dd>\n              $118,406<span class=\"typography-meta cbf-summary__note\"\n                >* Expenditures include accruals and are based on data through 30-Sep-2026.</span\n              >\n            </dd>\n            <dt>BPA CO</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">Renata Kowalski</a></dd>\n            <dt>BPA COR</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">Marguerite Ozuna</a></dd>\n            <dt>Env. compliance lead</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">Priya Natarajan</a></dd>\n            <dt>Contract contractor</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">Rock Creek Fisheries Council - ROCKCRK00</a></dd>\n            <dt>Work order task(s)</dt>\n            <dd><a class=\"cbf-doc-link\" href=\"#\">WO: 00118842, Task: 1</a></dd>\n            <dt>Contract type</dt>\n            <dd>Coop</dd>\n            <dt>Accrual category</dt>\n            <dd>Hatchery</dd>\n            <dt>Pricing method</dt>\n            <dd>Cost Reimbursement (CNF)</dd>\n            <dt>Signature based</dt>\n            <dd>Yes</dd>\n          </dl>\n        </div>\n        <div class=\"cbf-summary__map\" aria-hidden=\"true\">\n          <div class=\"cbf-summary__map-canvas\">\n            <svg\n              viewBox=\"0 0 24 24\"\n              width=\"26\"\n              height=\"26\"\n              fill=\"var(--color-background-brand)\"\n              aria-hidden=\"true\"\n            >\n              <path\n                d=\"M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z\"\n              ></path>\n            </svg>\n          </div>\n          <p class=\"cbf-summary__map-cap typography-meta\">\n            Select the map to see this contract's location details.\n          </p>\n        </div>\n      </div>\n    </div>\n  </esa-side-dialog>\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-label-sm {\n  font-family: var(--typography-label-sm-font-family);\n  font-size: var(--typography-label-sm-font-size);\n  font-weight: var(--typography-label-sm-font-weight);\n  line-height: var(--typography-label-sm-line-height);\n  letter-spacing: var(--typography-label-sm-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-secondary {\n  --_accent: var(--color-background-brand-muted);\n  --_accent-hover: var(--color-background-brand-muted-hover);\n  --_on: var(--color-content-on-brand-muted, var(--color-content-default));\n  --_accent-text: var(--color-content-brand);\n  --_accent-border: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.cbf-summary__modified {\n  margin: 0 0 var(--spacing-300);\n  color: var(--color-content-default-tertiary);\n}\n.cbf-summary__basics {\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--spacing-500);\n  align-items: flex-start;\n}\n.cbf-summary__basics-main {\n  flex: 1;\n  min-width: min(100%, 420px);\n}\n.cbf-summary__dl {\n  display: grid;\n  grid-template-columns: 210px 1fr;\n  margin: 0;\n}\n.cbf-summary__dl > dt {\n  grid-column: 1;\n  text-align: right;\n  padding: var(--spacing-300) var(--spacing-400);\n  border-top: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n  color: var(--color-content-default-secondary);\n  font-weight: var(--typography-font-weight-medium);\n}\n.cbf-summary__dl > dd {\n  grid-column: 2;\n  margin: 0;\n  padding: var(--spacing-300) var(--spacing-400);\n  border-top: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n  min-width: 0;\n}\n.cbf-summary__dl > dt:first-of-type,\n.cbf-summary__dl > dt:first-of-type + dd {\n  border-top: 0;\n}\n.cbf-summary__desc-lede {\n  margin: 0 0 var(--spacing-200);\n}\n.cbf-summary__desc {\n  margin: 0;\n  color: var(--color-content-default-secondary);\n  max-width: 80ch;\n}\n.cbf-summary__note {\n  display: block;\n  margin-top: 2px;\n  color: var(--color-content-default-tertiary);\n}\n.cbf-summary__subtable {\n  width: 100%;\n  border-collapse: collapse;\n}\n.cbf-summary__subtable th,\n.cbf-summary__subtable td {\n  text-align: left;\n  padding: var(--spacing-200) var(--spacing-300);\n  border: 1px solid var(--color-border-default);\n  font-size: var(--font-size-150, 0.875rem);\n  vertical-align: top;\n}\n.cbf-summary__subtable th {\n  background: var(--color-background-elevation-sunken, #f4f4f4);\n  font-weight: var(--typography-font-weight-semibold);\n  white-space: nowrap;\n}\n.cbf-summary__map {\n  width: 320px;\n  flex: none;\n}\n.cbf-summary__map-canvas {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  height: 220px;\n  border: 1px solid var(--color-border-default);\n  border-radius: var(--radius-200);\n  background:\n    repeating-linear-gradient(\n      0deg,\n      transparent 0 23px,\n      color-mix(in srgb, var(--color-background-brand) 6%, transparent) 23px 24px\n    ),\n    repeating-linear-gradient(\n      90deg,\n      transparent 0 23px,\n      color-mix(in srgb, var(--color-background-brand) 6%, transparent) 23px 24px\n    ),\n    color-mix(\n      in srgb,\n      var(--color-content-utility-success, #15803d) 8%,\n      var(--color-background-elevation-raised)\n    );\n}\n.cbf-summary__map-cap {\n  margin: var(--spacing-200) 0 0;\n  font-style: italic;\n  color: var(--color-content-default-tertiary);\n}\n.cbf-summary .cbf-doc-link {\n  color: var(--color-content-link);\n  text-decoration: underline;\n}\n.cbf-details {\n  margin: 0;\n}\n.cbf-details__row {\n  padding-block: var(--spacing-200);\n  border-block-end: 1px solid var(--color-border-default-subtle, var(--color-border-default));\n}\n.cbf-details__row:first-child {\n  padding-block-start: 0;\n}\n.cbf-details dt {\n  color: var(--color-content-default-secondary);\n}\n.cbf-details dd {\n  margin: 0;\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-label-sm {\n  font-family: var(--typography-label-sm-font-family);\n  font-size: var(--typography-label-sm-font-size);\n  font-weight: var(--typography-label-sm-font-weight);\n  line-height: var(--typography-label-sm-line-height);\n  letter-spacing: var(--typography-label-sm-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.cbf-ov-section {\n  padding-block-end: var(--spacing-600);\n  border-block-end: 1px solid var(--color-border-default);\n}\n.cbf-ov-section:last-child {\n  padding-block-end: 0;\n  border-block-end: 0;\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}",
+      "guide": {
+        "intent": "The facts people use to place a contract: period, value, status, type, pricing method, renewal and work order.",
+        "decisions": [
+          "All the Basics fields from today’s Contract Summary, and the map, open in a side drawer."
+        ],
+        "gotchas": [
+          "The drawer is opened by script in cbf-contract-people, so this section needs Key contacts on the same page."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted",
+          "value": "#2770b2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted-hover",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-tertiary",
+          "value": "#656565",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-link",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand-muted",
+          "value": "#203c25",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-success",
+          "value": "#218358",
+          "tier": "semantic"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--font-size-150",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--gap",
+          "value": ".75rem",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-medium",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-semibold",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-details",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-details.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-doc-link",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-basics.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-summary",
+          "origin": "spoke",
+          "source": "src\\components\\contract-shell\\cbf-contract-basics.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/contract-shell.mjs",
+        "enums": {
+          "phase": [
+            "pre-award",
+            "active",
+            "closeout",
+            "closed"
+          ],
+          "action owner": [
+            "vendor",
+            "cor",
+            "bpa"
+          ],
+          "demo state": [
+            "vendor-action",
+            "cor-action",
+            "bpa",
+            "quiet",
+            "closeout"
+          ]
+        },
+        "notes": [
+          "Contacts, work elements and activity are in src/data/contract-overview.mjs.",
+          "All names, dates and amounts are invented for the prototype. Its \"today\" is fixed at 2026-10-20."
+        ]
+      },
+      "js": [
+        "src/components/contract-shell/cbf-contract-details.astro"
+      ],
+      "claudePath": "claude/contract-details.md",
+      "repoPath": "public\\handoff\\contract-overview\\claude\\contract-details.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/contract-details.desktop.png",
+        "phone": "claude/contract-details.phone.png"
+      },
+      "bytes": 23748,
+      "specBytes": 23748,
+      "files": 1,
+      "collapsed": 5
+    }
+  ]
+}
