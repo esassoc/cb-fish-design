@@ -37,6 +37,15 @@ Links are relative to https://esassoc.github.io/cb-fish-design/handoff/
 - [Headroom panel](capital-program/claude/headroom-panel.md): Answers "can we say yes?" for the selected FY: one tile per category plus total, each showing envelope, Active forecast, Placeholder forecast, open requests an… (23 KB)
 - [Portfolio grid](capital-program/claude/portfolio-grid.md): The capital budget spreadsheet with more columns: every project grouped Hatchery Expand, Hatchery Sustain, Land, Passage with a subtotal per group and a pinned… (9.2 KB, 5 parts)
 
+## LIB MVP
+
+[README](lib-mvp/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/lib-mvp/) · 4 sections
+
+- [Reconciliation rail](lib-mvp/claude/reconciliation-rail.md): What the vendor watches while they type: the running total against the Contract Value, the submit gates that still fail, the advisories the COR will see, and t… (10 KB, 2 parts)
+- [Review panel](lib-mvp/claude/review-panel.md): One review seen from both sides. (10 KB, 2 parts)
+- [Indirect rate](lib-mvp/claude/indirect-rate.md): The one indirect rate this budget is charged at, on a single line: rate, agreement, base and status. (29 KB)
+- [Cost grid](lib-mvp/claude/cost-grid.md): Where the vendor enters the budget: nine standard categories of cost lines, edited inline, with subtotals and a total that includes indirect and subcontracts. (11 KB, 3 parts)
+
 ## LIB entry & COR review
 
 [README](lib-entry/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/lib-entry/) · 2 sections, no authored guidance
@@ -44,17 +53,24 @@ Links are relative to https://esassoc.github.io/cb-fish-design/handoff/
 - [Prototype controls](lib-entry/claude/prototype-controls.md) (19 KB)
 - [Contract CR-411206: 2019-402-00 Rock Creek Spring Chinook Su](lib-entry/claude/contract-cr-411206-2019-402-00-rock-creek-spring-chinook-su.md) (15 KB, 6 parts)
 
+## Contract overview
+
+[README](contract-overview/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/contract-overview/) · 8 sections
+
+- [Contract header](contract-overview/claude/contract-header.md): The header every contract page shares. (29 KB)
+- [Workflow view](contract-overview/claude/workflow-view.md): Where the contract stands: its phase, the contract-wide tracks such as invoices and an open change request, and a grid of work elements against compliance, bud… (26 KB)
+- [Tasks](contract-overview/claude/tasks.md): Every open task on the contract, for the vendor, the COR and BPA, with who it is assigned to and when it is due. (11 KB)
+- [Status](contract-overview/claude/status.md): Whether anything is off track: deliverables, environmental compliance, status reports and budget, each a figure that links to the tab with the detail. (12 KB)
+- [Scope](contract-overview/claude/scope.md): What the contract pays for: its work elements rolled up by accrual category, with each category’s share of the budget, largest first. (12 KB)
+- [Recent activity](contract-overview/claude/recent-activity.md): The last handoffs between the vendor and BPA, newest first. (7.1 KB)
+- [Key contacts](contract-overview/claude/key-contacts.md): The five people you reach for on a contract, with email and phone: COR, contracting officer, environmental compliance lead, and the vendor’s contract manager a… (18 KB)
+- [Contract details](contract-overview/claude/contract-details.md): The facts people use to place a contract: period, value, status, type, pricing method, renewal and work order. (23 KB)
+
 ## Project budgets
 
 [README](project-budgets/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/project-budgets/) · 1 section, no authored guidance
 
 - [Project budgets: Summary](project-budgets/claude/project-budgets-summary.md) (32 KB)
-
-## RM&E landing page
-
-[README](rme-reporting/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/rme-reporting/) · 1 section, no authored guidance
-
-- [RM&E reporting: Summary](rme-reporting/claude/rm-e-reporting-summary.md) (15 KB)
 
 ## BiOp landing page
 
@@ -84,6 +100,12 @@ Links are relative to https://esassoc.github.io/cb-fish-design/handoff/
 - [Welcome hero](home/claude/welcome-hero.md) (3.5 KB)
 - [Welcome to the Columbia Basin Fish & Wildlife Program](home/claude/welcome-to-the-columbia-basin-fish-wildlife-program.md) (10 KB, 3 parts)
 - [Footer](home/claude/footer.md) (6.4 KB)
+
+## RM&E landing page
+
+[README](rme-reporting/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/rme-reporting/) · 1 section, no authored guidance
+
+- [RM&E reporting: Summary](rme-reporting/claude/rm-e-reporting-summary.md) (15 KB)
 
 ## Vendor dashboard
 
