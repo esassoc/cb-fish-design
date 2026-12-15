@@ -292,6 +292,29 @@ function streamnetSpeciesLabel(id) {
   return m ? m.label : '';
 }
 
+// An esa-select inside a scrolling container (the Layers panel) opens its list below
+// the field, and the list can run past the container's bottom edge — the user then
+// has to scroll the container AND the list. When the list opens, scroll the
+// container just enough to show all of it, so only the list itself scrolls.
+// esa-select fires no open event, so watch its shadow root for the list appearing.
+function revealSelectList(sel, scroller) {
+  var reveal = function() {
+    var list = sel.shadowRoot && sel.shadowRoot.querySelector('.dropdown');
+    if (!list) return;
+    var box = scroller.getBoundingClientRect();
+    var below = list.getBoundingClientRect().bottom - box.bottom + 8;
+    if (below <= 0) return;
+    // Never scroll the field itself out of the top of the container.
+    var fieldTop = sel.getBoundingClientRect().top - box.top;
+    scroller.scrollTop += Math.min(below, Math.max(0, fieldTop));
+  };
+  var watch = function() {
+    if (!sel.shadowRoot) return;
+    new MutationObserver(reveal).observe(sel.shadowRoot, {childList: true, subtree: true});
+  };
+  if (sel.shadowRoot) watch(); else customElements.whenDefined('esa-select').then(function(){ sel.updateComplete.then(watch); });
+}
+
 // Runs a distinct-values query against a StreamNet layer. Resolves to the features' attributes.
 function streamnetQuery(layerId, params) {
   var q = Object.assign({
@@ -476,15 +499,15 @@ function clearColorTokenCache() { _colorTokenCache = {}; }
 
 // ── State ─────────────────────────────────────────────────────────────────
 var map;
-var refImage = null;         // {overlay, bounds, opacity, rotation, fileName, naturalW, naturalH, locked}
-var refImagePositioning = false;
+var refImages = [];          // [{id, overlay, bounds, opacity, rotation, fileName, naturalW, naturalH, locked, visible}] — bottom to top
+var refImagePositioning = null; // the refImages entry being positioned, or null
 var refImageHandles = {};    // {nw,ne,se,sw: L.circleMarker} — only populated while positioning
 var workElements = [];  // [{id, name, types[], ppData{}, sowLayers{}, structures{}, inputVals{}}]
 var activeWEId = null;
 var activeInnerTab = 'pp';
 var ppDrawing = null, sowDrawing = null, pendingStructPoint = null, pendingGravelPoint = null;
 var drawPts = [], previewPL = null, previewPG = null;
-var legCollapsed = true;
+var legCollapsed = false; // open: it's the shape picker, not just a key
 var weModalEditId = null; // null = new, else id of WE being edited
 var lineEditing = null; // {type:'pp'|'sow', metricId or sowId, weId}
 var chuDrawing = false; // whether we're drawing a CHU split line
@@ -687,7 +710,6 @@ window.onload = function() {
       container.style.position = 'relative';
       container.innerHTML =
         '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" onclick="zoomToActiveWE()">&#8982; Zoom to project</button>' +
-        '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" id="pp-layer-toggle-btn" onclick="togglePPLayers()">Hide pre-project</button>' +
         '<button class="zoom-we-btn" style="margin-top:0;margin-right:4px" id="label-toggle-btn" onclick="toggleLabels()">Hide labels</button>' +
         '<button class="layer-control-btn" aria-haspopup="true" aria-expanded="false" id="layer-toggle-btn">&#9864; Layers</button>' +
         '<div class="layer-control-panel" id="layer-panel" style="display:none;position:absolute;right:0;top:32px;z-index:1000;min-width:170px"></div>';
@@ -755,10 +777,12 @@ window.onload = function() {
             map.closePopup();
             renderLegend();
           });
+          revealSelectList(speciesSel, panel);
         }
         cb.onchange = function() {
           if(cb.checked){ overlays[name].addTo(map); slider.style.display='block'; } else { map.removeLayer(overlays[name]); slider.style.display='none'; }
           if (speciesSel) { speciesSel.style.display = cb.checked ? 'block' : 'none'; if (!cb.checked) map.closePopup(); renderLegend(); }
+          fitLayerPanel();
         };
         row.appendChild(cb); row.appendChild(document.createTextNode(' '+name)); panel.appendChild(row);
         if (speciesSel) panel.appendChild(speciesSel);
@@ -771,11 +795,29 @@ window.onload = function() {
     }
     buildLayerPanel();
 
+    // Cap the panel at the map's remaining height so it scrolls instead of running
+    // off the bottom of the map — each reference image adds a full entry to it.
+    function fitLayerPanel() {
+      if (panel.style.display === 'none') return;
+      var bottom = document.getElementById('map').getBoundingClientRect().bottom;
+      var avail = Math.max(160, bottom - panel.getBoundingClientRect().top - 12);
+      // Measure at natural height (an open species list is absolutely positioned,
+      // so it doesn't count), and only scroll when the contents themselves don't fit.
+      panel.classList.remove('layer-control-panel--scroll');
+      panel.style.maxHeight = '';
+      if (panel.offsetHeight > avail) {
+        panel.classList.add('layer-control-panel--scroll');
+        panel.style.maxHeight = avail + 'px';
+      }
+    }
+    window.fitLayerPanel = fitLayerPanel;
     btn.onclick = function() {
       var open = panel.style.display !== 'none';
       panel.style.display = open ? 'none' : 'block';
       btn.setAttribute('aria-expanded', !open);
+      fitLayerPanel();
     };
+    map.on('resize', fitLayerPanel);
     document.addEventListener('click', function(e) {
       if (!e.target.closest('.layer-control-container')) panel.style.display='none';
     });
@@ -1025,8 +1067,7 @@ var ppLayersVisible = true;
 
 function setPPLayersVisible(show) {
   ppLayersVisible = show;
-  var btn = document.getElementById('pp-layer-toggle-btn');
-  if (btn) btn.textContent = show ? 'Hide pre-project' : 'Show pre-project';
+  // (The old "Hide pre-project" button is gone: the legend's Pre-project checkbox does this now.)
   var we = getActiveWE(); if (!we) return;
   var ALWAYS_VISIBLE_PP = {perimeter:1, pc_fp:1};
   PP_DEFS.forEach(function(m) {
@@ -1069,7 +1110,6 @@ function updatePPChuVisibility(we) {
   });
 }
 
-function togglePPLayers() { setPPLayersVisible(!ppLayersVisible); }
 
 // Existing Wetland Area shapes (drawn/auto-detected in the pp_wetland pre-project
 // step) clutter the map through primary channel / floodplain work — hide them once
@@ -1140,6 +1180,7 @@ function setLabelsVisible(show) {
     // re-derive both together rather than toggling just this one flag's effect.
     updatePPChuVisibility(we);
   });
+  applyShapeVisibility(); // labels of kinds hidden in the legend stay hidden
 }
 
 function toggleLabels() {
@@ -1275,7 +1316,10 @@ function showInnerTab(t) {
     ppEl.style.display = 'none';
     wkEl.style.display = 'flex'; wkEl.style.flexDirection = 'column'; wkEl.style.flex = '1'; wkEl.style.overflow = 'hidden';
     renderWorkSide();
-    workElements.forEach(function(w){ setPPLayerVisibility(w, false); });
+    // In the wizard the legend's shape picker decides whether pre-project shapes
+    // show. Fading them to opacity 0 here left them "on the map" but invisible, so
+    // a ticked Stream reach showed only its arrows after any design step.
+    workElements.forEach(function(w){ setPPLayerVisibility(w, !!wizardMode); });
   }
 }
 
@@ -1693,15 +1737,19 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
   var dLat = segB.lat-segA.lat, dLng = (segB.lng-segA.lng)*cosLat;
   var sLen = Math.sqrt(dLat*dLat+dLng*dLng); if (sLen < 1e-10) return null;
   var pLat = -dLng/sLen, pLng = dLat/sLen/cosLat;
-  // Same unbounded-raycast issue as flowArrowCrossSection (see its comment): the
-  // perpendicular line through `pt` is infinite, so if fpPts no longer actually
+  // The perpendicular line through `pt` is infinite, so if fpPts no longer
   // corresponds to the reach here (floodplain drawn before the reach was later
-  // edited/extended), a crossing from a spatially unrelated part of the polygon can
-  // get accepted as "the floodplain edge" and silently produce a wildly wrong width.
-  // MAX_HALF_WIDTH_M is sized for floodplains rather than channels (can legitimately
-  // span a wide valley) but still bounded, so a genuine mismatch reliably fails it.
-  var MAX_HALF_WIDTH_M = 1000;
-  var maxHalfWidthDeg = MAX_HALF_WIDTH_M / 111320;
+  // edited/extended), a crossing from an unrelated part of the polygon could be
+  // taken as "the floodplain edge". That's ruled out by requiring `pt` to be inside
+  // the polygon: then the nearest crossing on each side (below) always bounds the
+  // stretch of floodplain `pt` is in, however wide (even-odd, so this holds for
+  // concave shapes too).
+  //
+  // This replaced a 1,000 m cap on each half-width, which wrongly blanked real
+  // widths: across a tight meander the perpendicular runs through the inside of the
+  // bend, so one floodplain edge was legitimately >1 km away and got dropped — a
+  // floodplain covering 99% of its channel showed "—" from 25% to 75% of the reach.
+  if (!ptOnOrInsidePoly(L.latLng(pt.lat, pt.lng), fpPts)) return null;
   var hits = [];
   var n = fpPts.length;
   for (var k = 0; k < n; k++) {
@@ -1711,7 +1759,7 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
     if (Math.abs(cross) < 1e-14) continue;
     var s = ((A.lat-pt.lat)*edgeLng - (A.lng-pt.lng)*edgeLat) / cross;
     var u = ((A.lat-pt.lat)*pLng    - (A.lng-pt.lng)*pLat)    / cross;
-    if (u >= 0 && u <= 1 && Math.abs(s) <= maxHalfWidthDeg) hits.push(s);
+    if (u >= 0 && u <= 1) hits.push(s);
   }
   if (hits.length < 2) return null;
   hits.sort(function(a,b){return a-b;});
@@ -1720,7 +1768,12 @@ function calcCrossWidthCore(reachLayer, fpPts, t) {
     if (hits[h] <= 0 && (neg === null || hits[h] > neg)) neg = hits[h];
     if (hits[h] >= 0 && (pos === null || hits[h] < pos)) pos = hits[h];
   }
-  if (neg === null || pos === null) { neg = hits[0]; pos = hits[hits.length-1]; }
+  // Every crossing on one side means the polygon doesn't straddle the reach here
+  // (e.g. a floodplain drawn along one bank only): there is no cross-section, so
+  // report none. This used to fall back to the first and last crossings, which
+  // measured across whatever part of the polygon the line happened to hit — a
+  // floodplain beside the reach showed 1,373 ft at the start and "—" elsewhere.
+  if (neg === null || pos === null) return null;
   return Math.abs(pos - neg) * 111320;
 }
 
@@ -1749,6 +1802,40 @@ function calcPCFPCrossWidth(we, t) {
   return calcCrossWidthCore(pcReach.layer, fpPts, t);
 }
 function calcPCFPCrossWidthFt(we, t) { var v = calcPCFPCrossWidth(we, t); return v ? Math.round(v*3.28084) : null; }
+
+// Point at arc-length fraction t (0–1) along a polyline layer — the same point
+// calcCrossWidthCore measures across.
+function reachPtAt(reachLayer, t) {
+  var pts = reachLayer.getLatLngs();
+  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+  if (!pts || pts.length < 2) return null;
+  var total = geoLen(pts), target = total * t, cum = 0;
+  for (var i = 0; i < pts.length - 1; i++) {
+    var s = geoLen([pts[i], pts[i+1]]);
+    if (cum + s >= target || i === pts.length - 2) {
+      var f = s > 0 ? Math.min(1, (target - cum) / s) : 0;
+      return L.latLng(pts[i].lat + f*(pts[i+1].lat - pts[i].lat), pts[i].lng + f*(pts[i+1].lng - pts[i].lng));
+    }
+    cum += s;
+  }
+  return null;
+}
+
+// One "Cross-sectional widths" row. A blank width used to show a bare "—" whatever
+// the reason; when it's because the floodplain doesn't reach that part of the
+// channel, say so — a floodplain covering only part of the reach otherwise looks
+// like a calculation bug ("At reach start —" next to real mid and end widths).
+function fpWidthRowHtml(label, widthFt, reachLayer, fpD, t) {
+  var val = '—';
+  if (widthFt) {
+    val = widthFt.toLocaleString() + ' ft';
+  } else if (reachLayer && fpD) {
+    var ring = fpD._pts;
+    var p = reachPtAt(reachLayer, t);
+    if (p && ring && ring.length >= 3 && !ptOnOrInsidePoly(p, ring)) val = 'outside floodplain';
+  }
+  return '<div class="wz-metric-row"><span class="wz-metric-label">' + label + '</span><span class="wz-metric-val ' + (widthFt ? '' : 'missing') + '">' + val + '</span></div>';
+}
 
 function ppLenFt(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*3.28084:null;}
 function ppAcres(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*0.000247105:null;}
@@ -2378,6 +2465,53 @@ function buildFpFromOuterLine(we, outerPts) {
   return {poly: poly, side: side};
 }
 
+// A floodplain net of its channel: the drawn ring, minus only the part of the
+// channel that lies INSIDE it. Both floodplain commits (fp_poly, pc_fp) use this.
+//
+// They used to subtract the WHOLE channel's area and cut the whole channel ring
+// out as a hole, which assumed the channel sat entirely inside the floodplain.
+// A floodplain drawn beside the channel instead (one bank only) broke all of it:
+// gross minus the full channel area clamped to 0.00 ac, and the out-of-place
+// "hole" rendered as a filled band hugging the reach. Now the hole(s) are the
+// channel ∩ floodplain pieces, so area and map are right for any overlap. The
+// layer keeps its shape — [outer ring, ...holes] — so everything that reads
+// getLatLngs()[0] as the outer ring is unaffected; Leaflet's even-odd fill
+// renders a hole that touches the outer edge correctly.
+//
+// channelCoverage (0–1, or null with no channel) drives the "doesn't cover the
+// channel" warning on both floodplain steps (fpChannelWarningHtml).
+function floodplainNetOfChannel(fpPts, chRing) {
+  var grossM2 = geoAreaM2(fpPts);
+  var res = {latlngs: [fpPts], netM2: grossM2, channelCoverage: null};
+  if (!chRing || chRing.length < 3) return res;
+  var channelM2 = geoAreaM2(chRing);
+  var inside = clipConcave(chRing, fpPts); // channel ∩ floodplain
+  if (inside === null) {
+    // Degenerate geometry clipConcave won't resolve — fall back to all-or-nothing.
+    inside = chRing.every(function(p){ return ptOnOrInsidePoly(p, fpPts); }) ? [chRing] : [];
+  }
+  inside = inside.filter(function(r){ return r && r.length >= 3; });
+  var insideM2 = inside.reduce(function(sum, r){ return sum + geoAreaM2(r); }, 0);
+  res.netM2 = Math.max(0, grossM2 - insideM2);
+  res.latlngs = [fpPts].concat(inside.map(function(r){ return r.slice().reverse(); }));
+  res.channelCoverage = channelM2 > 0 ? Math.min(1, insideM2 / channelM2) : null;
+  return res;
+}
+
+// Warning for a floodplain that misses more than 10% of its channel: usually one
+// drawn along a single bank (the step asks for one polygon around both), or one
+// that stops short of the reach's ends. The advice covers both. The threshold was
+// 50%, which let a floodplain missing the first quarter of the reach (78%
+// coverage) through silently — its "At reach start" width just showed blank. 90%
+// leaves room for the channel buffer running slightly past the reach ends.
+function fpChannelWarningHtml(d) {
+  var cov = d && d._channelCoverage;
+  if (cov === null || cov === undefined || cov >= 0.9) return '';
+  var pct = Math.round(cov * 100);
+  var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
+  return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
+}
+
 function commitFpPoly(we, pts) {
   if (!we || !pts || pts.length < 3) return;
   // Clip to project perimeter. clipConcave() (Weiler-Atherton) is correct for
@@ -2409,7 +2543,6 @@ function commitFpPoly(we, pts) {
     if (pp3.length && Array.isArray(pp3[0])) pp3 = pp3[0];
     d._outsidePerim = pp3.length>=3 && pts.some(function(p){ return !ptOnOrInsidePoly(p, pp3); });
   } else { d._outsidePerim = false; }
-  var grossAreaM2 = geoAreaM2(pts);
   // Get channel buffer ring to subtract as a hole
   var achD = we.ppData['area_ch'];
   var chRing = null;
@@ -2426,18 +2559,12 @@ function commitFpPoly(we, pts) {
   // from it. This layer was missing that dash entirely, so the two looked
   // visually identical on the map — same color, same solid line.
   var col = mapColor('floodplain');
-  if (chRing && chRing.length >= 3) {
-    d.layer = L.polygon([pts, chRing.slice().reverse()], {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
-    }).bindTooltip('Existing floodplain area').addTo(map);
-    var chAreaM2 = geoAreaM2(chRing);
-    d.valueM = Math.max(0, grossAreaM2 - chAreaM2);
-  } else {
-    d.layer = L.polygon(pts, {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
-    }).bindTooltip('Existing floodplain area').addTo(map);
-    d.valueM = grossAreaM2;
-  }
+  var net = floodplainNetOfChannel(pts, chRing);
+  d.layer = L.polygon(net.latlngs, {
+    color:col, fillColor:col, fillOpacity:0.18, weight:2, dashArray:PRE_PROJECT_DASH, interactive:true
+  }).bindTooltip('Existing floodplain area').addTo(map);
+  d.valueM = net.netM2;
+  d._channelCoverage = net.channelCoverage;
   var m = PP_DEFS.filter(function(x){return x.id==='fp_poly';})[0];
   if (m) renderPMRow(m);
 }
@@ -2467,7 +2594,6 @@ function commitPCFP(we, pts) {
     if (pp2.length && Array.isArray(pp2[0])) pp2 = pp2[0];
     d._outsidePerim = pp2.length>=3 && pts.some(function(p){ return !ptOnOrInsidePoly(p, pp2); });
   } else { d._outsidePerim = false; }
-  var grossAreaM2 = geoAreaM2(pts);
   var pcAD = getActivePC(we).sowLayers['pc-area'];
   var chRing = null;
   if (pcAD && pcAD.layer) {
@@ -2478,17 +2604,12 @@ function commitPCFP(we, pts) {
   // floodplain hue, not its own separate teal, so pre-project vs. design reads
   // as "the same kind of thing, different phase" rather than two unrelated ones.
   var col = mapColor('floodplain');
-  if (chRing && chRing.length >= 3) {
-    d.layer = L.polygon([pts, chRing.slice().reverse()], {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
-    }).bindTooltip('Designed floodplain').addTo(map);
-    d.valueM = Math.max(0, grossAreaM2 - geoAreaM2(chRing));
-  } else {
-    d.layer = L.polygon(pts, {
-      color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
-    }).bindTooltip('Designed floodplain').addTo(map);
-    d.valueM = grossAreaM2;
-  }
+  var net = floodplainNetOfChannel(pts, chRing);
+  d.layer = L.polygon(net.latlngs, {
+    color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
+  }).bindTooltip('Designed floodplain').addTo(map);
+  d.valueM = net.netM2;
+  d._channelCoverage = net.channelCoverage;
   var m = PP_DEFS.filter(function(x){return x.id==='pc_fp';})[0];
   if (m) renderPMRow(m);
 }
@@ -3017,7 +3138,48 @@ function startPPDraw(metricId,idx) {
 }
 
 // Called by the "Done" button on the map — routes to the active draw finisher
+// Leave a design (sowDrawing) draw without finishing it. startSOWDraw() takes the
+// existing shape off the map (its data stays in sowLayers), so put it back —
+// with its label and, for the primary channel, its flow arrows — instead of
+// leaving a shape that's still in the data but missing from the map. No wizard
+// refresh here; callers do that (cancelAllDrawModes runs mid-render).
+function cancelSOWDraw() {
+  var d = sowDrawing; if (!d) return;
+  sowDrawing = null; drawPts = []; clearPreview();
+  document.getElementById('mapwrap').classList.remove('drawing');
+  document.querySelectorAll('.draw-btn').forEach(function(b){ b.classList.remove('active'); });
+  setMapHint('');
+  var we = getWE(d.weId); if (!we) return;
+  var sl = sowOwner(we, d.id).sowLayers[d.id];
+  if (!sl || !sl.layer) return;
+  if (!map.hasLayer(sl.layer)) map.addLayer(sl.layer);
+  if (sl._labelMarker && labelsVisible && !map.hasLayer(sl._labelMarker)) map.addLayer(sl._labelMarker);
+  if (d.id === 'pc-reach') addPCReachArrow(we);
+}
+
+// Done with too few points used to do nothing at all (both finish functions just
+// return), leaving the user stuck in drawing mode — and Esc had no case for a
+// design draw either. Now: no points yet = cancel (keeps any existing shape);
+// some points = say how many more are needed.
+function drawTooFewPts() {
+  var geo = ppDrawing ? (PP_DEFS.filter(function(x){ return x.id === ppDrawing.metricId; })[0] || {}).geo
+          : sowDrawing ? sowDrawing.geo : null;
+  var need = geo === 'polygon' ? 3 : (geo === 'line' || geo === 'segment') ? 2 : 0;
+  return need && drawPts.length < need ? need : 0;
+}
+
 function finishActiveDraw() {
+  var need = (ppDrawing || sowDrawing) ? drawTooFewPts() : 0;
+  if (need) {
+    if (!drawPts.length) {
+      if (sowDrawing) cancelSOWDraw();
+      else { ppDrawing = null; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); }
+      if (wizardMode) wizardRefreshIfActive();
+    } else {
+      setMapHint('Place at least ' + need + ' points to finish — or press Esc to cancel');
+    }
+    return;
+  }
   if (ppDrawing)   { finishPPDraw(); }
   else if (sowDrawing)  { finishSOWDraw(); }
   else if (chuDrawing)  { commitCHUSplit(); }
@@ -3793,10 +3955,57 @@ function copyPPReachToPrimaryChannel() {
   if (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer) map.removeLayer(pc.sowLayers['pc-reach'].layer);
   var col = pcChannelColor(we, we.activePCId);
   var layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip('Primary channel').addTo(map);
-  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null};
+  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null, _copiedFromPP:true};
+  // A design that follows the existing alignment usually keeps its width and bank
+  // height too, so fill those planned metrics from pre-project — before
+  // updatePCBuffer(), which needs the width to build the channel area. Only empty
+  // fields: never overwrite a value the user already entered.
+  var ppWidthFt = ppAvgChannelWidthFt(we), ppBankFt = ppCalc(we, 'bank_ht');
+  pc._copiedFromPP = {};
+  if (!(pc.inputVals['pc-width'] > 0) && ppWidthFt) {
+    pc.inputVals['pc-width'] = Math.round(ppWidthFt);
+    pc._copiedFromPP.width = pc.inputVals['pc-width'];
+  }
+  if (!(pc.inputVals['pc-bank-height'] > 0) && ppBankFt) {
+    pc.inputVals['pc-bank-height'] = Math.round(ppBankFt * 10) / 10;
+    pc._copiedFromPP.bankHt = pc.inputVals['pc-bank-height'];
+  }
   addPCReachArrow(we);
   updatePCBuffer(we);
+  updateSOWCalcs();
   setTimeout(function(){ fetchSOWElevationProfile(we); }, 300);
+  if (wizardMode) wizardRefreshIfActive();
+}
+
+// Pre-project average channel width (ft): the mean of the drawn width lines, as
+// the Channel width step shows it. null until at least one line is drawn.
+function ppAvgChannelWidthFt(we) {
+  var cw = we && we.ppData['ch_width'];
+  var lines = (cw && cw.lines || []).filter(function(l){ return l && l.lengthM; });
+  if (!lines.length) return null;
+  return lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length * 3.28084;
+}
+
+// "Filled in from the pre-project reach" note for a planned metric, shown only
+// while the value is still the copied one (editing it makes it the user's own).
+function pcCopiedNoteHtml(pc, key, inputKey) {
+  var c = pc && pc._copiedFromPP;
+  if (!c || c[key] === undefined || pc.inputVals[inputKey] !== c[key]) return '';
+  return '<div class="wz-tip">Filled in from the pre-project reach. Change it if the design differs.</div>';
+}
+
+// Seeds the designed floodplain from the existing one, for designs that keep the
+// existing floodplain extent — the counterpart of copyPPReachToPrimaryChannel().
+// commitPCFP() clips it to the boundary and subtracts the DESIGNED channel, so the
+// net area reflects the design, not the pre-project channel.
+function copyPPFloodplainToDesign() {
+  var we = getActiveWE(); if (!we) return;
+  var fp = we.ppData['fp_poly'];
+  var pts = fp && fp._pts;
+  if (!pts || pts.length < 3) return;
+  var pcfp = getActivePC(we).ppData['pc_fp'];
+  if (pcfp && pcfp.layer) { map.removeLayer(pcfp.layer); pcfp.layer = null; }
+  commitPCFP(we, pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); })); // copy points, not a live reference
   if (wizardMode) wizardRefreshIfActive();
 }
 
@@ -4598,7 +4807,7 @@ function buildPolyEditHandles(layer, ring) {
   ring.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4655,7 +4864,7 @@ function buildPolyMidHandles(layer, ring) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true; h._isPoly = true;
       h._midAfter = i;
@@ -4732,7 +4941,7 @@ function buildEditHandles(layer) {
   pts.forEach(function(latlng, idx) {
     var h = L.circleMarker(latlng, {
       radius: 7, color: '#c07820', weight: 2,
-      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+      fillColor: '#fff', fillOpacity: 1, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h._editIdx = idx;
     h._editLayer = layer;
@@ -4789,7 +4998,7 @@ function buildMidHandles(layer) {
       );
       var h = L.circleMarker(mid, {
         radius: 5, color: '#c07820', weight: 1.5,
-        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false
+        fillColor: '#c07820', fillOpacity: 0.5, interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
       }).addTo(map);
       h._isMid = true;
       h._midAfter = i; // insert after index i
@@ -4894,28 +5103,48 @@ function _panShapeMapMousedown(e) {
   document.addEventListener('mouseup', onUp);
 }
 
-// ── Reference image layer ───────────────────────────────────────────────────
-// A single user-uploaded image (site plan, sketch, aerial photo) used as tracing
-// paper under the drawing tools. No georeferencing — the user drags/resizes it
-// by eye against the basemap, then locks it so map clicks pass through to drawing.
-function handleRefImageFile(file) {
-  if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function(e) {
-    var dataUrl = e.target.result;
-    var img = new Image();
-    img.onload = function() {
-      createRefImageOverlay(dataUrl, img.naturalWidth, img.naturalHeight, file.name);
-    };
-    img.src = dataUrl;
+// ── Reference image layers ──────────────────────────────────────────────────
+// User-uploaded images (site plans, sketches, aerial photos) used as tracing paper
+// under the drawing tools. Any number can be loaded; each has its own visibility,
+// opacity, rotation and position. No georeferencing — the user drags/resizes an
+// image by eye against the basemap, then locks it so map clicks pass through to
+// drawing. Only one image is in positioning mode at a time (refImagePositioning).
+// Images added later sit on top of earlier ones.
+var refImageSeq = 0;
+
+function handleRefImageFiles(files) {
+  files = Array.prototype.slice.call(files || []);
+  if (!files.length) return;
+  var settled = 0, created = [], failed = [];
+  var done = function() {
+    if (++settled < files.length) return;
+    if (failed.length) setMapHint('Couldn\'t open ' + failed.join(', ') + ' as an image');
+    // Open positioning on the last image of the batch (the one on top).
+    var last = created.filter(Boolean).pop();
+    if (last) enterRefImagePositionMode(last);
   };
-  reader.readAsDataURL(file);
+  files.forEach(function(file, i) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var dataUrl = e.target.result;
+      var img = new Image();
+      img.onload = function() {
+        // Offset each new image a little so several added at once don't stack exactly.
+        var offset = (refImages.length % 6) * 24;
+        created[i] = createRefImageOverlay(dataUrl, img.naturalWidth, img.naturalHeight, file.name, offset);
+        done();
+      };
+      img.onerror = function() { failed.push(file.name); done(); };
+      img.src = dataUrl;
+    };
+    reader.onerror = function() { failed.push(file.name); done(); };
+    reader.readAsDataURL(file);
+  });
 }
 
-function createRefImageOverlay(dataUrl, natW, natH, fileName) {
-  if (refImage) removeRefImage();
+function createRefImageOverlay(dataUrl, natW, natH, fileName, offsetPx) {
   var mapSize = map.getSize();
-  var centerPt = map.latLngToContainerPoint(map.getCenter());
+  var centerPt = map.latLngToContainerPoint(map.getCenter()).add(L.point(offsetPx || 0, offsetPx || 0));
   var targetW = Math.min(mapSize.x, mapSize.y) * 0.6;
   var targetH = targetW * (natH / natW);
   var nw = map.containerPointToLatLng(L.point(centerPt.x - targetW / 2, centerPt.y - targetH / 2));
@@ -4925,14 +5154,17 @@ function createRefImageOverlay(dataUrl, natW, natH, fileName) {
   var imgEl = overlay.getElement();
   if (imgEl) imgEl.style.pointerEvents = 'none'; // starts locked; enterRefImagePositionMode() opens it up
 
-  refImage = {
+  var ri = {
+    id: 'refimg-' + (++refImageSeq),
     overlay: overlay, bounds: bounds, opacity: 0.85, rotation: 0,
     fileName: fileName, naturalW: natW, naturalH: natH, locked: true, visible: true
   };
-  applyRefImageTransform();
-  if (!refImageZoomHandlerAttached) { map.on('zoom viewreset', applyRefImageTransform); refImageZoomHandlerAttached = true; }
-  attachRefImageBodyDrag();
-  enterRefImagePositionMode();
+  refImages.push(ri);
+  applyRefImageTransform(ri);
+  bumpRefImageZoomHandler();
+  attachRefImageBodyDrag(ri);
+  renderRefImageSection();
+  return ri;
 }
 
 // Leaflet's ImageOverlay positions its own <img> via L.DomUtil.setPosition(), which
@@ -4941,23 +5173,37 @@ function createRefImageOverlay(dataUrl, natW, natH, fileName) {
 // next drag, resize, or map move. Instead we always recompute the combined transform
 // from Leaflet's own last-applied position (img._leaflet_pos, a stable Leaflet
 // internal) plus our rotation, and call this after anything that could trigger either.
-var refImageZoomHandlerAttached = false;
-function applyRefImageTransform() {
-  if (!refImage) return;
-  var imgEl = refImage.overlay.getElement();
+// Each ImageOverlay re-positions its <img> in its own 'zoom'/'viewreset' listener,
+// and listeners run in the order they were added — so the rotation re-apply must
+// be (re)registered AFTER every overlay is added, or a later image's own reset
+// stomps its rotation on the next zoom. bumpRefImageZoomHandler() moves it last.
+function reapplyAllRefImageTransforms() { refImages.forEach(function(r){ applyRefImageTransform(r); }); }
+function bumpRefImageZoomHandler() {
+  map.off('zoom viewreset', reapplyAllRefImageTransforms);
+  map.on('zoom viewreset', reapplyAllRefImageTransforms);
+}
+function applyRefImageTransform(ri) {
+  if (!ri) return;
+  var imgEl = ri.overlay.getElement();
   if (!imgEl) return;
   var pos = imgEl._leaflet_pos;
   var translate = pos ? 'translate3d(' + pos.x + 'px,' + pos.y + 'px,0)' : '';
   imgEl.style.transformOrigin = 'center center';
-  imgEl.style.transform = translate + (refImage.rotation ? ' rotate(' + refImage.rotation + 'deg)' : '');
+  imgEl.style.transform = translate + (ri.rotation ? ' rotate(' + ri.rotation + 'deg)' : '');
 }
 
-function attachRefImageBodyDrag() {
-  if (!refImage) return;
-  var el = refImage.overlay.getElement();
+function setRefImageBounds(ri, newBounds) {
+  ri.bounds = newBounds;
+  ri.overlay.setBounds(newBounds);
+  applyRefImageTransform(ri);
+  positionRefImageHandles(ri);
+}
+
+function attachRefImageBodyDrag(ri) {
+  var el = ri.overlay.getElement();
   if (!el) return;
   L.DomEvent.on(el, 'mousedown', function(e) {
-    if (e.button !== 0 || refImage.locked) return;
+    if (e.button !== 0 || ri.locked) return;
     L.DomEvent.stop(e);
     map.dragging.disable();
     document.body.style.userSelect = 'none';
@@ -4966,15 +5212,11 @@ function attachRefImageBodyDrag() {
       var cur = map.mouseEventToLatLng(domEvt);
       var dLat = cur.lat - start.lat, dLng = cur.lng - start.lng;
       start = cur;
-      var b = refImage.bounds;
-      var newBounds = L.latLngBounds(
+      var b = ri.bounds;
+      setRefImageBounds(ri, L.latLngBounds(
         L.latLng(b.getSouth() + dLat, b.getWest() + dLng),
         L.latLng(b.getNorth() + dLat, b.getEast() + dLng)
-      );
-      refImage.bounds = newBounds;
-      refImage.overlay.setBounds(newBounds);
-      applyRefImageTransform();
-      positionRefImageHandles();
+      ));
     };
     var onUp = function() {
       document.removeEventListener('mousemove', onMove);
@@ -4998,14 +5240,15 @@ function refImageCorners(bounds) {
   };
 }
 
-function buildRefImageHandles() {
+// Corner handles exist only for the image being positioned.
+function buildRefImageHandles(ri) {
   clearRefImageHandles();
-  if (!refImage) return;
-  var corners = refImageCorners(refImage.bounds);
+  if (!ri) return;
+  var corners = refImageCorners(ri.bounds);
   Object.keys(corners).forEach(function(key) {
     var h = L.circleMarker(corners[key], {
       radius: 7, color: '#1a7abf', weight: 2, fillColor: '#fff', fillOpacity: 1,
-      interactive: true, bubblingMouseEvents: false
+      interactive: true, bubblingMouseEvents: false, className: 'msow-edit-handle'
     }).addTo(map);
     h.bindTooltip('Drag to resize', {sticky: true, className: 'vertex-tip'});
     h.on('mousedown', function(e) {
@@ -5013,9 +5256,9 @@ function buildRefImageHandles() {
       L.DomEvent.stop(e);
       map.dragging.disable();
       document.body.style.userSelect = 'none';
-      var aspect = refImage.naturalW / refImage.naturalH;
+      var aspect = ri.naturalW / ri.naturalH;
       var onMove = function(domEvt) {
-        var anchorLatLng = refImageCorners(refImage.bounds)[REF_IMG_OPPOSITE_CORNER[key]];
+        var anchorLatLng = refImageCorners(ri.bounds)[REF_IMG_OPPOSITE_CORNER[key]];
         var anchorPt = map.latLngToContainerPoint(anchorLatLng);
         var curPt = map.mouseEventToContainerPoint(domEvt);
         var dx = curPt.x - anchorPt.x, dy = curPt.y - anchorPt.y;
@@ -5023,11 +5266,7 @@ function buildRefImageHandles() {
         if (Math.abs(dy) > h2) { h2 = Math.abs(dy); w = h2 * aspect; }
         var signX = dx < 0 ? -1 : 1, signY = dy < 0 ? -1 : 1;
         var newCornerLatLng = map.containerPointToLatLng(L.point(anchorPt.x + signX * w, anchorPt.y + signY * h2));
-        var newBounds = L.latLngBounds(anchorLatLng, newCornerLatLng);
-        refImage.bounds = newBounds;
-        refImage.overlay.setBounds(newBounds);
-        applyRefImageTransform();
-        positionRefImageHandles();
+        setRefImageBounds(ri, L.latLngBounds(anchorLatLng, newCornerLatLng));
       };
       var onUp = function() {
         document.removeEventListener('mousemove', onMove);
@@ -5042,9 +5281,9 @@ function buildRefImageHandles() {
   });
 }
 
-function positionRefImageHandles() {
-  if (!refImage) return;
-  var corners = refImageCorners(refImage.bounds);
+function positionRefImageHandles(ri) {
+  if (!ri || ri !== refImagePositioning) return;
+  var corners = refImageCorners(ri.bounds);
   Object.keys(corners).forEach(function(key) {
     if (refImageHandles[key]) refImageHandles[key].setLatLng(corners[key]);
   });
@@ -5057,13 +5296,18 @@ function clearRefImageHandles() {
   refImageHandles = {};
 }
 
-function enterRefImagePositionMode() {
-  if (!refImage) return;
-  refImagePositioning = true;
-  refImage.locked = false;
-  var imgEl = refImage.overlay.getElement();
-  if (imgEl) { imgEl.style.pointerEvents = 'auto'; imgEl.style.cursor = 'move'; }
-  buildRefImageHandles();
+function setRefImageInteractive(ri, on) {
+  var imgEl = ri.overlay.getElement();
+  if (imgEl) { imgEl.style.pointerEvents = on ? 'auto' : 'none'; imgEl.style.cursor = on ? 'move' : ''; }
+}
+
+function enterRefImagePositionMode(ri) {
+  if (!ri) return;
+  if (refImagePositioning && refImagePositioning !== ri) finishRefImagePositioning();
+  refImagePositioning = ri;
+  ri.locked = false;
+  setRefImageInteractive(ri, true);
+  buildRefImageHandles(ri);
   var bar = document.getElementById('ref-image-position-bar');
   if (bar) bar.classList.add('visible');
   document.getElementById('mapwrap').classList.add('positioning-ref-image');
@@ -5071,12 +5315,14 @@ function enterRefImagePositionMode() {
   renderRefImageSection();
 }
 
+// Called with no argument from the positioning bar's Done button and on wizard
+// step changes: it finishes whichever image is being positioned.
 function finishRefImagePositioning() {
-  if (!refImage) return;
-  refImagePositioning = false;
-  refImage.locked = true;
-  var imgEl = refImage.overlay.getElement();
-  if (imgEl) { imgEl.style.pointerEvents = 'none'; imgEl.style.cursor = ''; }
+  var ri = refImagePositioning;
+  if (!ri) return;
+  refImagePositioning = null;
+  ri.locked = true;
+  setRefImageInteractive(ri, false);
   clearRefImageHandles();
   var bar = document.getElementById('ref-image-position-bar');
   if (bar) bar.classList.remove('visible');
@@ -5084,82 +5330,58 @@ function finishRefImagePositioning() {
   renderRefImageSection();
 }
 
-function removeRefImage() {
-  if (!refImage) return;
-  if (refImagePositioning) finishRefImagePositioning();
-  map.removeLayer(refImage.overlay);
-  refImage = null;
+function removeRefImage(ri) {
+  if (!ri) return;
+  if (refImagePositioning === ri) finishRefImagePositioning();
+  map.removeLayer(ri.overlay);
+  refImages = refImages.filter(function(x){ return x !== ri; });
   renderRefImageSection();
 }
 
-function setRefImageOpacity(v) {
-  if (!refImage) return;
-  refImage.opacity = v;
-  refImage.overlay.setOpacity(v);
+function setRefImageOpacity(ri, v) {
+  ri.opacity = v;
+  ri.overlay.setOpacity(v);
 }
 
-function setRefImageRotation(deg) {
-  if (!refImage) return;
-  refImage.rotation = deg;
-  applyRefImageTransform();
+function setRefImageRotation(ri, deg) {
+  ri.rotation = deg;
+  applyRefImageTransform(ri);
 }
 
-function setRefImageVisible(v) {
-  if (!refImage) return;
-  refImage.visible = v;
+function setRefImageVisible(ri, v) {
+  ri.visible = v;
   if (v) {
-    refImage.overlay.addTo(map); // Leaflet rebuilds the <img> on re-add, so re-apply lock state + drag + rotation
-    var imgEl = refImage.overlay.getElement();
-    if (imgEl) {
-      imgEl.style.pointerEvents = refImage.locked ? 'none' : 'auto';
-      imgEl.style.cursor = refImage.locked ? '' : 'move';
-    }
-    applyRefImageTransform();
-    attachRefImageBodyDrag();
+    // Leaflet rebuilds the <img> on re-add, so re-apply lock state + drag + rotation.
+    // Re-adding also puts it on top of the other images.
+    ri.overlay.addTo(map);
+    bumpRefImageZoomHandler();
+    setRefImageInteractive(ri, !ri.locked);
+    applyRefImageTransform(ri);
+    attachRefImageBodyDrag(ri);
   } else {
-    if (refImagePositioning) finishRefImagePositioning();
-    map.removeLayer(refImage.overlay);
+    if (refImagePositioning === ri) finishRefImagePositioning();
+    map.removeLayer(ri.overlay);
   }
   renderRefImageSection();
 }
 
-function renderRefImageSection() {
-  var wrap = document.getElementById('ref-image-section');
-  if (!wrap) return;
-  wrap.innerHTML = '';
-
-  var title = document.createElement('div');
-  title.className = 'layer-section-title';
-  title.textContent = 'Reference image';
-  title.style.marginTop = '8px';
-  wrap.appendChild(title);
-
-  if (!refImage) {
-    var uploader = document.createElement('esa-file-upload');
-    uploader.setAttribute('label', 'Upload reference image');
-    uploader.setAttribute('accept', 'image/png,image/jpeg,image/webp,image/gif');
-    uploader.setAttribute('max-size-mb', '20');
-    uploader.addEventListener('change', function(e) {
-      var files = e.detail && e.detail.files;
-      if (files && files[0]) handleRefImageFile(files[0]);
-    });
-    wrap.appendChild(uploader);
-    return;
-  }
+function renderRefImageItem(ri) {
+  var item = document.createElement('div');
+  item.className = 'ref-img-item';
 
   var row = document.createElement('label');
   row.className = 'layer-row ref-img-row';
   var visCb = document.createElement('input');
   visCb.type = 'checkbox';
-  visCb.checked = refImage.visible;
-  visCb.onchange = function() { setRefImageVisible(visCb.checked); };
+  visCb.checked = ri.visible;
+  visCb.onchange = function() { setRefImageVisible(ri, visCb.checked); };
   row.appendChild(visCb);
   var nameSpan = document.createElement('span');
   nameSpan.className = 'ref-img-filename';
-  nameSpan.textContent = refImage.fileName;
-  nameSpan.title = refImage.fileName;
+  nameSpan.textContent = ri.fileName;
+  nameSpan.title = ri.fileName;
   row.appendChild(nameSpan);
-  wrap.appendChild(row);
+  item.appendChild(row);
 
   var opSlider = document.createElement('esa-range-slider');
   opSlider.className = 'layer-opacity-slider';
@@ -5168,9 +5390,9 @@ function renderRefImageSection() {
   opSlider.setAttribute('max', '100');
   opSlider.setAttribute('step', '5');
   opSlider.setAttribute('size', 'sm');
-  opSlider.value = Math.round(refImage.opacity * 100);
-  opSlider.addEventListener('change', function(e) { setRefImageOpacity(e.detail.value / 100); });
-  wrap.appendChild(opSlider);
+  opSlider.value = Math.round(ri.opacity * 100);
+  opSlider.addEventListener('change', function(e) { setRefImageOpacity(ri, e.detail.value / 100); });
+  item.appendChild(opSlider);
 
   var rotSlider = document.createElement('esa-range-slider');
   rotSlider.className = 'layer-opacity-slider';
@@ -5179,21 +5401,22 @@ function renderRefImageSection() {
   rotSlider.setAttribute('max', '180');
   rotSlider.setAttribute('step', '1');
   rotSlider.setAttribute('size', 'sm');
-  rotSlider.value = refImage.rotation || 0;
-  rotSlider.addEventListener('change', function(e) { setRefImageRotation(e.detail.value); });
-  wrap.appendChild(rotSlider);
+  rotSlider.value = ri.rotation || 0;
+  rotSlider.addEventListener('change', function(e) { setRefImageRotation(ri, e.detail.value); });
+  item.appendChild(rotSlider);
 
   var actions = document.createElement('div');
   actions.className = 'ref-img-actions-row';
 
+  var positioning = refImagePositioning === ri;
   var repoBtn = document.createElement('button');
   repoBtn.type = 'button';
   repoBtn.className = 'ref-img-action-btn';
-  repoBtn.textContent = refImagePositioning ? 'Positioning…' : 'Reposition';
-  repoBtn.disabled = refImagePositioning;
+  repoBtn.textContent = positioning ? 'Positioning…' : 'Reposition';
+  repoBtn.disabled = positioning;
   repoBtn.onclick = function() {
-    if (!refImage.visible) setRefImageVisible(true);
-    enterRefImagePositionMode();
+    if (!ri.visible) setRefImageVisible(ri, true);
+    enterRefImagePositionMode(ri);
     var panel = document.getElementById('layer-panel');
     if (panel) panel.style.display = 'none';
   };
@@ -5203,10 +5426,46 @@ function renderRefImageSection() {
   removeBtn.type = 'button';
   removeBtn.className = 'ref-img-action-btn ref-img-action-btn--danger';
   removeBtn.textContent = 'Remove';
-  removeBtn.onclick = function() { removeRefImage(); };
+  removeBtn.onclick = function() { removeRefImage(ri); };
   actions.appendChild(removeBtn);
 
-  wrap.appendChild(actions);
+  item.appendChild(actions);
+  return item;
+}
+
+function renderRefImageSection() {
+  var wrap = document.getElementById('ref-image-section');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+
+  var title = document.createElement('div');
+  title.className = 'layer-section-title';
+  title.textContent = 'Reference images';
+  title.style.marginTop = '8px';
+  wrap.appendChild(title);
+
+  refImages.forEach(function(ri) { wrap.appendChild(renderRefImageItem(ri)); });
+
+  // The uploader stays below the list so more images can be added at any time;
+  // `multiple` lets several be picked or dropped at once.
+  var uploader = document.createElement('esa-file-upload');
+  uploader.setAttribute('label', refImages.length ? 'Add more reference images' : 'Upload reference images');
+  uploader.setAttribute('accept', 'image/png,image/jpeg,image/webp,image/gif');
+  uploader.setAttribute('max-size-mb', '20');
+  uploader.setAttribute('multiple', '');
+  // esa-file-upload's 'change' carries EVERY file it holds (it accumulates in
+  // multiple mode, and also fires when one is removed from its list), so only hand
+  // over files this uploader hasn't already passed on. It's rebuilt on each render,
+  // which normally clears it, but a file that fails to load leaves it in place.
+  var handed = [];
+  uploader.addEventListener('change', function(e) {
+    var files = ((e.detail && e.detail.files) || []).filter(function(f){ return handed.indexOf(f) < 0; });
+    handed = handed.concat(files);
+    if (files.length) handleRefImageFiles(files);
+  });
+  if (refImages.length) uploader.classList.add('ref-img-uploader--more');
+  wrap.appendChild(uploader);
+  if (window.fitLayerPanel) window.fitLayerPanel();
 }
 
 // A vertex drag mutates the layer's geometry live \u2014 by the time editing ends there's
@@ -9709,6 +9968,15 @@ document.addEventListener('keydown', function(e) {
     if (chuDrawing) { cancelCHUSplit(); return; }
     if (ppChuDrawing) { cancelPPChuSplit(); return; }
     if (ppDrawing) { ppDrawing=null; drawPts=[]; clearPreview(); document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); return; }
+    if (sowDrawing) { cancelSOWDraw(); if (wizardMode) wizardRefreshIfActive(); return; }
+    // Last: Esc collapses the expanded tool (CBFish's expanded views do the same) —
+    // but only when nothing above used it, no dialog is open (esa-dialog closes
+    // itself on Esc), and focus isn't in a field or select that closes on Esc.
+    if (document.querySelector('.msow-page--expanded')
+        && !document.querySelector('esa-dialog[open]')
+        && !(e.target.closest && e.target.closest('input, textarea, select, esa-select, esa-combobox, esa-text-field, esa-textarea'))) {
+      toggleToolExpanded(false);
+    }
   }
 });
 // ── Map events ────────────────────────────────────────────────────────────
@@ -9851,50 +10119,288 @@ function toggleWizardPanel(){
   if(!layout)return;
   setWizardPanelCollapsed(!layout.classList.contains('wizard-collapsed'));
 }
-// Auto-collapse below ~1200px so the map isn't squeezed on narrower browser
+// Auto-collapse below ~1600px so the map isn't squeezed on laptop-width browser
 // windows (not just short ones — see the max-height compaction in
 // map-sow.astro for the height axis). The manual toggle above still works
 // freely on either side of this breakpoint; crossing it just resets the
 // default, the same way a responsive nav re-snaps its menu on resize.
-var wizardNarrowMQ = window.matchMedia('(max-width: 1200px)');
+// (1600, not 1200: on a 1366–1536px laptop the step list and the current step's
+// panel together took over 40% of the width.)
+var wizardNarrowMQ = window.matchMedia('(max-width: 1600px)');
 wizardNarrowMQ.addEventListener('change', function(e){ setWizardPanelCollapsed(e.matches); });
 setWizardPanelCollapsed(wizardNarrowMQ.matches);
+
+// ── Expand to full screen ────────────────────────────────────────────────────
+// CBFish's Expand pattern for grids and Power BI reports: the toolbar's Expand
+// makes the tool card fill the window over the site nav and breadcrumb
+// (.msow-page--expanded in map-sow.astro), topped by cbf-expanded-view-bar with a
+// Collapse button; Esc also collapses (see the global keyboard handler).
+// Remembered for the browser session so a reload keeps the user's choice.
+function toggleToolExpanded(expanded){
+  var page=document.querySelector('.msow-page');
+  if(!page)return;
+  page.classList.toggle('msow-page--expanded', expanded);
+  var bar=document.querySelector('[data-expanded-view-bar]');
+  if(bar) bar.hidden=!expanded;
+  try{ sessionStorage.setItem('msow-expanded', expanded?'1':''); }catch(e){}
+}
+try{ if(sessionStorage.getItem('msow-expanded')) toggleToolExpanded(true); }catch(e){}
+
+// Leaflet only re-measures on window resize. The map's box also changes when the
+// steps panel collapses, the tool expands, or a breakpoint flips the chrome, so
+// watch the box itself — otherwise new space shows as blank grey tiles.
+(function(){
+  var mapEl=document.getElementById('map');
+  if(!mapEl||!window.ResizeObserver)return;
+  new ResizeObserver(function(){ if(typeof map!=='undefined'&&map) map.invalidateSize(); }).observe(mapEl);
+})();
+
+// The breadcrumb keeps to one line and truncates the long work-element crumb
+// (see map-sow.astro), so give it its full name on hover.
+document.querySelectorAll('.msow-crumb-strip .esa-breadcrumbs__item:nth-last-child(2) .esa-breadcrumbs__link')
+  .forEach(function(a){ a.title=a.textContent.trim(); });
+
+// ── Shape picker: which drawn shapes are on the map ───────────────────────
+// Testers needed to see earlier shapes on later steps, and per-step rules kept
+// guessing wrong (each special case in applyStepDefaultVisibility exists because
+// someone needed something the blanket rule hid). So the legend lists every kind
+// of shape actually drawn, with a checkbox each:
+//   - a step's own shapes are always shown (checkbox locked) — hiding what you're
+//     working on is never useful;
+//   - every other kind starts at the step's default, and a box the user ticks or
+//     unticks wins from then on, across steps (shapeVisOverride), until
+//     "Reset to step defaults" or Clear all.
+// Kinds are classified by where a shape is stored, not by individual key, with a
+// catch-all row per group so a shape type added later can't escape the picker.
+var shapeVisOverride = {}; // kind id -> true/false: the user's explicit choice
+
+function shapeKindPush(arr, l) { if (l) arr.push(l); }
+
+// Every design-phase sowLayers id that a named kind claims, so the catch-all
+// "Other design shapes" row gets only what's left.
+var FP_WORK_KINDS = [
+  {key:'grade',    label:'Floodplain grading',  steps:['fp_grading']},
+  {key:'road',     label:'Road removal',        steps:['fp_road']},
+  {key:'berm',     label:'Berm removal',        steps:['fp_berm']},
+  {key:'revet',    label:'Revetment removal',   steps:['fp_revetment']},
+  {key:'tailings', label:'Mine tailings removal', steps:['fp_tailings']}
+];
+
+function fpMultiLayers(we, key, out) {
+  ((we.fpMulti && we.fpMulti[key]) || []).forEach(function(item){
+    var sl = we.sowLayers[item.id]; if (!sl) return;
+    shapeKindPush(out.shapes, sl.layer);
+    shapeKindPush(out.labels, sl._labelMarker);
+  });
+}
+
+// [{id, group:'pp'|'design', label, steps:[step ids that work on it], swatch, get(we, out)}]
+// get() fills out.shapes (always follow the checkbox) and out.labels (also need
+// "Show labels" on).
+function shapeKinds() {
+  var dash = 'background:repeating-linear-gradient(90deg,{c} 0 5px,transparent 5px 8px)';
+  function poly(role, dashed) { var c = mapColor(role); return {cls:'leg-poly', style: dashed ? dash.replace('{c}', c) : 'background:' + c}; }
+  function line(c) { return {cls:'leg-line', style:'background:' + c}; }
+  function point(c) { return {cls:'leg-point', style:'background:' + c}; }
+  function pcs(we, fn) { (we.primaryChannels || []).forEach(fn); }
+  var kinds = [
+    // ── Pre-project ──
+    {id:'pp-boundary', group:'pp', label:'Project boundary', steps:['perimeter'], swatch:poly('boundary', true),
+      get:function(we, o){ var d = we.ppData['perimeter']; shapeKindPush(o.shapes, d && d.layer); }},
+    {id:'pp-reach', group:'pp', label:'Stream reach', steps:['reach'], swatch:poly('reach', true),
+      get:function(we, o){
+        var d = we.ppData['reach_len']; if (d) { shapeKindPush(o.shapes, d.layer); (d._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }
+        var v = we.ppData['valley_len']; shapeKindPush(o.shapes, v && v.layer);
+      }},
+    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], swatch:line(mapColor('widthSegments')),
+      get:function(we, o){ var d = we.ppData['ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) { shapeKindPush(o.shapes, l.layer); shapeKindPush(o.labels, l.labelMarker); } }); }},
+    {id:'pp-channel', group:'pp', label:'Channel area', steps:['ch_width'], swatch:poly('channel', true),
+      get:function(we, o){ var d = we.ppData['area_ch']; if (d) { shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); } }},
+    {id:'pp-floodplain', group:'pp', label:'Existing floodplain', steps:['fp_poly', 'buffers'], swatch:poly('floodplain', true),
+      get:function(we, o){
+        ['fp_poly', 'fp_left', 'fp_right', 'area_fp'].forEach(function(id){
+          var d = we.ppData[id]; if (!d) return;
+          shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); shapeKindPush(o.labels, d.labelMarker);
+        });
+      }},
+    {id:'pp-wetlands', group:'pp', label:'Existing wetlands', steps:['pp_wetland'], swatch:poly('wetlandExisting', true),
+      get:function(we, o){ fpMultiLayers(we, 'pp_wetland', o); }},
+    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:poly('chuPool', true),
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }},
+    // ── Design ──
+    {id:'d-channel', group:'design', label:'Primary channel', steps:['pc_reach', 'pc_metrics'], swatch:line(mapColor('reach')),
+      get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
+        shapeKindPush(o.shapes, sl.layer); (sl._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); shapeKindPush(o.labels, sl._labelMarker); }); }},
+    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:poly('channel'),
+      get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-area']; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } }); }},
+    {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplain'),
+      get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_fp']; shapeKindPush(o.shapes, d && d.layer); }); }},
+    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('structMcs')),
+      get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
+    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:poly('chuPool'),
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }); }},
+    // Structure pins already hide with "Hide labels" (setLabelsVisible), so they
+    // count as labels here: shown only when both this box and labels are on.
+    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:point(mapColor('structCms')),
+      get:function(we, o){
+        Object.keys(we.structures || {}).forEach(function(t){ (we.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); });
+        pcs(we, function(pc){ Object.keys(pc.structures || {}).forEach(function(t){ (pc.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); }); });
+      }},
+    {id:'d-secondary', group:'design', label:'Secondary channels', steps:['sc_draw', 'sc_width', 'sc_wood'], swatch:line(mapColor('secondaryChannel')),
+      get:function(we, o){ (we.scReaches || []).forEach(function(r){ shapeKindPush(o.shapes, r.layer); shapeKindPush(o.shapes, r.bufferLayer); (r._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }); }}
+  ];
+  FP_WORK_KINDS.forEach(function(k){
+    kinds.push({id:'d-fp-' + k.key, group:'design', label:k.label, steps:k.steps, swatch:poly('floodplain'),
+      get:function(we, o){ fpMultiLayers(we, k.key, o); }});
+  });
+  kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland enhancement', steps:['fp_wetland_enhance'], swatch:poly('wetlandEnhance'),
+    get:function(we, o){ fpMultiLayers(we, 'fp_wetland_enhance', o); }});
+  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('reach')),
+    get:function(we, o){ Object.keys(we.sowLayers).forEach(function(k){ if (k.indexOf('rr-') === 0) { var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } } }); }});
+  // Catch-all: any design sowLayers entry no kind above claims.
+  kinds.push({id:'d-other', group:'design', label:'Other design shapes', steps:[], swatch:poly('floodplain'),
+    get:function(we, o){
+      var claimed = {};
+      Object.keys(we.fpMulti || {}).forEach(function(key){ (we.fpMulti[key] || []).forEach(function(item){ claimed[item.id] = 1; }); });
+      Object.keys(we.sowLayers).forEach(function(k){
+        if (claimed[k] || k.indexOf('rr-') === 0) return;
+        var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
+      });
+      pcs(we, function(pc){ Object.keys(pc.sowLayers).forEach(function(k){
+        if (k === 'pc-reach' || k === 'pc-area') return;
+        var sl = pc.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
+      }); });
+    }});
+  return kinds;
+}
+
+function shapeKindLayers(we, kind) {
+  var o = {shapes:[], labels:[]};
+  if (we) kind.get(we, o);
+  return o;
+}
+
+function setShapeKindShown(we, kind, show) {
+  var o = shapeKindLayers(we, kind);
+  o.shapes.forEach(function(l){ if (show) { if (!map.hasLayer(l)) map.addLayer(l); } else if (map.hasLayer(l)) map.removeLayer(l); });
+  o.labels.forEach(function(l){ var on = show && labelsVisible; if (on) { if (!map.hasLayer(l)) map.addLayer(l); } else if (map.hasLayer(l)) map.removeLayer(l); });
+}
+
+function currentWizardStep() { return getVisibleSteps()[wizardStep] || null; }
+
+// The step's own guess at what to show — the rules wizardAutoActivate always
+// applied, gathered here so "Reset to step defaults" can re-run them. Starts from
+// "everything drawn is shown" so a reset also undoes the user's hides.
+function applyStepDefaultVisibility(we, step) {
+  if (!we || !step) return;
+  shapeKinds().forEach(function(k){ setShapeKindShown(we, k, true); });
+  if (step.phase === 'pp') setPPLayersVisible(true);
+  else if (step.phase === 'work') setPPLayersVisible(false);
+  updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
+  setGravelMarkersVisible(we, !!(step.types && step.types.indexOf('pc') >= 0));
+  // Pre-project shapes a design step draws against, shown for reference.
+  var REFERENCE = {pc_reach:['pp-reach'], pc_fp:['pp-floodplain']};
+  (REFERENCE[step.id] || []).forEach(function(id){
+    var k = shapeKinds().filter(function(x){ return x.id === id; })[0];
+    if (k) setShapeKindShown(we, k, true);
+  });
+  // The project boundary is always on, as a dotted outline.
+  var perim = we.ppData['perimeter'];
+  if (perim && perim.layer) { if (!map.hasLayer(perim.layer)) map.addLayer(perim.layer); perim.layer.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0}); }
+}
+
+// The user's choices on top of the step defaults, then a fresh legend. Called on
+// step entry and after anything that may re-add shapes (re-renders, zoom, labels).
+function applyShapeVisibility() {
+  var we = getActiveWE(); if (!we || !map) return;
+  var step = currentWizardStep();
+  var locked = (step && step.id) || '';
+  shapeKinds().forEach(function(k){
+    if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
+    else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
+  });
+  renderLegend();
+}
+
+function setShapeKindVisible(id, show) {
+  shapeVisOverride[id] = !!show;
+  applyShapeVisibility();
+}
+
+function setShapeGroupVisible(group, show) {
+  var step = currentWizardStep(), stepId = step ? step.id : '';
+  var we = getActiveWE();
+  shapeKinds().forEach(function(k){
+    if (k.group !== group || k.steps.indexOf(stepId) >= 0) return;
+    if (!shapeKindLayers(we, k).shapes.length && !shapeKindLayers(we, k).labels.length) return;
+    shapeVisOverride[k.id] = !!show;
+  });
+  applyShapeVisibility();
+}
+
+function resetShapeVisibility() {
+  shapeVisOverride = {};
+  applyStepDefaultVisibility(getActiveWE(), currentWizardStep());
+  applyShapeVisibility();
+}
+
+// Legend rows: one per drawn kind, grouped, each an esa-checkbox (runtime-usable
+// Lit lego). Returns '' when nothing is drawn yet.
+function shapePickerHtml() {
+  var we = getActiveWE(); if (!we || !map) return '';
+  var step = currentWizardStep(), stepId = step ? step.id : '';
+  var groups = {pp:{title:'Pre-project', rows:[]}, design:{title:'Design', rows:[]}};
+  shapeKinds().forEach(function(k){
+    var o = shapeKindLayers(we, k);
+    var all = o.shapes.length ? o.shapes : o.labels;
+    if (!all.length) return;
+    var shown = all.some(function(l){ return map.hasLayer(l); });
+    // Label-only kinds (structure pins) read as shown when their box is on but
+    // "Hide labels" has them off — the box is about this kind, not labels.
+    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : true;
+    groups[k.group].rows.push({k:k, shown:shown, locked:k.steps.indexOf(stepId) >= 0});
+  });
+  var h = '';
+  ['pp', 'design'].forEach(function(g){
+    var rows = groups[g].rows; if (!rows.length) return;
+    var nOn = rows.filter(function(r){ return r.shown; }).length;
+    h += '<div class="leg-section msow-shape-group">';
+    h += '<esa-checkbox size="xs" class="msow-shape-group-cb" data-group="' + g + '" label="' + groups[g].title + '"'
+       + (nOn === rows.length ? ' checked' : '') + (nOn > 0 && nOn < rows.length ? ' indeterminate' : '') + '></esa-checkbox>';
+    rows.forEach(function(r){
+      h += '<div class="leg-row msow-shape-row"' + (r.locked ? ' title="Shown while you work on this step"' : '') + '>'
+         + '<esa-checkbox size="xs" data-kind="' + r.k.id + '" label="' + r.k.label + '"' + (r.shown ? ' checked' : '') + (r.locked ? ' disabled' : '') + '></esa-checkbox>'
+         + '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span></div>';
+    });
+    h += '</div>';
+  });
+  if (h && Object.keys(shapeVisOverride).length) {
+    h += '<div class="leg-row msow-shape-reset" role="button" tabindex="0" onclick="resetShapeVisibility()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();resetShapeVisibility();}">Reset to step defaults</div>';
+  }
+  return h;
+}
+
+// One delegated listener on the legend body (it's re-rendered wholesale).
+function wireShapePicker() {
+  var el = document.getElementById('leg-body');
+  if (!el || el._shapePickerWired) return;
+  el._shapePickerWired = true;
+  el.addEventListener('change', function(e){
+    var cb = e.target; if (!cb || cb.tagName !== 'ESA-CHECKBOX') return;
+    var checked = e.detail ? e.detail.checked : cb.checked;
+    if (cb.dataset.kind) setShapeKindVisible(cb.dataset.kind, checked);
+    else if (cb.dataset.group) setShapeGroupVisible(cb.dataset.group, checked);
+  });
+}
 
 // ── Legend ────────────────────────────────────────────────────────────────
 function toggleLegend(){legCollapsed=!legCollapsed;document.getElementById('leg-body').classList.toggle('collapsed',legCollapsed);document.getElementById('leg-toggle').textContent=legCollapsed?'[+]':'[–]';}
 function renderLegend() {
   var el=document.getElementById('leg-body');if(!el)return;
-  // Swatches below read the real per-role color instead of a hand-copied hex —
-  // this legend was itself one more place the old palettes' hex values were
-  // duplicated (see MAP_COLOR_ROLES), so it drifts if and only if the actual
-  // map does too.
-  var dashSwatch = 'background:repeating-linear-gradient(90deg,{c} 0 5px,transparent 5px 8px)';
-  var h='<div class="leg-section"><div class="leg-sec-title">Pre-project <span style="font-weight:400;color:var(--color-text-muted,#888)">(dashed)</span></div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('reach'))+'"></span>Reach</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('channel'))+'"></span>Channel area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('floodplain'))+'"></span>Existing floodplain</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="'+dashSwatch.replace('{c}',mapColor('boundary'))+'"></span>Project boundary</div>';
-  h+='<div class="leg-row"><span style="width:14px;height:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center"><svg width="11" height="13" viewBox="0 0 18 18"><polygon points="9,0 17,18 9,12 1,18" fill="none" stroke="'+mapColor('reach')+'" stroke-width="2" stroke-linejoin="round"/></svg></span>Flow direction</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Design</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('reach')+'"></span>Reach / primary channel</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('channel')+'"></span>Channel area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+mapColor('floodplain')+'"></span>Designed floodplain</div>';
-  h+='<div class="leg-row"><span style="width:14px;height:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center"><svg width="11" height="13" viewBox="0 0 18 18"><polygon points="9,0 17,18 9,12 1,18" fill="'+mapColor('reach')+'" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></span>Flow direction</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Channel habitat units</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+CHU_COLOR.riffle+'"></span>Riffle</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+CHU_COLOR.pool+'"></span>Pool</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Secondary channels</div>';
-  h+='<div class="leg-row"><span class="leg-line" style="background:'+mapColor('secondaryChannel')+'"></span>Secondary channel</div></div>';
-  h+='<div class="leg-section"><div class="leg-sec-title">Wetlands</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+WETLAND_COLOR.existing+'"></span>Existing wetland area</div>';
-  h+='<div class="leg-row"><span class="leg-poly" style="background:'+WETLAND_COLOR.enhance+'"></span>Wetland enhancement</div></div>';
-  // Work Elements section hidden for now — per request, kept for easy restore.
-  // if(workElements.length){
-  //   h+='<div class="leg-section"><div class="leg-sec-title">Work Elements</div>';
-  //   workElements.forEach(function(we,i){h+='<div class="leg-row"><span style="font-size:10px;font-weight:700;color:#1a3a5c;margin-right:2px">WE'+(i+1)+'</span>'+we.name+'</div>';});
-  //   h+='</div>';
-  // }
-  // Only worth calling out when a work element actually has more than one primary channel
+  wireShapePicker();
+  // Drawn shapes, with show/hide checkboxes and their colours (shapePickerHtml).
+  var h = shapePickerHtml();
+  if (!h) h = '<div class="leg-section"><div class="leg-row msow-shape-empty">Shapes you draw are listed here, so you can show or hide them.</div></div>';
   var activeWEForLeg = getActiveWE();
   if (activeWEForLeg && activeWEForLeg.primaryChannels && activeWEForLeg.primaryChannels.length > 1) {
     h+='<div class="leg-section"><div class="leg-sec-title">Primary channels</div>';
@@ -10215,11 +10721,9 @@ function wizardStepStatus(we, stepId) {
       return (logsDrawn || logsCount || (we.fpStructs && we.fpStructs.length > 0)) ? 'done' : 'pending';
     }
     case 'fp_reach_width': {
-      // Connectivity reach/width are auto-calculated from Secondary Channels now (no
-      // action possible on this step for that part) — "done" should reflect the one
-      // thing you can actually still do here: enter the bankfull connectivity fields.
-      var bfDone = ['fp-bankfull-ac','fp-bankfull-2x-ac'].some(function(k){ return we.sowLayers[k] && we.sowLayers[k].value; });
-      return bfDone ? 'done' : 'pending';
+      // Nothing to enter here (the post-project connectivity fields were removed
+      // per tester feedback): the width is calculated from secondary channels.
+      return scAvgWidthFt(we) !== null ? 'done' : 'pending';
     }
     case 'fp_grading': return (fpMultiHasAny(we,'grade') || (we.sowLayers['fp-grade'] && we.sowLayers['fp-grade'].valueM)) ? 'done' : 'pending';
     case 'fp_road': {
@@ -10520,8 +11024,12 @@ function renderWizardStep() {
     } else if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
       if (subSel) {
-        subSel.options = ['', 'Silt', 'Sand', 'Gravel', 'Cobble', 'Boulders', 'Bedrock']
-          .map(function(o){ return {label: o || '— Select —', value: o}; });
+        // "Select" is the placeholder, not an option: a "— Select —" option wrapped
+        // onto three lines in esa-select's list (as wide as its button) and made
+        // the first row much taller than the rest. See .wz-substrate-sel in map-sow.css.
+        subSel.placeholder = 'Select';
+        subSel.options = ['Silt', 'Sand', 'Gravel', 'Cobble', 'Boulders', 'Bedrock']
+          .map(function(o){ return {label: o, value: o}; });
         var subD = we.ppData['substrate'];
         subSel.value = (subD && subD.value) || '';
       }
@@ -10537,7 +11045,8 @@ function renderWizardStep() {
       var scReachesForSel = we.scReaches || [];
       bodyPanel.querySelectorAll('esa-select.wz-sc-flow-sel').forEach(function(sel){
         var r = scReachesForSel.filter(function(x){ return x.id === sel.dataset.reachId; })[0];
-        sel.options = [{label:'— Select —', value:''}, {label:'Perennial', value:'Perennial'}, {label:'Seasonal', value:'Seasonal'}];
+        sel.placeholder = 'Select'; // placeholder, not a "— Select —" option (see substrate above)
+        sel.options = [{label:'Perennial', value:'Perennial'}, {label:'Seasonal', value:'Seasonal'}];
         sel.value = (r && r.flowType) || '';
       });
     }
@@ -10556,6 +11065,9 @@ function renderWizardStep() {
       }
     }
   }
+  // Step panels re-render shapes they own (pools, structures, buffers...), which
+  // can put back a kind the user hid — re-apply their legend choices.
+  applyShapeVisibility();
 }
 
 function wizardStepBody(we, step, idx) {
@@ -10736,15 +11248,17 @@ function wizardStepBody(we, step, idx) {
         if (dFp._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
+        h += fpChannelWarningHtml(dFp);
         // Cross-sectional widths at start, middle, end of reach
         var fpWS = calcFpCrossWidthFt(we, 0.05);
         var fpWM = calcFpCrossWidthFt(we, 0.5);
         var fpWE = calcFpCrossWidthFt(we, 0.95);
         if (fpWS !== null || fpWM !== null || fpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach start</span><span class="wz-metric-val '+(fpWS?'':'missing')+'">'+(fpWS ? fpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-reach</span><span class="wz-metric-val '+(fpWM?'':'missing')+'">'+(fpWM ? fpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At reach end</span><span class="wz-metric-val '+(fpWE?'':'missing')+'">'+(fpWE ? fpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var fpReachL = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+          h += fpWidthRowHtml('At reach start', fpWS, fpReachL, dFp, 0.05);
+          h += fpWidthRowHtml('At mid-reach', fpWM, fpReachL, dFp, 0.5);
+          h += fpWidthRowHtml('At reach end', fpWE, fpReachL, dFp, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'fp_poly\');renderWizardStep()">'+(isEditingFpPoly?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'fp_poly\');startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Redraw</button>';
@@ -11020,20 +11534,26 @@ function wizardStepBody(we, step, idx) {
         if (dPCFP._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
+        h += fpChannelWarningHtml(dPCFP);
         var pcfpWS = calcPCFPCrossWidthFt(we, 0.05);
         var pcfpWM = calcPCFPCrossWidthFt(we, 0.5);
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
         if (pcfpWS !== null || pcfpWM !== null || pcfpWE !== null) {
           h += '<div style="margin:8px 0 4px;font-size:11px;font-weight:600;color:var(--color-text-secondary)">Cross-sectional widths</div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel start</span><span class="wz-metric-val '+(pcfpWS?'':'missing')+'">'+(pcfpWS ? pcfpWS.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At mid-channel</span><span class="wz-metric-val '+(pcfpWM?'':'missing')+'">'+(pcfpWM ? pcfpWM.toLocaleString()+' ft' : '—')+'</span></div>';
-          h += '<div class="wz-metric-row"><span class="wz-metric-label">At channel end</span><span class="wz-metric-val '+(pcfpWE?'':'missing')+'">'+(pcfpWE ? pcfpWE.toLocaleString()+' ft' : '—')+'</span></div>';
+          var pcReachL = getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer;
+          h += fpWidthRowHtml('At channel start', pcfpWS, pcReachL, dPCFP, 0.05);
+          h += fpWidthRowHtml('At mid-channel', pcfpWM, pcReachL, dPCFP, 0.5);
+          h += fpWidthRowHtml('At channel end', pcfpWE, pcReachL, dPCFP, 0.95);
         }
         h += '<button class="wz-action-btn secondary" onclick="startPolyEdit(\'pc_fp\');renderWizardStep()">'+(isEditingPCFP?'&#9998; Editing…':'&#9998; Edit vertices')+'</button>';
         h += '<button class="wz-action-btn secondary" onclick="clearPPGeom(\'pc_fp\');startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Redraw</button>';
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'pc_fp\',0);renderWizardStep()">&#128207; Draw designed floodplain</button>';
-        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point.</div>';
+        var ppFpForCopy = we && we.ppData['fp_poly'];
+        if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
+          h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
+        }
+        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
       }
       break;
     }
@@ -11058,6 +11578,15 @@ function wizardStepBody(we, step, idx) {
         var pcValleyFt = pcVlM ? Math.round(pcVlM*3.28084).toLocaleString()+' ft' : null;
         var pcSinuosity = (pcRL && pcVlM) ? (pcRL/pcVlM).toFixed(2) : null;
         h += '<div class="wz-status done">&#10003; Primary channel: <b>'+Math.round(pcRL*3.28084).toLocaleString()+' ft</b></div>';
+        // Only while this line is the copied one — a redraw replaces sowLayers['pc-reach'].
+        var pcCopied = (pcSL._copiedFromPP && getActivePC(we)._copiedFromPP) || {};
+        var pcFilled = [];
+        if (pcCopied.width !== undefined) pcFilled.push('channel width (' + pcCopied.width + ' ft)');
+        if (pcCopied.bankHt !== undefined) pcFilled.push('bank height (' + pcCopied.bankHt + ' ft)');
+        if (pcFilled.length) {
+          var pcFilledTxt = pcFilled.join(' and ');
+          h += '<div class="wz-tip">Copied ' + pcFilledTxt + ' from pre-project too. You can change ' + (pcFilled.length > 1 ? 'them' : 'it') + ' in the next step.</div>';
+        }
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Valley length</span><span class="wz-metric-val '+(pcValleyFt?'':'missing')+'">'+(pcValleyFt||'calculating…')+'</span></div>';
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val '+(pcSinuosity?'':'missing')+'">'+(pcSinuosity||'calculating…')+'</span></div>';
         h += buildSOWElevChartHTML(we);
@@ -11087,6 +11616,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcwVal > 0) {
         h += '<div class="wz-status done">&#10003; Primary channel width: <b>'+Math.round(pcwVal)+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'width', 'pc-width');
       }
       var pcBH = we && getActivePC(we).inputVals['pc-bank-height'];
       h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
@@ -11098,6 +11628,7 @@ function wizardStepBody(we, step, idx) {
       h += '</div>';
       if (pcBH > 0) {
         h += '<div class="wz-status done" style="margin-top:4px">&#10003; Bank height: <b>'+pcBH+' ft</b></div>';
+        h += pcCopiedNoteHtml(getActivePC(we), 'bankHt', 'pc-bank-height');
       }
       break;
     }
@@ -11371,9 +11902,6 @@ function wizardStepBody(we, step, idx) {
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Floodplain width at secondary channels (avg)</span><span class="wz-metric-val">'+Math.round(scAvgW)+' ft</span></div>';
         h += '<div class="wz-status done">&#10003; Calculated from secondary channel data.</div>';
       }
-      h += '<div class="wz-group-head divided">Post-project connectivity</div>';
-      h += wzFPInputRow(we, 'fp-bankfull-ac', 'Floodplain area connected below bankfull (ac)');
-      h += wzFPInputRow(we, 'fp-bankfull-2x-ac', 'Floodplain area connected below 2x bankfull (ac)');
       break;
     }
 
@@ -11609,7 +12137,7 @@ function wizardSkip() {
 // mode belongs to, matching the wetland behavior this replaces.
 function cancelAllDrawModes(exceptStepId) {
   if (ppDrawing) { ppDrawing = null; drawPts = []; clearPreview(); }
-  if (sowDrawing) { sowDrawing = null; drawPts = []; clearPreview(); }
+  if (sowDrawing) cancelSOWDraw(); // restores the shape a Redraw took off the map
   if (crDrawing) { crDrawing = null; drawPts = []; clearPreview(); }
   pendingStructPoint = null;
   pendingGravelPoint = null;
@@ -11644,10 +12172,12 @@ function wizardAutoActivate() {
   // (e.g. leaving Stream Reach for another step used to leave its hint banner up).
   setMapHint('');
   // Auto-manage pre-project layer visibility based on phase
-  if (step.phase === 'pp') { setPPLayersVisible(true); }
-  else if (step.phase === 'work') { setPPLayersVisible(false); }
-  updateFpPolyVisibilityForStep(we, step); // must run after setPPLayersVisible(true) above, which would otherwise re-show it
-  setGravelMarkersVisible(we, !!(step.types && step.types.indexOf('pc') >= 0));
+  applyStepDefaultVisibility(we, step);
+  wizardAutoActivateStep(step, we);
+  applyShapeVisibility(); // the user's legend choices win over the step's guesses
+}
+
+function wizardAutoActivateStep(step, we) {
   switch(step.id) {
     case 'perimeter':
       setMapHint('Draw your project boundary polygon on the map');
@@ -12009,19 +12539,60 @@ function wizardRefreshIfActive() {
   }, 80);
 }
 
+// "Clear all" = start over, as if the page had just loaded: every drawn shape off
+// the map, then a fresh work element at step 1.
+//
+// This used to be the retired Expert mode's version, which deleted every work
+// element and showed the "Add a work element" empty state. In the guided wizard
+// (the only mode now) there's no way to add one, so the tool was stranded. It also
+// missed layers allWELayers() doesn't list: the pre-project reach's flow arrows
+// (rebuilt on every zoom from workElements, so once that list was empty nothing
+// would ever remove them) and the pre-project pool/riffle units. Those are removed
+// here, not added to allWELayers(), because showActiveWELayers() restyles every
+// layer in that list.
+//
+// Kept on purpose: map view, basemap, overlays, labels and reference images. They
+// aren't drawn features, and resetting them would just make the user redo them.
 function clearAll() {
-  if(!confirm('Clear all work elements and drawn features?'))return;
+  if(!confirm('Clear all drawn features and start over at step 1?'))return;
+  shapeVisOverride = {};
+  // Leave any draw/edit/auto-detect mode first, while the work element it acts on
+  // still exists (several of these read getActiveWE()).
+  cancelAllDrawModes();
+  clearEditHandles();
+  clearReachAutoLayers();
+  clearWetlandAutoLayers();
+  function rm(l){ if(l && map.hasLayer(l)) map.removeLayer(l); }
   workElements.forEach(function(we){
-    if(we._labelMarker) map.removeLayer(we._labelMarker);
-    allWELayers(we).forEach(function(l){if(l&&l.remove)l.remove();});
+    rm(we._labelMarker);
+    allWELayers(we).forEach(rm);
+    PP_DEFS.forEach(function(m){ clearFlowArrows(ppOwner(we,m.id).ppData[m.id]); });
+    (we.primaryChannels||[]).forEach(function(pc){
+      Object.keys(pc.sowLayers).forEach(function(k){ clearFlowArrows(pc.sowLayers[k]); });
+    });
+    (we.scReaches||[]).forEach(clearFlowArrows);
+    (we.ppChuUnits||[]).forEach(function(u){ rm(u.layer); rm(u.labelMarker); });
   });
-  workElements=[];activeWEId=null;ppDrawing=null;sowDrawing=null;pendingStructPoint=null;drawPts=[];clearPreview();
-  document.getElementById('mapwrap').classList.remove('drawing');setMapHint('');
-  renderWEList();renderLegend();
-  document.getElementById('sidebar-empty').style.display='flex';
-  document.getElementById('inner-tabbar').style.display='none';
-  document.getElementById('pp-side').innerHTML='';
-  document.getElementById('work-side').innerHTML='';
+  // Backstop: remove anything drawn that's still on the map. The lists above only
+  // reach layers a work element still references, and a shape that lost its
+  // reference somewhere along the way (a redraw or rebuild that didn't remove
+  // the old one) survived Clear all in testing: a reach line, its channel buffer
+  // and arrows, belonging to no work element. Everything the tool keeps on the
+  // map is a tile layer (basemaps, Layers-panel overlays) or a reference image,
+  // so any other layer is a drawn feature.
+  var keep = refImages.map(function(ri){ return ri.overlay; });
+  var stray = [];
+  map.eachLayer(function(l){
+    if (l instanceof L.TileLayer || l instanceof L.Renderer || keep.indexOf(l) >= 0) return;
+    stray.push(l);
+  });
+  stray.forEach(rm);
+  workElements=[];activeWEId=null;drawPts=[];clearPreview();setMapHint('');
+  wizardStep=0;wzOpenSection=null;
+  createDefaultWE();      // renders the WE list and sets it active, as on page load
+  renderWizardStep();
+  wizardAutoActivate();   // step 1's map state: pre-project layers shown, hint set
+  renderLegend();
 }
 
 // ── SOW export ────────────────────────────────────────────────────────────
@@ -12159,6 +12730,14 @@ function buildSOWMiniMap(containerId, we, mode) {
     mm.invalidateSize();
     if (bounds && bounds.isValid()) mm.fitBounds(bounds, {padding: [14, 14]});
   }, 50);
+  mm._sowBounds = bounds; // printSOW() re-fits after moving the map to the print page
+}
+
+function refitSOWMiniMaps() {
+  sowMiniMaps.forEach(function(mm) {
+    mm.invalidateSize();
+    if (mm._sowBounds && mm._sowBounds.isValid()) mm.fitBounds(mm._sowBounds, {padding: [14, 14]});
+  });
 }
 
 // One line per HIP category an export section's metrics fall under.
@@ -12417,8 +12996,6 @@ function openSOW() {
       });
       var scWidthFt = scAvgWidthFt(we);
       h+='<tr><td>Floodplain width at secondary channels (avg)</td><td>calc</td><td>'+(scWidthFt!==null ? Math.round(scWidthFt)+' ft' : wAvg2(['fpw1','fpw2','fpw3']))+'</td></tr>';
-      h+='<tr><td>Post-project floodplain area connected below bankfull</td><td>entered</td><td>'+(wVal2('fp-bankfull-ac')!=='—'?wVal2('fp-bankfull-ac')+' acres':'—')+'</td></tr>';
-      h+='<tr><td>Post-project floodplain area connected below 2x bankfull</td><td>entered</td><td>'+(wVal2('fp-bankfull-2x-ac')!=='—'?wVal2('fp-bankfull-2x-ac')+' acres':'—')+'</td></tr>';
       h+='<tr><td>Floodplain grading area</td><td>measured</td><td>'+fpMultiDisplay('grade','polygon','fp-grade')+'</td></tr>';
       h+='<tr><td>Road removed in floodplain</td><td>measured</td><td>'+fpMultiDisplay('road','line','fp-road')+'</td></tr>';
       h+='<tr><td>Road removal volume</td><td>entered</td><td>'+fpMultiVolDisplay('road','fp-road-vol')+'</td></tr>';
@@ -12502,3 +13079,55 @@ function openSOW() {
 }
 
 function closeSOW(){document.getElementById('sowmodal').close();}
+
+// Print / save PDF. window.print() on the page printed only the part of the
+// report scrolled into view: it lives in a modal <dialog> (top layer, max 85vh,
+// scrolling body). So for the print, the live #sowbody element moves out of the
+// dialog into a page-width container that print CSS makes the only thing on the
+// page (body.msow-printing, see map-sow.css), then moves back. Moving, not
+// copying, keeps the canvases (elevation chart, pool/riffle pie) drawn and the
+// mini maps alive; they're re-fitted to the print width and their tiles allowed
+// to load before printing.
+var sowPrinting = false;
+function printSOW() {
+  if (sowPrinting) return;
+  var body = document.getElementById('sowbody'), dlg = document.getElementById('sowmodal');
+  if (!body || !dlg) return;
+  sowPrinting = true;
+  var home = body.parentNode, next = body.nextSibling;
+  var root = document.createElement('div');
+  root.id = 'msow-print-root';
+  root.innerHTML = '<h1 class="msow-print-title">' + (dlg.getAttribute('heading') || 'Statement of work') + '</h1>';
+  root.appendChild(body);
+  document.body.appendChild(root);
+  document.body.classList.add('msow-printing');
+  dlg.close(); // a modal dialog prints on top of everything, even when empty
+  refitSOWMiniMaps();
+
+  var restored = false;
+  function restore() {
+    if (restored) return; restored = true;
+    window.removeEventListener('afterprint', restore);
+    home.insertBefore(body, next && next.parentNode === home ? next : null);
+    root.remove();
+    document.body.classList.remove('msow-printing');
+    dlg.show();
+    setTimeout(refitSOWMiniMaps, 50);
+    sowPrinting = false;
+  }
+  window.addEventListener('afterprint', restore);
+
+  // Wait (up to 3 s) for the re-fitted mini maps' tiles, so the PDF has maps.
+  var started = Date.now();
+  (function waitForTiles() {
+    var loading = sowMiniMaps.some(function(mm) {
+      var busy = false;
+      mm.eachLayer(function(l) { if (l instanceof L.TileLayer && l.isLoading()) busy = true; });
+      return busy;
+    });
+    if (loading && Date.now() - started < 3000) { setTimeout(waitForTiles, 100); return; }
+    // restore() runs on afterprint — not right after print(), which only
+    // blocks in some browsers; elsewhere it would undo the layout mid-print.
+    window.print();
+  })();
+}

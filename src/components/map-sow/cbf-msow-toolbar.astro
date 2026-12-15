@@ -68,6 +68,12 @@ const { contractNum, cor, fy, backHref } = Astro.props;
     <span onclick="clearAll()">
       <EsaButton variant="ghost" appearance="outline" size="sm">Clear all</EsaButton>
     </span>
+    <!-- Expand: the tool fills the window, CBFish's grid/report pattern
+         (toggleToolExpanded in map-sow.js). Hidden while expanded — Collapse then
+         lives in the cbf-expanded-view-bar above. -->
+    <span class="msow-expand-btn">
+      <EsaButton variant="ghost" appearance="outline" size="sm" icon="expand" onclick="toggleToolExpanded(true)">Expand</EsaButton>
+    </span>
     <span onclick="openSOW()">
       <EsaButton variant="primary" size="sm">Export metrics</EsaButton>
     </span>
@@ -162,4 +168,9 @@ const { contractNum, cor, fy, backHref } = Astro.props;
     flex-shrink: 0;
     margin-left: auto;
   }
+
+  /* Expand hides while expanded; .msow-page--expanded is set on the page by
+     toggleToolExpanded(). :global because that class lives outside this component. */
+  .msow-expand-btn { display: contents; }
+  :global(.msow-page--expanded) .msow-expand-btn { display: none; }
 </style>
