@@ -168,6 +168,13 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 }
 .pm-draw-btn:hover { background: var(--color-background-brand-hover); }
 .pm-draw-btn.active { background: var(--cbf-amber-attention); }
+/* bcn-lego-checked: outline variant of the existing .pm-draw-btn for "Import from
+   file" beside a step's "+ Add …" button (map-sow-gis-import.js) — same look as
+   .wz-action-btn.secondary at this size; esa-button would be the odd one out among
+   the panel's string-built pm-draw-btn buttons. */
+.pm-draw-btn.secondary { background: transparent; border-color: var(--color-border-default-strong); color: var(--color-content-default-secondary); }
+.pm-draw-btn.secondary:hover { background: var(--color-background-brand-subtle); }
+.pm-draw-btn + .pm-draw-btn { margin-inline-start: var(--spacing-200, 8px); }
 .pm-result {
   font-size: 11px;
   color: #0f6849;
