@@ -1,0 +1,39 @@
+# Runs the same handoff check that `npm run deploy` runs, on every pull request.
+# A prototype in src/data/prototypes.ts with no spec or no bundle then fails on the
+# PR that adds it, instead of blocking whoever deploys next.
+name: Handoff check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cb-fish-design
+          persist-credentials: false
+
+      # The check lives in the hub, which this repo expects as a sibling folder.
+      - uses: actions/checkout@v4
+        with:
+          repository: esassoc/ecology
+          path: ecology
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Only the hub's packages are needed. The check reads files; it builds nothing
+      # and opens no browser.
+      - run: npm ci --ignore-scripts
+        working-directory: ecology
+
+      - run: node ../ecology/packages/handoff/bin/handoff.mjs check
+        working-directory: cb-fish-design
