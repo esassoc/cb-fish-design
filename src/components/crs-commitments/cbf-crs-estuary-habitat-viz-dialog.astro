@@ -38,7 +38,9 @@ import EsaStat from '@esa/ecology/esa-stat.astro';
 import '../shared/cbf-data-grid-chrome.css';
 import {
   ESTUARY_FIRST_FY,
+  ESTUARY_CURRENT_FY,
   ESTUARY_ANNUAL_TARGET,
+  ESTUARY_SUBACTION_TYPES,
   estuaryYearRows,
   estuaryCumulativeRows,
   estuarySubactionRows,
@@ -59,6 +61,9 @@ const dataRows = yearRows.flatMap((y) => [
       label: s.subactionName ? `${s.actionName} – ${s.subactionName}` : s.actionName,
     })),
 ]);
+
+/** "CRE 10.1 – Restore full hydrology/access", for the list of types counted. */
+const countedTypes = Object.entries(ESTUARY_SUBACTION_TYPES).map(([cre, name]) => `CRE ${cre} – ${name}`);
 
 const summary = estuarySummary();
 const acres = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -95,12 +100,50 @@ const yearRange = `FY ${ESTUARY_FIRST_FY}–${summary.lastCompletedFy}`;
       />
     </div>
 
+    <!-- What is counted and how, so a reader can trace any figure to the Estuary
+         Program's Subactions page. -->
+    <EsaCollapsible title="How these figures are calculated" icon="info">
+      <div class="stack" data-gap="sm">
+        <p class="cbf-crs-estuary-viz__note">
+          <strong>Subactions counted.</strong> Estuary Program subactions marked "Include in
+          analysis", of these restoration types:
+        </p>
+        <ul class="cbf-crs-estuary-viz__list">
+          {countedTypes.map((t) => <li>{t}</li>)}
+        </ul>
+        <p class="cbf-crs-estuary-viz__note">
+          Acquisition subactions (CRE 1.3 and 9.3) are not counted.
+        </p>
+        <p class="cbf-crs-estuary-viz__note">
+          <strong>Planned</strong> is each subaction's latest ERTG preliminary subaction goal, in
+          acres. <strong>Restored</strong> is its latest ERTG final subaction goal. A subaction
+          with only one of the two scores counts toward that figure only; one with neither is
+          not counted.
+        </p>
+        <p class="cbf-crs-estuary-viz__note">
+          <strong>Fiscal year</strong> comes from the subaction's completion date (October 1 to
+          September 30). Completion dates are recorded as September 30, so a year is the finest
+          grain the data supports.
+        </p>
+        <p class="cbf-crs-estuary-viz__note">
+          <strong>Annual average</strong> is restored acres divided by completed fiscal years
+          ({yearRange}). FY {ESTUARY_CURRENT_FY} is in progress, so it is charted but not
+          averaged.
+        </p>
+        <p class="cbf-crs-estuary-viz__note cbf-crs-estuary-viz__desc">
+          Prototype data: a snapshot of CBFish from 11/19/2026. The subaction types counted, and
+          whether the year in progress counts toward the average, are still being confirmed with
+          BPA.
+        </p>
+      </div>
+    </EsaCollapsible>
+
     <section class="stack" data-gap="sm">
       <div class="stack" data-gap="2xs">
         <h3 class="typography-heading-md cbf-crs-estuary-viz__heading">Acres planned and restored by fiscal year</h3>
         <p class="typography-body-md cbf-crs-estuary-viz__desc">
-          Planned is each subaction's ERTG preliminary subaction goal; restored is its ERTG
-          final subaction goal. The running average counts completed fiscal years only.
+          Planned and restored acres per fiscal year, the running average restored, and the
+          {ESTUARY_ANNUAL_TARGET}-acre annual target.
         </p>
       </div>
       <div
@@ -141,8 +184,13 @@ const yearRange = `FY ${ESTUARY_FIRST_FY}–${summary.lastCompletedFy}`;
     margin: 0;
     color: var(--color-content-default-secondary);
   }
-  .cbf-crs-estuary-viz__heading {
+  .cbf-crs-estuary-viz__heading,
+  .cbf-crs-estuary-viz__note {
     margin: 0;
+  }
+  .cbf-crs-estuary-viz__list {
+    margin: 0;
+    padding-inline-start: var(--spacing-600);
   }
   .cbf-crs-estuary-viz__stats {
     --grid-min: 14rem;
