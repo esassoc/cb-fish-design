@@ -222,36 +222,6 @@ var PRE_PROJECT_DASH = '6,4';
 
 var TYPE_COLORS = {pc:'#1a7abf', fp:'#7b4fbf', rr:'#2a7a5c'};
 var TYPE_LABELS = {pc:'Primary channel', fp:'Floodplain and secondary channels', rr:'Riparian restoration'};
-// HIP categories of action (BPA HIP Handbook FY2025, section 4 headings) that the
-// tool's steps and export sections are tagged with. Only the categories this tool
-// captures are listed. Invasive removal is tagged at the category level (3) since
-// 3a–3d depend on the treatment method, which the tool doesn't capture.
-// Unconfirmed with the client: road removal → 5b, revetment removal → 2b,
-// mine tailings removal → 2a.
-var HIP_CATEGORIES = {
-  '2a': 'Improve secondary channel and floodplain connectivity',
-  '2b': 'Set-back or removal of existing berms, dikes, and levees',
-  '2d': 'Install habitat-forming instream structures (large wood, small wood, and boulders)',
-  '2e': 'Riparian and wetland vegetation planting',
-  '2f': 'Channel reconstruction',
-  '2g': 'Install habitat-forming natural materials (sediment and gravel)',
-  '3':  'Invasive plant control',
-  '5b': 'Road decommissioning',
-  '9b': 'Fencing construction for grazing control'
-};
-// One tag per category: a quiet code badge followed by the category name.
-// Picker groups, in handbook order (section 1.2 category names, sentence-cased).
-var HIP_FAMILIES = [
-  {name: 'River, stream, floodplain, and wetland restoration', codes: ['2a','2b','2d','2e','2f','2g']},
-  {name: 'Invasive plant control', codes: ['3']},
-  {name: 'Road and trail maintenance and decommissioning', codes: ['5b']},
-  {name: 'Special actions (for terrestrial species)', codes: ['9b']}
-];
-// Handbook order. Not Object.keys(HIP_CATEGORIES): integer-like keys ('3') sort first.
-var HIP_ORDER = HIP_FAMILIES.reduce(function(a, f){ return a.concat(f.codes); }, []);
-function hipTagHtml(code) {
-  return '<div class="hip-tag"><span class="hip-tag__code">HIP ' + code + '</span><span class="hip-tag__name">' + HIP_CATEGORIES[code] + '</span></div>';
-}
 var PP_COLOR = {};
 var SOW_COLOR = {};
 var CHU_COLOR = {};
@@ -882,7 +852,6 @@ function newWEData() {
     id: 'we-'+Date.now(),
     name: '',
     types: [],
-    hipCats: [], // HIP categories picked on the 'Types of work' step; they decide which design steps show
     ppData: {},
     sowLayers: {},
     structures: {fps:[],scs:[]},
@@ -10586,29 +10555,28 @@ var WIZARD_STEPS = [
   { id:'pp_pools',        label:'Existing pools', title:'Identify pre-project pools',       phase:'pp' },
   { id:'pp_pool_details', label:'Pool & riffle details', title:'Pre-project pool & riffle details', phase:'pp' },
   { id:'pp_done',    label:'Pre-project done',  title:'Pre-project complete!',          phase:'pp' },
-  { id:'hip_select', label:'Types of work',     title:'What work does this project include?', phase:'work', section:'hip' },
-  { id:'pc_reach',   label:'Primary channel',  title:'Draw primary channel',           phase:'work', types:['pc'], repeat:'pc', hip:['2f'] },
-  { id:'pc_width',   label:'Channel width',    title:'Enter primary channel width',    phase:'work', types:['pc'], repeat:'pc', hip:['2f'] },
-  { id:'pc_metrics', label:'Metrics', title:'Primary channel metrics',    phase:'work', types:['pc'], repeat:'pc', hip:['2f'] },
-  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', types:['pc'], repeat:'pc', hip:['2g'], needs:['pc_reach','pc_width'] },
-  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',            phase:'work', types:['pc'], repeat:'pc', hip:['2a'], needs:['pc_reach','pc_width'] },
-  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', types:['pc'], repeat:'pc', showFor:['2f'] },
-  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', types:['pc'], repeat:'pc', showFor:['2f'] },
-  { id:'structures', label:'Structures',      title:'Wood structures',                phase:'work', types:['pc'], repeat:'pc', hip:['2d'] },
-  { id:'pc_channel_done', label:'Channel complete', title:'Primary channel complete!', phase:'work', types:['pc'], repeat:'pc', summary:true },
-  { id:'sc_draw',  label:'Secondary channels', title:'Draw secondary channels',   phase:'work', types:['fp'], section:'sc', hip:['2a'] },
-  { id:'sc_wood',  label:'Wood counts',         title:'Secondary channel wood',    phase:'work', types:['fp'], section:'sc', hip:['2d'], onlyWith:['sc_draw'] },
-  { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'], hip:['2d'] },
-  { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'], hip:['2a'] },
-  { id:'fp_grading',     label:'Grading',         title:'Floodplain grading',           phase:'work', types:['fp'], hip:['2a'] },
-  { id:'fp_road',        label:'Road removal',    title:'Road removed/setback',         phase:'work', types:['fp'], hip:['5b'] },
-  { id:'fp_berm',        label:'Berm removal',    title:'Berm/levee removed',           phase:'work', types:['fp'], hip:['2b'] },
-  { id:'fp_revetment',   label:'Revetment removal', title:'Revetment removed',          phase:'work', types:['fp'], hip:['2b'] },
-  { id:'fp_tailings',    label:'Mine tailings',   title:'Mine tailings removed',        phase:'work', types:['fp'], hip:['2a'] },
-  { id:'fp_wetland_enhance', label:'Wetland enhancement', title:'Existing wetland habitat enhanced', phase:'work', types:['fp'], hip:['2a'] },
-  { id:'rr_fencing',  label:'Fencing',           title:'Riparian protection — fencing',      phase:'work', types:['rr'], hip:['9b'] },
-  { id:'rr_planting', label:'Planting & invasive', title:'Riparian planting & regeneration', phase:'work', types:['rr'], hip:['2e','3'] },
-  { id:'rr_totals',   label:'Bank & totals',     title:'Riparian totals',                    phase:'work', types:['rr'], summary:true },
+  { id:'pc_reach',   label:'Primary channel',  title:'Draw primary channel',           phase:'work', types:['pc'], repeat:'pc' },
+  { id:'pc_width',   label:'Channel width',    title:'Enter primary channel width',    phase:'work', types:['pc'], repeat:'pc' },
+  { id:'pc_metrics', label:'Metrics', title:'Primary channel metrics',    phase:'work', types:['pc'], repeat:'pc' },
+  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', types:['pc'], repeat:'pc' },
+  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',            phase:'work', types:['pc'], repeat:'pc' },
+  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', types:['pc'], repeat:'pc' },
+  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', types:['pc'], repeat:'pc' },
+  { id:'structures', label:'Structures',      title:'Wood structures',                phase:'work', types:['pc'], repeat:'pc' },
+  { id:'pc_channel_done', label:'Channel complete', title:'Primary channel complete!', phase:'work', types:['pc'], repeat:'pc' },
+  { id:'sc_draw',  label:'Secondary channels', title:'Draw secondary channels',   phase:'work', types:['fp'], section:'sc' },
+  { id:'sc_wood',  label:'Wood counts',         title:'Secondary channel wood',    phase:'work', types:['fp'], section:'sc' },
+  { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'] },
+  { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'] },
+  { id:'fp_grading',     label:'Grading',         title:'Floodplain grading',           phase:'work', types:['fp'] },
+  { id:'fp_road',        label:'Road removal',    title:'Road removed/setback',         phase:'work', types:['fp'] },
+  { id:'fp_berm',        label:'Berm removal',    title:'Berm/levee removed',           phase:'work', types:['fp'] },
+  { id:'fp_revetment',   label:'Revetment removal', title:'Revetment removed',          phase:'work', types:['fp'] },
+  { id:'fp_tailings',    label:'Mine tailings',   title:'Mine tailings removed',        phase:'work', types:['fp'] },
+  { id:'fp_wetland_enhance', label:'Wetland enhancement', title:'Existing wetland habitat enhanced', phase:'work', types:['fp'] },
+  { id:'rr_fencing',  label:'Fencing',           title:'Riparian protection — fencing',      phase:'work', types:['rr'] },
+  { id:'rr_planting', label:'Planting & invasive', title:'Riparian planting & regeneration', phase:'work', types:['rr'] },
+  { id:'rr_totals',   label:'Bank & totals',     title:'Riparian totals',                    phase:'work', types:['rr'] },
   { id:'done',       label:'Complete',        title:'Design complete!',         phase:'work' }
 ];
 
@@ -10646,7 +10614,6 @@ function wizardStepStatus(we, stepId) {
   if (!we) return 'pending';
   switch(stepId) {
     case 'setup':     return activeWEId ? 'done' : 'pending';
-    case 'hip_select': return (we.hipCats && we.hipCats.length) ? 'done' : 'pending';
     case 'perimeter': return (we.ppData['perimeter'] && we.ppData['perimeter'].layer) ? 'done' : 'pending';
     case 'reach':     return (we.ppData['reach_len'] && we.ppData['reach_len'].layer) ? 'done' : 'pending';
     case 'ch_width': {
@@ -10765,53 +10732,12 @@ function wizardStepStatus(we, stepId) {
 // Steps flagged repeat:'pc' appear once per we.primaryChannels entry — each virtual
 // step instance is tagged with pcId/pcIndex so status/body/autoActivate can resolve
 // the right channel (via we.activePCId, synced by the nav functions below).
-// Which WIZARD_STEPS a work element's picked HIP categories switch on. Pre-project steps,
-// the picker and the final step always show. Otherwise a step shows when:
-//   - one of its hip (or showFor) categories is picked;
-//   - a shown step lists it in `needs` (e.g. gravel volume needs the channel width),
-//     recorded in neededBy so the step can say why it's there;
-//   - it's a `summary` step and another step of its work type shows.
-// `onlyWith` hides a step unless those steps also show (secondary channel wood needs channels).
-function hipStepPlan(we) {
-  var picked = (we && we.hipCats) || [];
-  var hits = function(codes) { return (codes || []).some(function(c){ return picked.indexOf(c) >= 0; }); };
-  var byId = {};
-  WIZARD_STEPS.forEach(function(s){ byId[s.id] = s; });
-  var on = {}, neededBy = {};
-  WIZARD_STEPS.forEach(function(s) {
-    if (s.phase === 'pp' || s.id === 'hip_select' || s.id === 'done') on[s.id] = true;
-    else if (hits(s.hip) || hits(s.showFor)) on[s.id] = true;
-  });
-  WIZARD_STEPS.forEach(function(s) {
-    if (!on[s.id] || !s.needs) return;
-    s.needs.forEach(function(id) {
-      if (!hits(byId[id].hip)) (neededBy[id] = neededBy[id] || []).push(s.label);
-      on[id] = true;
-    });
-  });
-  WIZARD_STEPS.forEach(function(s) {
-    if (on[s.id] && s.onlyWith && !s.onlyWith.every(function(id){ return on[id]; })) on[s.id] = false;
-  });
-  WIZARD_STEPS.forEach(function(s) {
-    if (!s.summary) return;
-    on[s.id] = WIZARD_STEPS.some(function(x){ return !x.summary && on[x.id] && x.types && x.types[0] === s.types[0]; });
-  });
-  return {on: on, neededBy: neededBy};
-}
-
-// Whether any shown design step belongs to a work type; gates that type's export sections.
-function weUsesWorkType(we, type) {
-  var plan = hipStepPlan(we);
-  return WIZARD_STEPS.some(function(s){ return plan.on[s.id] && !s.summary && s.types && s.types.indexOf(type) >= 0; });
-}
-
 function getVisibleSteps() {
   var we = getActiveWE();
-  var plan = hipStepPlan(we);
-  var filtered = WIZARD_STEPS.filter(function(s){ return plan.on[s.id]; }).map(function(s) {
-    var copy = {}; for (var k in s) copy[k] = s[k];
-    if (plan.neededBy[s.id]) copy.neededBy = plan.neededBy[s.id];
-    return copy;
+  var types = we ? we.types : [];
+  var filtered = WIZARD_STEPS.filter(function(s) {
+    if (!s.types) return true; // no type restriction
+    return s.types.some(function(t){ return types.indexOf(t) >= 0; });
   });
   if (!we) return filtered;
   // Repeat steps are a contiguous run in WIZARD_STEPS — expand the WHOLE run per
@@ -10916,8 +10842,6 @@ function renderWizardStep() {
     var sectionKey = null, sectionLabel = null, sectionPhase = (s.phase === 'pp') ? 'pp' : 'work';
     if (s.phase === 'pp') {
       sectionKey = 'pp'; sectionLabel = 'Pre-project';
-    } else if (s.section === 'hip') {
-      sectionKey = 'hip'; sectionLabel = 'Types of work';
     } else if (s.types && s.types.length) {
       sectionKey = s.repeat === 'pc' ? ('pc-' + s.pcIndex) : (s.section || s.types[0]);
       sectionLabel = s.repeat === 'pc' ? 'Primary channel' : (workSectionLabels[sectionKey] || sectionKey); // no number — only ever one channel
@@ -10981,7 +10905,7 @@ function renderWizardStep() {
   var bodyHtml = we ? wizardStepBody(we, step, wizardStep) : '<div class="wz-step-desc">Add a work element to get started.</div>';
   // Milestone/summary screens ("X Complete!") aren't term-heavy — no help box there:
   // pp_done (Pre-Project Done), pc_channel_done (Channel Complete), done (Design Complete).
-  var wzNoHelpSteps = {pp_done:1, hip_select:1, pc_channel_done:1, done:1};
+  var wzNoHelpSteps = {pp_done:1, pc_channel_done:1, done:1};
   if (!wzNoHelpSteps[step.id]) bodyHtml = wzInsertHelpBox(bodyHtml, step.label);
   var footerHtml = wizardStepFooter(we, step, wizardStep);
 
@@ -10998,30 +10922,11 @@ function renderWizardStep() {
   // Sidebar area: step body + footer (covers the expert panel)
   var bodyPanel = document.getElementById('wizard-body-panel');
   if (bodyPanel) {
-    // A picker checkbox change only needs the status line and footer refreshed —
-    // rebuilding the body would reset its scroll position and drop checkbox focus.
-    var keepPicker = wzPickerOnlyRefresh && step.id === 'hip_select' && bodyPanel.querySelector('.wz-hip-status');
-    wzPickerOnlyRefresh = false;
-    if (keepPicker) {
-      bodyPanel.querySelector('.wz-hip-status').outerHTML = hipPickerStatusHtml(we);
-      var pickerFooter = bodyPanel.querySelector('.wz-footer');
-      if (pickerFooter) pickerFooter.innerHTML = footerHtml;
-    } else {
-      bodyPanel.innerHTML = '<div class="wz-body">' + bodyHtml + '</div><div class="wz-footer">' + footerHtml + '</div>';
-    }
+    bodyPanel.innerHTML = '<div class="wz-body">' + bodyHtml + '</div><div class="wz-footer">' + footerHtml + '</div>';
     // esa-select instances above are inserted with no options/value (Lit properties,
     // not attributes) — wire them up now that they're in the DOM.
     if ((step.id === 'pp_done' || step.id === 'perimeter' || step.id === 'reach') && we) fillFishPresence(we);
-    if (keepPicker) {
-      // picker groups already wired and showing the user's selection
-    } else if (step.id === 'hip_select' && we) {
-      bodyPanel.querySelectorAll('esa-checkbox-group.wz-hip-group').forEach(function(grp) {
-        var codes = grp.dataset.codes.split(',');
-        grp.options = codes.map(function(c){ return {label: c + ' · ' + HIP_CATEGORIES[c], value: c}; });
-        grp.value = (we.hipCats || []).filter(function(c){ return codes.indexOf(c) >= 0; });
-        grp.addEventListener('change', setHipCatsFromPicker);
-      });
-    } else if (step.id === 'substrate' && we) {
+    if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
       if (subSel) {
         // "Select" is the placeholder, not an option: a "— Select —" option wrapped
@@ -11073,19 +10978,8 @@ function renderWizardStep() {
 function wizardStepBody(we, step, idx) {
   var h = '<div class="wz-step-num">Step '+(idx+1)+' of '+getVisibleSteps().length+'</div>';
   h += '<div class="wz-step-title">'+step.title+'</div>';
-  var stepHip = (step.hip || []).filter(function(c){ return (we.hipCats || []).indexOf(c) >= 0; });
-  if (stepHip.length) h += '<div class="hip-tags wz-step-hip">' + stepHip.map(hipTagHtml).join('') + '</div>';
-  else if (step.neededBy) h += '<div class="wz-step-hip wz-step-needed">Included because ' + step.neededBy.join(' and ').toLowerCase() + ' ' + (step.neededBy.length > 1 ? 'need' : 'needs') + ' it.</div>';
 
   switch(step.id) {
-    case 'hip_select': {
-      h += '<div class="wz-step-desc">Select the HIP categories of action this project\'s work falls under. The design steps each category needs are added to the workflow on the left.</div>';
-      HIP_FAMILIES.forEach(function(f) {
-        h += '<esa-checkbox-group class="wz-hip-group" size="sm" data-codes="' + f.codes.join(',') + '" label="' + f.name + '"></esa-checkbox-group>';
-      });
-      h += hipPickerStatusHtml(we);
-      break;
-    }
     case 'setup':
       if (!we) {
         h += '<div class="wz-step-desc">Start by giving this work element a name and selecting the type of habitat work you\'ll be doing.</div>';
@@ -12000,7 +11894,7 @@ function wizardStepFooter(we, step, idx) {
   var status = wizardStepStatus(we, step.id);
   var isLast = idx === vis.length - 1;
   // Steps that must be completed before advancing
-  var required  = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right', 'hip_select'];
+  var required  = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right'];
   // Steps where "Skip ›" shows when empty, "Next ›" when something is entered
   var skippable = ['bank_ht', 'substrate', 'pp_wetland', 'pp_pools', 'chu_split', 'structures', 'pc_gravel',
     'fp_structures', 'fp_reach_width', 'fp_grading', 'fp_road', 'fp_berm', 'fp_revetment', 'fp_tailings', 'fp_wetland_enhance',
@@ -12084,26 +11978,6 @@ function confirmLeaveDrawInProgress() {
     return confirm('Your edit on this step is still in progress. Leaving now will save it as currently shown — continue?');
   }
   return confirm('You have an unfinished drawing on this step. Leaving now will discard it — continue?');
-}
-
-// Rebuilds the active work element's picked categories from every picker group, in
-// handbook order, then re-renders so the stepper picks up the new step list.
-var wzPickerOnlyRefresh = false;
-function setHipCatsFromPicker() {
-  var we = getActiveWE(); if (!we) return;
-  var picked = [];
-  document.querySelectorAll('esa-checkbox-group.wz-hip-group').forEach(function(grp){ picked = picked.concat(grp.value || []); });
-  we.hipCats = HIP_ORDER.filter(function(c){ return picked.indexOf(c) >= 0; });
-  wzPickerOnlyRefresh = true;
-  renderWizardStep();
-}
-
-// "N categories selected · M design steps", or a prompt to pick one.
-function hipPickerStatusHtml(we) {
-  var nPicked = (we.hipCats || []).length;
-  var nDesign = getVisibleSteps().filter(function(s){ return s.phase === 'work' && s.id !== 'hip_select' && s.id !== 'done'; }).length;
-  if (nPicked) return '<div class="wz-status done wz-hip-status">&#10003; ' + nPicked + ' ' + (nPicked > 1 ? 'categories' : 'category') + ' selected · ' + nDesign + ' design steps</div>';
-  return '<div class="wz-status pending wz-hip-status">&#9654; Select at least one category to continue.</div>';
 }
 
 function wizardNext() {
@@ -12756,14 +12630,6 @@ function refitSOWMiniMaps() {
   });
 }
 
-// One line per HIP category an export section's metrics fall under.
-// Only the categories picked on the 'Types of work' step are listed.
-var sowHipPicked = [];
-function sowHipLine(codes) {
-  var shown = HIP_ORDER.filter(function(c){ return codes.indexOf(c) >= 0 && sowHipPicked.indexOf(c) >= 0; });
-  return shown.length ? '<div class="hip-tags sow-hip">' + shown.map(hipTagHtml).join('') + '</div>' : '';
-}
-
 function openSOW() {
   if(!workElements.length){alert('No work elements to export.');return;}
   clearSOWMiniMaps(); // destroy any preview maps from a previous export before their containers are overwritten below
@@ -12772,8 +12638,6 @@ function openSOW() {
   var h='<h3>Contract information</h3><dl class="smeta"><dt>Contract #</dt><dd>84051 REL 50</dd><dt>COR</dt><dd>Virginia Preiss</dd><dt>FY</dt><dd>2026</dd><dt>Date</dt><dd>'+today+'</dd></dl>';
 
   workElements.forEach(function(we,idx) {
-    sowHipPicked = we.hipCats || [];
-    h += '<h3>HIP categories of action</h3>' + (sowHipPicked.length ? sowHipLine(sowHipPicked) : '<div class="sow-hip">None selected</div>');
     // WE header/work-types line hidden for now — kept for easy restore.
     // h+='<h2>WE '+(idx+1)+': '+we.name+'</h2>';
     // h+='<div style="font-size:11px;color:#5ddba5;margin-bottom:8px">Work types: '+we.types.map(function(t){return TYPE_LABELS[t];}).join(', ')+'</div>';
@@ -12867,20 +12731,17 @@ function openSOW() {
     // (Note: fmtIn reads from DOM, which reflects the currently rendered WE)
     // We'll use we.sowLayers directly for layer values
 
-    if(weUsesWorkType(we,'pc')) {
+    if(we.types.indexOf('pc')>=0) {
       var savedActivePCIdForExport = we.activePCId;
       we.primaryChannels.forEach(function(pc, pcIdx) {
         we.activePCId = pc.id; // so pcChannelWidthFt()/avgWidths() resolve this channel
         var pcLabel = we.primaryChannels.length > 1 ? pc.name : 'Primary channel';
-        // Wood structures table only when the Wood structures step is switched on (HIP 2d).
-        if (hipStepPlan(we).on['structures']) {
-        h+='<h3>'+pcLabel+' — Wood structures</h3>'+sowHipLine(['2d'])+'<table><thead><tr><th>Type</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
+        h+='<h3>'+pcLabel+' — Wood structures</h3>'+'<table><thead><tr><th>Type</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
         var anyS=false, pcTotalLarge=0, pcTotalSmall=0;
         ['cms','mcs','css'].forEach(function(t){pc.structures[t].forEach(function(s){anyS=true;pcTotalLarge+=+s.large||0;pcTotalSmall+=+s.small||0;h+='<tr><td>'+STRUCT_LABEL[t]+'</td><td>'+s.desc+'</td><td>'+(s.large||0)+'</td><td>'+(s.small||0)+'</td></tr>';});});
         if(!anyS)h+='<tr><td colspan="4" style="color:#aab8c8;font-style:italic">None entered</td></tr>';
         else h+='<tr style="font-weight:700"><td colspan="2">Total individual large/small logs</td><td>'+pcTotalLarge+'</td><td>'+pcTotalSmall+'</td></tr>';
         h+='</tbody></table>';
-        }
         // ── Channel Habitat Units ──────────────────────────────────────────────
         var chuR=pc.chuUnits?pc.chuUnits.filter(function(u){return u.type==='riffle';}):[];
         var chuP=pc.chuUnits?pc.chuUnits.filter(function(u){return u.type==='pool';}):[];
@@ -12931,7 +12792,7 @@ function openSOW() {
         }
 
         // ── Complexity Metrics ──
-        h+='<h3>'+pcLabel+' — Complexity metrics</h3>'+sowHipLine(['2f','2g','2a'])+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
+        h+='<h3>'+pcLabel+' — Complexity metrics</h3>'+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
         var pcRchSL = pc.sowLayers['pc-reach'];
         var pcRchFt2 = pcRchSL && pcRchSL.valueM ? Math.round(pcRchSL.valueM*3.28084).toLocaleString()+' ft' : '—';
         // Valley length from pc-reach endpoints
@@ -12987,7 +12848,7 @@ function openSOW() {
       we.activePCId = savedActivePCIdForExport;
     }
 
-    if(weUsesWorkType(we,'fp')) {
+    if(we.types.indexOf('fp')>=0) {
       var sl=we.sowLayers;
       function wFt2(id){var l=sl[id];return l?Math.round(l.valueM*3.28084).toLocaleString()+' ft':'—';}
       function wMi2(id){var l=sl[id];return l?(l.valueM*0.000621371).toFixed(3)+' mi':'—';}
@@ -13002,7 +12863,7 @@ function openSOW() {
       // (log placement, grading, road/berm/revetment removal, connectivity, wetland
       // enhancement), the counterpart to the "Pre-Project Conditions" header above,
       // not a general/neutral "Floodplain" label.
-      h+='<h3>New floodplain and secondary channels</h3>'+sowHipLine(['2a','2b','2d','5b'])+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
+      h+='<h3>New floodplain and secondary channels</h3>'+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
       h+='<tr><td>Floodplain large-log placement area</td><td>measured</td><td>'+wAc2('fp-logs-area')+'</td></tr>';
       h+='<tr><td># Large logs placed</td><td>entered</td><td>'+wVal2('fp-large-logs')+'</td></tr>';
       ['fps','scs'].forEach(function(t){
@@ -13032,7 +12893,7 @@ function openSOW() {
       h+='</tbody></table>';
       // ── Secondary Channels ─────────────────────────────────────────────────
       if (we.scReaches && we.scReaches.length > 0) {
-        h += '<h3>Secondary channels</h3>'+sowHipLine(['2a','2d']);
+        h += '<h3>Secondary channels</h3>';
         h += '<table class="sow-table"><thead><tr><th>Channel</th><th>Length</th><th>Width</th><th>Flow type</th><th>Area (ac)</th></tr></thead><tbody>';
         var totalScAc = 0;
         we.scReaches.forEach(function(r, i) {
@@ -13062,13 +12923,13 @@ function openSOW() {
       }
     }
 
-    if(weUsesWorkType(we,'rr')) {
+    if(we.types.indexOf('rr')>=0) {
       var sl=we.sowLayers;
       function wFt3(id){var l=sl[id];return l?Math.round(l.valueM*3.28084).toLocaleString()+' ft':'—';}
       function wMi3(id){var l=sl[id];return l?(l.valueM*0.000621371).toFixed(3)+' mi':'—';}
       function wAc3(id){var l=sl[id];return l?l.acres.toFixed(2)+' acres':'—';}
       function wVal3(id){var l=sl[id];return (l&&l.value!==undefined&&l.value!=='')?l.value:'—';}
-      h+='<h3>Riparian restoration</h3>'+sowHipLine(['2e','3','9b'])+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
+      h+='<h3>Riparian restoration</h3>'+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
       h+='<tr><td>Miles fence installed</td><td>measured</td><td>'+wMi3('rr-fence')+'</td></tr>';
       h+='<tr><td>Floodplain protected by fence</td><td>measured</td><td>'+wAc3('rr-fence-area')+'</td></tr>';
       h+='<tr><td># Plants installed</td><td>entered</td><td>'+wVal3('rr-plants')+'</td></tr>';
