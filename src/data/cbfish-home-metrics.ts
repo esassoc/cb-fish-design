@@ -293,18 +293,19 @@ export const filterToken = (kind: 'program' | 'state', value: string) =>
     (contracts that started before FY 2011 use the FY 2011 list).
     The four largest categories get a block, titled with the official accrual
     category name; the smaller ones are listed in PROGRAM_SPENDING_OTHER.
-    `budget` sizes the block; `pct` and `amount` are its labels; `tip` is its
-    hover tooltip; the work elements fill its side panel. */
+    `budget` sizes the block; `pct` is its label; `tip` is its hover tooltip;
+    the work elements fill its side panel (shown as each one's share of the
+    block). */
 type SpendingWe = { id: string; name: string; amount: string };
 export const PROGRAM_SPENDING: {
   /** the official CBFish accrual category name, exactly */
-  name: string; headline: string; tip: string; pct: number; amount: string; budget: number; motif: string;
+  name: string; headline: string; tip: string; pct: number; budget: number; motif: string;
   workElements: SpendingWe[];
 }[] = [
   {
     name: 'RM&E', headline: 'Collecting field data, tagging fish and analyzing how populations respond.',
     tip: 'Field data collection, analysis, fish tagging, monitoring equipment, study design and published research.',
-    pct: 29, amount: '$1.46B', budget: 1_464_890_611, motif: 'chart',
+    pct: 29, budget: 1_464_890_611, motif: 'chart',
     workElements: [
       { id: '157', name: 'Collect/Generate/Validate Field and Lab Data', amount: '$922.7M' },
       { id: '162', name: 'Analyze/Interpret Data', amount: '$260.1M' },
@@ -317,7 +318,7 @@ export const PROGRAM_SPENDING: {
   {
     name: 'Coordination', headline: 'Managing and administering projects and coordinating work across the basin.',
     tip: 'Mostly project management and administration (64%), plus basin-wide and watershed coordination and project selection.',
-    pct: 13, amount: '$662M', budget: 661_807_827, motif: 'people',
+    pct: 13, budget: 661_807_827, motif: 'people',
     workElements: [
       { id: '119', name: 'Manage and Administer Projects', amount: '$424.8M' },
       { id: '189', name: 'Coordination – Columbia Basinwide', amount: '$104.4M' },
@@ -329,7 +330,7 @@ export const PROGRAM_SPENDING: {
   {
     name: 'Habitat Improvement', headline: 'Restoring streams, side channels and floodplains where fish spawn and rear.',
     tip: 'Restoring floodplains, channels, wetlands and streamside vegetation, plus fencing, road work, land leases and pre-acquisition costs.',
-    pct: 12, amount: '$619M', budget: 619_017_282, motif: 'river',
+    pct: 12, budget: 619_017_282, motif: 'river',
     workElements: [
       { id: '29', name: 'Increase Aquatic and/or Floodplain Complexity', amount: '$203.0M' },
       { id: '30', name: 'Realign, Connect, and/or Create Channel', amount: '$72.4M' },
@@ -361,7 +362,7 @@ export const PROGRAM_SPENDING: {
   {
     name: 'Hatchery O&M', headline: 'Running hatcheries that raise and release fish to rebuild runs.',
     tip: 'Running and maintaining hatcheries. Hatchery construction ($187.5M) is counted under Construction.',
-    pct: 11, amount: '$565M', budget: 564_932_607, motif: 'fish',
+    pct: 11, budget: 564_932_607, motif: 'fish',
     workElements: [
       { id: '176', name: 'Produce Hatchery Fish', amount: '$319.6M' },
       { id: '61', name: 'Maintain Artificial Production Facility/Infrastructure', amount: '$147.2M' },
