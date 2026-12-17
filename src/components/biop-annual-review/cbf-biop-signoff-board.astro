@@ -1,0 +1,200 @@
+---
+// cbf-biop-signoff-board — sign-off by MPG, the spine of the review workflow.
+//
+// The unit of sign-off is one HAL's share of one MPG: the WSE metrics on the
+// contracts where they are the contract HAL that count toward that MPG. A
+// share is ready once every metric in it is confirmed or corrected and none is
+// waiting on follow-up; the HAL then signs it off. The coordinator sees every
+// share (progress by HAL), can nudge a HAL, and generates the NOAA report when
+// every share is signed off.
+//
+// Every HAL x MPG pair is rendered on the server; the client shows the pairs
+// that currently have metrics (a coordinator assigning an unassigned contract
+// can create a new one), fills the counts, and wires the actions.
+//
+// bcn-lego-checked: the board is esa-card; progress is esa-progress-bar;
+// status is esa-badge (one per state, toggled); actions are esa-button. Each
+// row is a four-column grid (who, progress, status, actions) with fixed
+// tracks, so the columns line up down the board whichever buttons a row
+// shows; .stack / .cluster inside. No esa-* lego is a sign-off list, so this
+// component is its reusable home.
+import EsaCard from '@esa/ecology/esa-card.astro';
+import EsaProgressBar from '@esa/ecology/esa-progress-bar.astro';
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import { MPGS, HALS } from '../../data/biop-annual-review.mjs';
+
+const pairs = MPGS.flatMap((m) => HALS.map((h) => ({ mpg: m, hal: h })));
+---
+<div data-biop-signoff>
+<EsaCard title="Sign-off by MPG" subtitle="Each HAL signs off their share of an MPG once every metric in it is confirmed or corrected.">
+  <ul class="cbf-biop-signoff stack" data-gap="none" role="list">
+    {pairs.map(({ mpg, hal }) => (
+      <li class="cbf-biop-signoff__row" data-pair={`${hal.key}|${mpg.key}`} data-hal={hal.key} data-mpg={mpg.key} hidden>
+        <div class="stack cbf-biop-signoff__who" data-gap="3xs">
+          <span class="typography-label-lg">{mpg.short}</span>
+          <span class="typography-body-sm cbf-biop-signoff__muted">{hal.name} · <span data-flags></span></span>
+        </div>
+        <div class="cbf-biop-signoff__progress" data-progress>
+          <EsaProgressBar value={0} size="sm" label="Reviewed" />
+        </div>
+        <div class="cbf-biop-signoff__status" data-status>
+          <span data-state="signed"><EsaBadge value="Signed off" variant="success" size="sm" /></span>
+          <span data-state="ready"><EsaBadge value="Ready to sign off" variant="info" size="sm" /></span>
+          <span data-state="review"><EsaBadge value="In review" variant="neutral" size="sm" /></span>
+          <span class="typography-body-sm cbf-biop-signoff__muted" data-signed-line></span>
+        </div>
+        <div class="cluster cbf-biop-signoff__actions" data-gap="xs">
+          <EsaButton size="sm" variant="primary" data-act="signoff">Sign off</EsaButton>
+          <EsaButton size="sm" variant="secondary" appearance="outline" data-act="reopen">Reopen</EsaButton>
+          <EsaButton size="sm" variant="secondary" appearance="outline" data-act="open" href="#">Open</EsaButton>
+          <EsaButton size="sm" variant="secondary" appearance="ghost" data-act="remind">Remind</EsaButton>
+        </div>
+      </li>
+    ))}
+  </ul>
+  <p class="typography-body-md cbf-biop-signoff__muted" data-empty hidden>No contracts are assigned to you this year.</p>
+</EsaCard>
+</div>
+
+<style>
+  .cbf-biop-signoff {
+    margin: 0;
+    padding: 0;
+  }
+  /* Fixed tracks, so progress, status and actions line up row to row even
+     when a row has no Remind button or carries a signed-off line. */
+  .cbf-biop-signoff__row {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) 12rem 14rem 13rem;
+    column-gap: var(--spacing-600);
+    row-gap: var(--spacing-200);
+    align-items: center;
+    padding-block: var(--spacing-300);
+    border-top: 1px solid var(--color-border-default);
+  }
+  /* Narrower: who on its own line, the other three under it. */
+  @media (max-width: 64rem) {
+    .cbf-biop-signoff__row {
+      grid-template-columns: 12rem minmax(10rem, 1fr) auto;
+    }
+    .cbf-biop-signoff__who {
+      grid-column: 1 / -1;
+    }
+  }
+  .cbf-biop-signoff__row:first-of-type {
+    border-top: 0;
+  }
+  .cbf-biop-signoff__row[hidden] {
+    display: none;
+  }
+  .cbf-biop-signoff__who {
+    min-width: 0;
+  }
+  .cbf-biop-signoff__status {
+    display: grid;
+    gap: var(--spacing-100);
+    justify-items: start;
+  }
+  /* Start-aligned, so Open sits in the same place whether or not Remind follows. */
+  .cbf-biop-signoff__actions {
+    justify-content: flex-start;
+  }
+  .cbf-biop-signoff__muted {
+    margin: 0;
+    color: var(--color-content-default-secondary);
+  }
+  [data-state][hidden],
+  [data-act][hidden] {
+    display: none;
+  }
+</style>
+
+<script>
+  import { reviewRows, loadState, updateState, onReviewChange, currentLens, currentFy, signoffKey, actingAs, today, toast } from '../../lib/biop-review';
+  import { MPGS, halName } from '../../data/biop-annual-review.mjs';
+  import { withBase } from '../../lib/base';
+  import { setButtonDisabled } from './biop-grid';
+
+  const card = document.querySelector<HTMLElement>('[data-biop-signoff]');
+  if (card) {
+    const rowsEls = [...card.querySelectorAll<HTMLElement>('[data-pair]')];
+    const empty = card.querySelector<HTMLElement>('[data-empty]');
+
+    const render = () => {
+      const state = loadState();
+      const lens = currentLens();
+      const all = reviewRows(state, null);
+      let shown = 0;
+      for (const el of rowsEls) {
+        const { hal, mpg } = el.dataset as { hal: string; mpg: string };
+        const pair = signoffKey(hal, mpg);
+        const rows = all.filter((r) => r.hal === hal && r.mpgs.includes(mpg));
+        const visible = rows.length > 0 && (lens === 'all' || lens === hal);
+        el.hidden = !visible;
+        if (!visible) continue;
+        shown += 1;
+        const done = rows.filter((r) => r.status === 'confirmed' || r.edited).length;
+        const followUp = rows.filter((r) => r.status === 'follow-up').length;
+        const flagged = rows.filter((r) => r.flags.length && r.status !== 'confirmed' && !r.edited).length;
+        const pct = Math.round((done / rows.length) * 100);
+        const signed = state.signoffs[pair];
+        const ready = !signed && done === rows.length && followUp === 0;
+
+        const bar = el.querySelector<HTMLElement>('.esa-progress-bar');
+        bar?.setAttribute('aria-valuenow', String(pct));
+        const fill = el.querySelector<HTMLElement>('.esa-progress-bar__fill');
+        if (fill) fill.style.width = `${pct}%`;
+        const val = el.querySelector('.esa-progress-bar__value');
+        if (val) val.textContent = `${pct}%`;
+        const lbl = el.querySelector('.esa-progress-bar__label');
+        if (lbl) lbl.textContent = `${done} of ${rows.length} reviewed`;
+
+        const flagsEl = el.querySelector('[data-flags]');
+        if (flagsEl) {
+          flagsEl.textContent = [flagged ? `${flagged} flagged` : 'nothing flagged', followUp ? `${followUp} awaiting follow-up` : '']
+            .filter(Boolean)
+            .join(', ');
+        }
+        el.querySelectorAll<HTMLElement>('[data-state]').forEach((s) => {
+          s.hidden = s.dataset.state !== (signed ? 'signed' : ready ? 'ready' : 'review');
+        });
+        const line = el.querySelector('[data-signed-line]');
+        if (line) line.textContent = signed ? `${signed.at} by ${signed.by}` : '';
+
+        const isOwner = lens === hal;
+        const act = (k: string) => el.querySelector<HTMLElement>(`[data-act="${k}"]`)!;
+        act('signoff').hidden = !isOwner || !!signed;
+        setButtonDisabled(act('signoff'), !ready);
+        act('signoff').title = ready ? '' : 'Confirm or correct every metric first';
+        act('reopen').hidden = !isOwner || !signed;
+        act('remind').hidden = lens !== 'all' || !!signed || hal === 'hale';
+        const open = act('open');
+        open.hidden = !!signed && !isOwner;
+        open.setAttribute('href', withBase(`/biop-annual-review/metrics?mpg=${mpg}&report=${currentFy()}`));
+      }
+      if (empty) empty.hidden = shown > 0;
+    };
+
+    card.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      const row = btn?.closest<HTMLElement>('[data-pair]');
+      if (!btn || !row || btn.hasAttribute('disabled')) return;
+      const { hal, mpg } = row.dataset as { hal: string; mpg: string };
+      const pair = signoffKey(hal, mpg);
+      const mpgName = MPGS.find((m) => m.key === mpg)?.short ?? mpg;
+      if (btn.dataset.act === 'signoff') {
+        updateState((s) => { s.signoffs[pair] = { by: actingAs(), at: today() }; });
+        toast(`Signed off ${mpgName} for the FY${currentFy()} report.`);
+      } else if (btn.dataset.act === 'reopen') {
+        updateState((s) => { delete s.signoffs[pair]; });
+        toast(`Reopened ${mpgName} for review.`, 'info');
+      } else if (btn.dataset.act === 'remind') {
+        toast(`Reminder sent to ${halName(hal)} about ${mpgName}.`, 'info');
+      }
+    });
+
+    render();
+    onReviewChange(render);
+  }
+</script>

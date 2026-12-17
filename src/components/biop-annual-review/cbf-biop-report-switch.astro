@@ -1,0 +1,113 @@
+---
+// cbf-biop-report-switch — which submission of this cycle's annual report is
+// being reviewed. Each report to NOAA carries two: a DRAFT of the fiscal year
+// just ended (FY2026) and the FINAL of the year before (FY2025), which
+// replaces the draft NOAA got a year ago. The coordinator preps both, HALs
+// review both, and each is signed off and generated on its own.
+//
+// Product UI, not a prototype lens: in CBFish the reviewer really does move
+// between the two, so it sits on the page, not in the prototype strip.
+//
+// HOW IT WORKS: like cbf-lens-switch, `<html data-cbf-biop-report="2026">`,
+// set by an inline script at parse time so a reload never flashes the other
+// report. `?report=2025` in the URL wins on load and is rewritten on switch;
+// the choice is remembered in sessionStorage. Fires `cbf-biop-report:change`
+// on document, detail { fy }, which lib/biop-review's onReviewChange hears.
+//
+// bcn-lego-checked: the control is esa-button-toggle (two options that should
+// both stay on screen); text uses type-role classes; layout is .cluster.
+// cbf-lens-switch is the same mechanism but is documented as prototype-only
+// chrome, so it isn't reused for real product UI here.
+import '@esa/tokens/layouts.css';
+import { REPORTS, REPORT_KEY, REPORT_YEAR, NOAA_DUE } from '../../data/biop-annual-review.mjs';
+
+interface Props {
+  /** Shown under the control, e.g. what switching changes on this page. */
+  note?: string;
+}
+const { note } = Astro.props;
+const fys = REPORTS.map((r) => String(r.fy));
+const initial = fys[0];
+---
+<script is:inline define:vars={{ fys, initial, REPORT_KEY }}>
+  (() => {
+    let v = initial;
+    try {
+      const q = new URL(window.location.href).searchParams.get('report');
+      const stored = window.sessionStorage?.getItem(REPORT_KEY);
+      v = fys.includes(q) ? q : fys.includes(stored) ? stored : initial;
+    } catch {
+      /* no storage — the draft still shows */
+    }
+    document.documentElement.setAttribute('data-cbf-biop-report', v);
+  })();
+</script>
+
+<section class="cbf-biop-report-switch cluster" data-gap="lg" aria-label="Report being reviewed" data-biop-report-switch data-reports={JSON.stringify(REPORTS)}>
+  <esa-button-toggle size="sm" label={`${REPORT_YEAR} report to NOAA`} data-report-control></esa-button-toggle>
+  <div class="stack cbf-biop-report-switch__text" data-gap="3xs">
+    <p class="typography-body-md cbf-biop-report-switch__lede" data-report-lede></p>
+    <p class="typography-body-sm cbf-biop-report-switch__note">
+      Both go to NOAA by {NOAA_DUE}.{note && ` ${note}`}
+    </p>
+  </div>
+</section>
+
+<style>
+  .cbf-biop-report-switch {
+    --align: flex-end;
+  }
+  .cbf-biop-report-switch__text {
+    flex: 1 1 20rem;
+  }
+  .cbf-biop-report-switch__lede,
+  .cbf-biop-report-switch__note {
+    margin: 0;
+  }
+  .cbf-biop-report-switch__note {
+    color: var(--color-content-default-secondary);
+  }
+</style>
+
+<script>
+  import '@esa/ecology/esa-button-toggle';
+
+  type Report = { fy: number; label: string; lede: string };
+  const KEY = 'cbf-biop-report';
+
+  document.querySelectorAll<HTMLElement>('[data-biop-report-switch]').forEach((root) => {
+    const reports: Report[] = JSON.parse(root.dataset.reports || '[]');
+    const control = root.querySelector<HTMLElement & { options: unknown[]; value: string }>('[data-report-control]');
+    const lede = root.querySelector<HTMLElement>('[data-report-lede]');
+    const current = () => document.documentElement.getAttribute('data-cbf-biop-report') ?? String(reports[0].fy);
+
+    if (control) {
+      control.options = reports.map((r) => ({ label: r.label, value: String(r.fy) }));
+      control.value = current();
+    }
+
+    const apply = (fy: string, switched = false) => {
+      document.documentElement.setAttribute('data-cbf-biop-report', fy);
+      try {
+        window.sessionStorage?.setItem(KEY, fy);
+      } catch {
+        /* ignore */
+      }
+      if (switched) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('report', fy);
+        history.replaceState(history.state, '', url);
+      }
+      if (lede) lede.textContent = reports.find((r) => String(r.fy) === fy)?.lede ?? '';
+      document.dispatchEvent(new CustomEvent('cbf-biop-report:change', { detail: { fy: Number(fy), switched } }));
+    };
+
+    root.addEventListener('change', (e: Event) => {
+      const el = e.target as HTMLElement & { value?: string };
+      if (el !== control || !el.value) return;
+      apply(el.value, true);
+    });
+
+    apply(current());
+  });
+</script>

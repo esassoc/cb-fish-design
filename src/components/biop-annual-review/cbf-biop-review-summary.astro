@@ -1,0 +1,126 @@
+---
+// cbf-biop-review-summary — the status strip at the top of the BiOp annual
+// review dashboard, the review's counterpart of the COR dashboard's invoice
+// status strip (cbf-invoice-queue-metrics). Each stat answers "how much is
+// left, and of what kind" for whoever the lens says is reviewing:
+//   1. Not reviewed           — WSE metrics nobody has confirmed yet.
+//   2. Missing actuals        — completed WSEs reporting no actual, still open.
+//   3. Far from planned       — actual under half or over double planned.
+//   4. Outside expected range — larger than any WSE of its kind has reported;
+//                               nearly always a units or decimal slip.
+//   5. Changed since draft    — final year only: differs from what NOAA got
+//                               in the draft, or wasn't in it.
+//   5. Nearby work            — draft year only: WSEs just outside a
+//                               population boundary, undecided.
+//   6. No contract HAL        — coordinator only: contracts nobody reviews yet.
+// A flagged row stops counting once it is confirmed or corrected.
+//
+// Server render shows the seed; the client script recounts from the stored
+// review state on load, on every change, and on every lens or report switch
+// (cbf-biop-report-switch: this cycle's FY2026 draft or FY2025 final).
+//
+// bcn-lego-checked: esa-stat is the single-metric lego, laid out in a .cluster
+// row exactly like cbf-invoice-queue-metrics; danger tint via esa-stat's public
+// --stat-value-color. Links out are esa-button rendered as links.
+import EsaStat from '@esa/ecology/esa-stat.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import { withBase } from '../../lib/base';
+import { HAL_SIGNOFF_DUE, DATA_AS_OF } from '../../data/biop-annual-review.mjs';
+
+const stats = [
+  { key: 'unreviewed', label: 'Not reviewed', sub: 'WSE metrics to confirm' },
+  { key: 'missing', label: 'Missing actuals', sub: 'Completed, nothing reported', alarm: true },
+  { key: 'variance', label: 'Far from planned', sub: 'Under half or over double' },
+  { key: 'range', label: 'Outside expected range', sub: 'Likely a units or decimal slip', alarm: true },
+  { key: 'changed', label: 'Changed since draft', sub: 'Since NOAA got the draft', only: 'final' },
+  { key: 'nearby', label: 'Nearby work', sub: 'Just outside a population', only: 'draft' },
+  { key: 'nohal', label: 'No contract HAL', sub: 'Contracts nobody reviews', coordinator: true },
+];
+---
+<section class="cbf-biop-summary stack" data-gap="md" aria-label="Review status summary" data-biop-summary>
+  <div class="repel cbf-biop-summary__head">
+    <p class="typography-body-md cbf-biop-summary__dates">
+      <span data-summary-report></span> WSEs. HAL sign-off due <strong>{HAL_SIGNOFF_DUE}</strong>. Data as of {DATA_AS_OF}.
+    </p>
+    <EsaButton href={withBase('/biop-annual-review/metrics')} variant="primary" size="sm" iconRight="arrow-right">Review metrics</EsaButton>
+  </div>
+  <div class="cluster cbf-biop-summary__row" data-gap="xl">
+    {stats.map((s) => (
+      <div
+        class:list={['cbf-biop-summary__stat', s.alarm && 'cbf-biop-summary__stat--alarm', s.coordinator && 'cbf-biop-summary__stat--coordinator']}
+        data-stat={s.key}
+        data-only={s.only}
+      >
+        <EsaStat value="–" label={s.label} sub={s.sub} />
+      </div>
+    ))}
+  </div>
+</section>
+
+<style>
+  .cbf-biop-summary {
+    padding-bottom: var(--spacing-500);
+    border-bottom: 1px solid var(--color-border-default);
+  }
+  .cbf-biop-summary__head {
+    --align: center;
+  }
+  .cbf-biop-summary__dates {
+    margin: 0;
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-biop-summary__row {
+    --align: flex-start;
+    row-gap: var(--spacing-400);
+  }
+  /* A non-zero alarm count reads danger; zero stays neutral (set by the script). */
+  .cbf-biop-summary__stat--alarm[data-hot] {
+    --stat-value-color: var(--color-background-utility-danger, #b42318);
+  }
+  .cbf-biop-summary__stat[hidden] {
+    display: none;
+  }
+  /* Unassigned contracts are the coordinator's problem only. */
+  :global(html:not([data-cbf-biop-hal='all'])) .cbf-biop-summary__stat--coordinator {
+    display: none;
+  }
+</style>
+
+<script>
+  import { reviewRows, loadState, onReviewChange, currentLens, currentFy } from '../../lib/biop-review';
+  import { NEARBY_WORK, CONTRACTS, contractByKey, reportByFy } from '../../data/biop-annual-review.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-biop-summary]');
+  if (root) {
+    const set = (key: string, n: number) => {
+      const el = root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
+      if (!el) return;
+      const v = el.querySelector('.esa-stat__value');
+      if (v) v.textContent = String(n);
+      el.toggleAttribute('data-hot', n > 0);
+    };
+    const render = () => {
+      const state = loadState();
+      const lens = currentLens();
+      const rows = reviewRows(state, lens);
+      const report = reportByFy(currentFy());
+      root.querySelectorAll<HTMLElement>('[data-only]').forEach((el) => { el.hidden = el.dataset.only !== report.kind; });
+      const label = root.querySelector('[data-summary-report]');
+      if (label) label.textContent = report.label;
+      const open = rows.filter((r) => r.status !== 'confirmed' && !r.edited);
+      set('unreviewed', rows.filter((r) => r.status === 'unreviewed').length);
+      set('missing', open.filter((r) => r.flags.includes('missing')).length);
+      set('variance', open.filter((r) => r.flags.includes('variance')).length);
+      set('range', open.filter((r) => r.flags.includes('range')).length);
+      set('changed', open.filter((r) => r.flags.includes('changed')).length);
+      const halOf = (contract: string) => (contract in state.hal ? state.hal[contract] : contractByKey(contract).hal);
+      set(
+        'nearby',
+        NEARBY_WORK.filter((n) => (lens === 'all' || halOf(n.contract) === lens) && !(state.nearby[n.id] && state.nearby[n.id] !== 'open')).length,
+      );
+      set('nohal', CONTRACTS.filter((c) => !halOf(c.key)).length);
+    };
+    render();
+    onReviewChange(render);
+  }
+</script>

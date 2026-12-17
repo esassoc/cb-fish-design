@@ -1,0 +1,172 @@
+---
+// cbf-biop-nearby-grid — work that nearly counts. The annual report counts a
+// WSE only when its FIRST worksite falls inside a BiOp population's boundary,
+// so the export never shows the WSEs just outside one. This lists FY WSEs with
+// BiOp measures whose first worksite is outside every population, within 15 km
+// of one, with what they would add if they counted.
+//
+// The most common fix is mechanical: the WSE has other worksites that ARE
+// inside, and the outside one just happens to be listed first ("Worksites
+// inside" says so). The reviewer decides per WSE:
+//   - Fix worksite order  — ask the COR to put an inside worksite first;
+//   - Count it            — a coordinator exception (only the coordinator);
+//   - Does not count      — it is genuinely outside the population.
+// Decisions are kept with the review; WSEs marked "Count it" are added to the
+// NOAA report and the measure charts.
+//
+// Above the grid: what the open and counted WSEs would add, per measure.
+//
+// bcn-lego-checked: ecology has no table/grid lego — AG Grid via wireDataGrid,
+// with its select cell editor for the decision (as in the RM&E grid).
+// Totals are esa-stat in a .cluster row; search is cbf-search-field; the info
+// banner is esa-alert-box.
+import CbfSearchField from '../search/cbf-search-field.astro';
+import EsaStat from '@esa/ecology/esa-stat.astro';
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import '../shared/cbf-data-grid-chrome.css';
+import { MEASURES } from '../../data/biop-annual-review.mjs';
+---
+<section class="cbf-biop-nearby stack" data-gap="lg" data-biop-nearby>
+  <EsaAlertBox variant="info" title="Why these are not in the report">
+    The report uses a WSE's first worksite to place it in a population. These WSEs were completed this year and carry BiOp measures, but their first worksite is outside every population boundary, within 15 km of one. Where another worksite is inside, fixing the worksite order is usually all it takes.
+  </EsaAlertBox>
+
+  <div class="stack" data-gap="xs">
+    <h2 class="typography-heading-md cbf-biop-nearby__title">What these would add</h2>
+    <p class="typography-body-sm cbf-biop-nearby__muted">Actuals of the WSEs not yet ruled out, in your review.</p>
+    <div class="cluster cbf-biop-nearby__stats" data-gap="xl">
+      {MEASURES.map((m) => (
+        <div data-add={m.id}><EsaStat value="–" label={m.name} sub={m.unit} /></div>
+      ))}
+    </div>
+  </div>
+
+  <div class="stack" data-gap="md">
+    <header class="cbf-data-grid__header repel">
+      <span class="typography-meta cbf-data-grid__count-label">Double-click Decision to decide a WSE.</span>
+      <div class="cbf-data-grid__search">
+        <CbfSearchField placeholder="Search WSE, contract or population…" iconSize={18} data-nearby-search aria-label="Search nearby work" />
+      </div>
+    </header>
+    <div class="cbf-data-grid__grid" data-nearby-grid></div>
+    <footer class="cbf-data-grid__footer repel">
+      <span class="typography-meta" data-nearby-count></span>
+      <EsaButton variant="chrome" iconOnly icon="download" label="Download CSV" size="sm" data-nearby-csv />
+    </footer>
+  </div>
+  <script type="application/json" data-nearby-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-nearby__title {
+    margin: 0;
+  }
+  .cbf-biop-nearby__muted {
+    margin: 0;
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-biop-nearby__stats {
+    --align: flex-start;
+    row-gap: var(--spacing-400);
+  }
+  .cbf-data-grid__grid :global(.cbf-biop-editable) {
+    background: var(--color-background-brand-subtle);
+  }
+</style>
+
+<script>
+  import type { ColDef } from 'ag-grid-community';
+  import { wireDataGrid } from '../shared/grid-chrome';
+  import { loadState, updateState, onReviewChange, currentLens, toast } from '../../lib/biop-review';
+  import { NEARBY_WORK, NEARBY_DISPOSITIONS, MEASURES, contractByKey, mpgByKey, measureById, halName } from '../../data/biop-annual-review.mjs';
+  import { fmtMeasure, fmt } from './biop-grid';
+
+  type Nearby = (typeof NEARBY_WORK)[number] & { decision: string; hal: string | null; contractNumber: string; org: string; cor: string };
+
+  const root = document.querySelector<HTMLElement>('[data-biop-nearby]');
+  if (root) {
+    const labels = Object.fromEntries(NEARBY_DISPOSITIONS.map((d) => [d.key, d.label]));
+    const decisionValues = () => NEARBY_DISPOSITIONS.map((d) => d.key).filter((k) => k !== 'include' || currentLens() === 'all');
+
+    const columnDefs: ColDef<Nearby>[] = [
+      {
+        headerName: 'Decision', field: 'decision', minWidth: 230, editable: true,
+        cellEditor: 'agSelectCellEditor', cellEditorParams: () => ({ values: decisionValues() }),
+        refData: labels, cellClass: 'cbf-biop-editable',
+      },
+      { headerName: 'WSE ID', field: 'wseId', width: 100, getQuickFilterText: (p) => String(p.data?.wseId ?? '') },
+      { headerName: 'WSE title', field: 'wseTitle', minWidth: 300, flex: 2, tooltipField: 'wseTitle', getQuickFilterText: (p) => p.data?.wseTitle ?? '' },
+      { headerName: 'Nearest population', field: 'nearestPopulation', minWidth: 200, getQuickFilterText: (p) => p.data?.nearestPopulation ?? '' },
+      { headerName: 'Outside by', field: 'distanceKm', type: 'numericColumn', width: 120, valueFormatter: (p) => `${fmt(p.value, 1)} km` },
+      {
+        headerName: 'Worksites inside', colId: 'inside', width: 150,
+        valueGetter: (p) => (p.data ? `${p.data.insideSites} of ${p.data.totalSites}` : ''),
+        comparator: (_a, _b, x, y) => (x.data?.insideSites ?? 0) - (y.data?.insideSites ?? 0),
+      },
+      { headerName: 'Where the first worksite is', field: 'why', minWidth: 300, flex: 1, tooltipField: 'why' },
+      {
+        headerName: 'Would add (actual)', colId: 'adds', minWidth: 230,
+        valueGetter: (p) => p.data?.metrics.map((m: { measureId: number; actual: number }) => `${fmtMeasure(m.actual, m.measureId)} ${measureById(m.measureId).short}`).join(' · ') ?? '',
+      },
+      { headerName: 'Would count toward', colId: 'mpgs', minWidth: 280, valueGetter: (p) => p.data?.mpgs.map((k: string) => mpgByKey(k).short).join('; ') ?? '', tooltipValueGetter: (p) => p.value },
+      { headerName: 'Contract', field: 'contractNumber', minWidth: 130, getQuickFilterText: (p) => p.data?.contractNumber ?? '' },
+      { headerName: 'Contract HAL', colId: 'hal', minWidth: 150, valueGetter: (p) => (p.data?.hal ? halName(p.data.hal) : 'No HAL') },
+      { headerName: 'COR', field: 'cor', minWidth: 150 },
+      { headerName: 'Contractor', field: 'org', minWidth: 240 },
+      { headerName: 'Work element', field: 'workElement', minWidth: 240 },
+    ];
+
+    const handle = wireDataGrid<Nearby>({
+      root,
+      gridSelector: '[data-nearby-grid]',
+      dataSelector: '[data-nearby-data]',
+      searchSelector: '[data-nearby-search]',
+      countSelector: '[data-nearby-count]',
+      csvSelector: '[data-nearby-csv]',
+      countNoun: 'nearby WSEs',
+      csvFileName: 'biop-review-nearby-work.csv',
+      columnDefs,
+      gridOptions: {
+        getRowId: (p) => p.data.id,
+        tooltipShowDelay: 300,
+        onCellValueChanged: (e) => {
+          const d = e.data as Nearby;
+          updateState((s) => { s.nearby[d.id] = e.newValue; });
+          const msg: Record<string, string> = {
+            'move-site': `WSE ${d.wseId}: the COR (${d.cor}) is asked to list an inside worksite first.`,
+            include: `WSE ${d.wseId} will count toward ${d.mpgs.map((k: string) => mpgByKey(k).short).join(' and ')}.`,
+            exclude: `WSE ${d.wseId} marked as not counting.`,
+            open: `WSE ${d.wseId} reopened.`,
+          };
+          toast(msg[e.newValue] ?? 'Saved.', e.newValue === 'exclude' || e.newValue === 'open' ? 'info' : 'success');
+        },
+      },
+    });
+
+    const render = () => {
+      if (!handle) return;
+      const state = loadState();
+      const lens = currentLens();
+      const rows: Nearby[] = NEARBY_WORK.map((n) => {
+        const c = contractByKey(n.contract);
+        const hal = n.contract in state.hal ? state.hal[n.contract] : c.hal;
+        return { ...n, decision: state.nearby[n.id] ?? 'open', hal, contractNumber: c.number, org: c.org, cor: c.cor };
+      }).filter((n) => lens === 'all' || n.hal === lens);
+      handle.countState.total = rows.length;
+      handle.gridApi.setGridOption('rowData', rows);
+
+      for (const m of MEASURES) {
+        const total = rows
+          .filter((r) => r.decision !== 'exclude')
+          .flatMap((r) => r.metrics)
+          .filter((x) => x.measureId === m.id)
+          .reduce((a, x) => a + x.actual, 0);
+        const v = root.querySelector(`[data-add="${m.id}"] .esa-stat__value`);
+        if (v) v.textContent = total ? `+${fmt(total, m.decimals)}` : '0';
+      }
+    };
+    render();
+    onReviewChange(render);
+  }
+</script>

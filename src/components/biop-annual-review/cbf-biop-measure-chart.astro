@@ -1,0 +1,206 @@
+---
+// cbf-biop-measure-chart — progress toward the five-year BiOp targets, one
+// measure at a time: prod's "CRS habitat report measures" chart
+// (BiOpReporting.mvc/CrsHabitatReportMeasures), checked against prod, with a
+// HAL view. Per MPG: planned stacked by fiscal year, actual to date, and the
+// five-year target. Same controls as prod: the five-year window, the measure,
+// and a "Show planned" switch.
+//
+// What differs from prod, on purpose:
+//   - The HAL lens narrows the chart to the MPGs a HAL leads. Values stay
+//     MPG-wide (every contract), because the target is MPG-wide.
+//   - Values are LIVE: the current year's planned and actual come from the
+//     review, so a corrected value or a nearby WSE counted by exception moves
+//     the bar before the report goes out. Later years' planned totals are as
+//     contracted.
+//   - Horizontal bars (MPG names read on the axis; prod's run diagonally), as in
+//     cbf-crs-trib-habitat-viz-dialog.
+//   - A progress table: target, actual to date, planned for the rest of the
+//     window, and whether that adds up to the target.
+//   - The cumulative water measures (84/85) are offered too. They have no
+//     five-year target, so the target bar and the % columns drop out for them
+//     and the chart reads as "water protected this year", by MPG.
+//
+// bcn-lego-checked: controls are esa-select and esa-switch-toggle; the chart is
+// esa-chart (lazy, AG Charts underneath); the table alternative esa-chart's
+// docs require is an AG Grid data view via wireDataGrid; layout primitives
+// only. Same composition as cbf-crs-trib-habitat-viz-dialog.
+import '@esa/tokens/layouts.css';
+import '../shared/cbf-data-grid-chrome.css';
+import { MEASURES, TARGET_WINDOW } from '../../data/biop-annual-review.mjs';
+
+const measureOptions = MEASURES.map((m) => ({ value: String(m.id), label: `${m.name} (measure ${m.id})` }));
+const windowOptions = [{ value: `${TARGET_WINDOW.start}`, label: `${TARGET_WINDOW.start} - ${TARGET_WINDOW.end}` }];
+---
+<section class="cbf-biop-measure stack" data-gap="lg" data-biop-measure>
+  <div class="cluster cbf-biop-measure__controls" data-gap="lg">
+    <esa-select class="cbf-biop-measure__select" label="BiOp five-year target" data-measure-window data-default={windowOptions[0].value} options={JSON.stringify(windowOptions)}></esa-select>
+    <esa-select class="cbf-biop-measure__select" label="Measure" data-measure-select options={JSON.stringify(measureOptions)}></esa-select>
+    <esa-switch-toggle label="Show planned" checked data-measure-planned></esa-switch-toggle>
+  </div>
+
+  <div class="stack" data-gap="2xs">
+    <h2 class="typography-heading-md cbf-biop-measure__title" data-measure-title></h2>
+    <p class="typography-body-md cbf-biop-measure__muted" data-measure-lede></p>
+  </div>
+
+  <div class="cbf-biop-measure__chart" data-measure-chart></div>
+
+  <div class="stack" data-gap="sm">
+    <h3 class="typography-heading-sm cbf-biop-measure__title">Progress to target</h3>
+    <div class="cbf-data-grid__grid" data-measure-grid></div>
+  </div>
+  <script type="application/json" data-measure-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-measure__controls {
+    --align: flex-end;
+  }
+  .cbf-biop-measure__select {
+    min-width: 18rem;
+  }
+  .cbf-biop-measure__title,
+  .cbf-biop-measure__muted {
+    margin: 0;
+  }
+  .cbf-biop-measure__muted {
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-biop-measure__chart {
+    min-height: 520px;
+  }
+  .cbf-data-grid__grid :global(.cbf-biop-measure__short) {
+    color: var(--color-content-utility-danger, #b42318);
+  }
+</style>
+
+<script>
+  import '@esa/ecology/esa-select';
+  import '@esa/ecology/esa-switch-toggle';
+  import type { ColDef, ColGroupDef } from 'ag-grid-community';
+  import { wireDataGrid } from '../shared/grid-chrome';
+  import { loadState, onReviewChange, currentLens, countedRows } from '../../lib/biop-review';
+  import { MPGS, WINDOW_YEARS, REVIEW_FY, measureById, halName } from '../../data/biop-annual-review.mjs';
+  import { fmt } from './biop-grid';
+
+  type Row = { mpg: string; name: string; hal: string; target: number | null; actual: number; remaining: number; pct: number | null; projected: number | null; [k: string]: string | number | null };
+
+  const root = document.querySelector<HTMLElement>('[data-biop-measure]');
+  if (root) {
+    const select = root.querySelector<HTMLElement & { value: string }>('[data-measure-select]')!;
+    const toggle = root.querySelector<HTMLElement & { checked: boolean }>('[data-measure-planned]')!;
+    const host = root.querySelector<HTMLElement>('[data-measure-chart]')!;
+    let measureId = 16;
+    let showPlanned = true;
+    // esa-select's value is a property, not an attribute: set it once upgraded.
+    customElements.whenDefined('esa-select').then(() => {
+      select.value = String(measureId);
+      const win = root.querySelector<HTMLElement & { value: string }>('[data-measure-window]');
+      if (win) win.value = win.getAttribute('data-default') ?? '';
+    });
+    let chart: (HTMLElement & { label: string; data: unknown[]; series: unknown[]; options: Record<string, unknown>; height: string }) | null = null;
+
+    const pctFmt = (v: number | null) => (v === null ? '—' : `${fmt(v, 0)}%`);
+    const columnDefs: (ColDef<Row> | ColGroupDef<Row>)[] = [
+      { headerName: 'MPG', field: 'name', minWidth: 300, flex: 1 },
+      { headerName: 'HAL', field: 'hal', minWidth: 150 },
+      { headerName: 'Target', field: 'target', type: 'numericColumn', width: 120, valueFormatter: (p) => (p.value === null ? '—' : fmt(p.value, measureById(measureId).decimals)) },
+      {
+        headerName: 'Planned',
+        children: WINDOW_YEARS.map((y) => ({ headerName: String(y), field: `p${y}`, type: 'numericColumn', width: 100, valueFormatter: (p: { value: number }) => (p.value ? fmt(p.value, measureById(measureId).decimals) : '–') })),
+      },
+      { headerName: `Actual to date`, field: 'actual', type: 'numericColumn', width: 130, valueFormatter: (p) => fmt(p.value, measureById(measureId).decimals) },
+      { headerName: '% of target', field: 'pct', type: 'numericColumn', width: 120, valueFormatter: (p) => pctFmt(p.value) },
+      {
+        headerName: 'With planned', headerTooltip: 'Actual to date plus planned for the rest of the window, as a share of target',
+        field: 'projected', type: 'numericColumn', width: 134, valueFormatter: (p) => pctFmt(p.value),
+        cellClass: (p) => (p.value !== null && p.value < 100 ? 'cbf-biop-measure__short' : ''),
+      },
+    ];
+    const grid = wireDataGrid<Row>({
+      root,
+      gridSelector: '[data-measure-grid]',
+      dataSelector: '[data-measure-data]',
+      countNoun: 'MPGs',
+      csvFileName: 'biop-measure-progress.csv',
+      suppressCellFocus: true,
+      columnDefs,
+    });
+
+    const render = async () => {
+      const state = loadState();
+      const lens = currentLens();
+      const m = measureById(measureId);
+      const rows = countedRows(state, null, REVIEW_FY).filter((r) => r.measureId === measureId);
+      const mpgs = MPGS.filter((g) => !g.uncharted && (lens === 'all' || g.hal === lens));
+
+      const data: Row[] = mpgs.map((g) => {
+        const here = rows.filter((r) => r.mpgs.includes(g.key));
+        const planned: Record<number, number> = {};
+        for (const y of WINDOW_YEARS) planned[y] = y === REVIEW_FY ? here.reduce((a, r) => a + (r.planned || 0), 0) : (g.planned[measureId]?.[y] ?? 0);
+        const actual = here.reduce((a, r) => a + (r.actual || 0), 0);
+        const remaining = WINDOW_YEARS.filter((y) => y > REVIEW_FY).reduce((a, y) => a + planned[y], 0);
+        const target = g.targets[measureId] ?? null;
+        return {
+          mpg: g.key,
+          name: g.short,
+          hal: halName(g.hal),
+          target,
+          actual,
+          remaining,
+          pct: target ? (actual / target) * 100 : null,
+          projected: target ? ((actual + remaining) / target) * 100 : null,
+          ...Object.fromEntries(WINDOW_YEARS.map((y) => [`p${y}`, planned[y]])),
+        };
+      });
+
+      const title = root.querySelector('[data-measure-title]');
+      if (title) title.textContent = `${m.name} (measure ${m.id})`;
+      const lede = root.querySelector('[data-measure-lede]');
+      if (lede) {
+        lede.textContent = `${m.metricType}, ${m.unit}. ${
+          lens === 'all' ? 'Every charted MPG.' : `The MPGs ${halName(lens)} leads; values include every contract in the MPG.`
+        } FY${REVIEW_FY} values are live from the review.${m.cumulative ? ' This measure has no five-year target.' : ''}`;
+      }
+
+      grid?.gridApi.setGridOption('rowData', data);
+      grid?.gridApi.refreshHeader();
+
+      await import('@esa/ecology/esa-chart');
+      if (!chart) {
+        chart = document.createElement('esa-chart') as typeof chart;
+        chart!.height = '520px';
+        host.appendChild(chart!);
+      }
+      const hasTarget = data.some((r) => r.target !== null);
+      chart!.label = `${m.name} by MPG: planned by year, actual to date${hasTarget ? ', and five-year target' : ''}, in ${m.unit}`;
+      chart!.data = data;
+      const bar = (yKey: string, yName: string, stackGroup: string) => ({ type: 'bar', direction: 'horizontal', xKey: 'name', yKey, yName, stackGroup });
+      chart!.series = [
+        // Only years with planned work get a legend entry (the cumulative measures have none past this year).
+        ...(showPlanned ? WINDOW_YEARS.filter((y) => data.some((r) => r[`p${y}`])).map((y) => bar(`p${y}`, `Planned ${y}`, 'Planned')) : []),
+        bar('actual', `Actual (FY${REVIEW_FY})`, 'Actual'),
+        ...(hasTarget ? [bar('target', 'Five-year target', 'Target')] : []),
+      ];
+      chart!.options = {
+        legend: { enabled: true, position: 'top' },
+        axes: {
+          x: { type: 'category', position: 'left', label: { formatter: ({ value }: { value: string }) => String(value).replace(' — ', '\n') } },
+          y: { type: 'number', position: 'bottom', title: { text: m.unit } },
+        },
+      };
+    };
+
+    select.addEventListener('change', (e) => {
+      measureId = Number((e as CustomEvent).detail?.value ?? select.value);
+      void render();
+    });
+    toggle.addEventListener('change', (e) => {
+      showPlanned = !!(e as CustomEvent).detail?.checked;
+      void render();
+    });
+    void render();
+    onReviewChange(() => void render());
+  }
+</script>

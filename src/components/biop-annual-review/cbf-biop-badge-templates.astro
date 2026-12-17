@@ -1,0 +1,31 @@
+---
+// cbf-biop-badge-templates — the badge vocabulary of the BiOp annual review
+// grids, rendered once as <template>s so grid cell renderers (runtime JS) can
+// clone real esa-badge output instead of hand-drawing badges. Mount once on any
+// page whose grids show flags or review status (see biop-grid.ts).
+//
+// bcn-lego-checked: every badge is the esa-badge lego; this file only holds
+// them in inert <template>s. No styling of its own beyond the cell's row of
+// badges.
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+---
+<template data-biop-badge="flag-missing"><EsaBadge value="Missing actual" variant="danger" size="sm" /></template>
+<template data-biop-badge="flag-variance"><EsaBadge value="Far from planned" variant="warning" size="sm" /></template>
+<template data-biop-badge="flag-range"><EsaBadge value="Outside expected range" variant="danger" size="sm" /></template>
+<template data-biop-badge="flag-changed"><EsaBadge value="Changed since draft" variant="info" size="sm" /></template>
+<template data-biop-badge="flag-edited"><EsaBadge value="Corrected" variant="info" size="sm" /></template>
+<template data-biop-badge="flag-more"><EsaBadge value="+1" variant="neutral" size="sm" /></template>
+<template data-biop-badge="status-unreviewed"><EsaBadge value="Not reviewed" variant="neutral" size="sm" /></template>
+<template data-biop-badge="status-confirmed"><EsaBadge value="Confirmed" variant="success" size="sm" /></template>
+<template data-biop-badge="status-follow-up"><EsaBadge value="Needs follow-up" variant="warning" size="sm" /></template>
+
+<style is:global>
+  /* The row of badges inside a grid cell (cells are runtime DOM, so global). */
+  .cbf-biop-badges {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: var(--spacing-100);
+    align-items: center;
+    vertical-align: middle;
+  }
+</style>
