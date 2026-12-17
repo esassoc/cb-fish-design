@@ -7,7 +7,7 @@
 // other; each label keeps its share of TOTAL spending (so the four add up to
 // 65%). A line under the blocks lists the smaller categories, then the land
 // purchase footnote. Every block carries the share, the category, a one-line
-// headline and the amount, over a soft background motif. Figures are final
+// headline, over a soft background motif. Figures are final
 // (PROGRAM_SPENDING in src/data/cbfish-home-metrics.ts).
 //
 // Blocks are absolutely positioned HTML (percent geometry from squarify), so
@@ -25,9 +25,16 @@
 // esa-tooltip is single-line, and these tips are a sentence.
 import { PROGRAM_SPENDING, PROGRAM_SPENDING_OTHER, PROGRAM_SPENDING_NOTE } from '../../data/cbfish-home-metrics';
 
-const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
+// a work element's share of its block, from the amounts given in $M
+// ("$922.7M"; "under $0.1M" reads as under 1%)
+const shareOf = (amount: string, budget: number) => {
+  const m = /\$([\d.]+)M/.exec(amount);
+  if (!m || /under/i.test(amount)) return '<1%';
+  const pct = (parseFloat(m[1]) * 1e6 / budget) * 100;
+  return pct < 1 ? '<1%' : `${Math.round(pct)}%`;
+};
 
-type Part = { key: string; label: string; value: number; pct: number; description: string; tip: string; amount: string; symbol: string };
+type Part = { key: string; label: string; value: number; pct: number; description: string; tip: string; symbol: string };
 
 // Background motifs: soft, large silhouettes in a 100x100 box, one per category.
 const MOTIFS: Record<string, string> = {
@@ -96,7 +103,7 @@ function layout(parts: Part[], g: { w: number; h: number }) {
 
 
 const parts: Part[] = PROGRAM_SPENDING.map((c, n) => ({
-  key: `spend-${n}`, label: c.name, value: c.budget, pct: c.pct, description: c.headline, tip: c.tip, amount: c.amount,
+  key: `spend-${n}`, label: c.name, value: c.budget, pct: c.pct, description: c.headline, tip: c.tip,
   symbol: c.motif ? MOTIFS[c.motif] : '',
 }));
 const wide = layout(parts, GEOM.wide);
@@ -114,7 +121,7 @@ function slices(ps: Part[]) {
 }
 const tall = slices(parts);
 // the column is just tall enough that the smallest slice fits its share and
-// amount, name and headline (about 9.5rem)
+// name and headline (about 9.5rem)
 const minShare = Math.min(...parts.map((p) => p.value)) / parts.reduce((n, p) => n + p.value, 0);
 const tallStyle = `--tall-h: ${(9.5 / minShare).toFixed(1)}rem`;
 const maps = [
@@ -147,12 +154,9 @@ const maps = [
               {b.symbol && <svg class="cbf-metrics-mosaic__symbol" viewBox="0 0 100 100" aria-hidden="true" focusable="false" set:html={b.symbol} />}
               <span class="cbf-metrics-mosaic__pct">{b.pct}%</span>
               {/* the tip rides inside the name (never hidden), not as its own
-                  flex item, which would add a gap and push the amount out */}
+                  flex item, which would add a gap */}
               <span class="cbf-metrics-mosaic__name">{b.label}<span class="visually-hidden">. {b.tip}</span></span>
               <span class="cbf-metrics-mosaic__desc">{b.description}</span>
-              <span class="cbf-metrics-mosaic__foot">
-                <span class="cbf-metrics-mosaic__value">{b.amount}</span>
-              </span>
           </button>
         </li>
       ))}
@@ -169,17 +173,17 @@ const maps = [
   {PROGRAM_SPENDING.map((c, n) => (
     <div class="stack cbf-spend" data-gap="lg" data-spend-panel={`spend-${n}`} data-heading={c.name} hidden>
       <div class="stack" data-gap="xs">
-        <p class="cbf-spend__figure"><span class="cbf-metrics-mosaic__pct">{c.pct}%</span> <span class="typography-body-md cbf-spend__muted">of program spending · {usd(c.budget)}</span></p>
+        <p class="cbf-spend__figure"><span class="cbf-metrics-mosaic__pct">{c.pct}%</span> <span class="typography-body-md cbf-spend__muted">of program spending</span></p>
         <p class="typography-body-md cbf-spend__p">{c.tip}</p>
       </div>
 
       <section class="stack" data-gap="xs">
           <h3 class="typography-title-strong cbf-spend__h">Work elements ({c.workElements.length})</h3>
           <table class="cbf-spend__table typography-body-sm">
-            <thead><tr><th scope="col">Work element</th><th scope="col" class="is-num">Effective budget</th></tr></thead>
+            <thead><tr><th scope="col">Work element</th><th scope="col" class="is-num">% of {c.name}</th></tr></thead>
             <tbody>
               {c.workElements.map((w) => (
-                <tr><th scope="row"><span class="cbf-spend__id">{w.id}</span> {w.name}</th><td class="is-num">{w.amount}</td></tr>
+                <tr><th scope="row"><span class="cbf-spend__id">{w.id}</span> {w.name}</th><td class="is-num">{shareOf(w.amount, c.budget)}</td></tr>
               ))}
             </tbody>
           </table>
@@ -331,19 +335,9 @@ const maps = [
     font-size: var(--typography-body-sm-font-size);
     line-height: 1.4;
   }
-  .cbf-metrics-mosaic__foot {
-    margin-top: auto;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 2px var(--spacing-300);
-    font-size: var(--typography-label-sm-font-size);
-  }
-  .cbf-metrics-mosaic__value { font-weight: var(--typography-font-weight-semibold); font-variant-numeric: tabular-nums; }
   .cbf-metrics-mosaic__desc { color: var(--color-content-default-secondary); }
 
-  /* the headline goes only if a block gets very small; the amount always shows */
+  /* the headline goes only if a block gets very small */
   @container (max-height: 5.5rem) { .cbf-metrics-mosaic__desc { display: none; } }
   @container (max-width: 9rem) { .cbf-metrics-mosaic__desc { display: none; } }
   /* small blocks keep the same type sizes but tighten their padding */
@@ -378,11 +372,10 @@ const maps = [
       line-height: 1.2;
     }
   }
-  /* short: the share, label and amount sit in one row */
+  /* short: the share and label sit in one row */
   @container (max-height: 4.5rem) {
     .cbf-metrics-mosaic__block { flex-direction: row; align-items: center; gap: var(--spacing-200); padding-block: var(--spacing-200); }
     .cbf-metrics-mosaic__name { -webkit-line-clamp: 1; }
-    .cbf-metrics-mosaic__foot { margin-top: 0; margin-left: auto; }
   }
   /* narrow: the label sits under the share */
   @container (max-width: 6.5rem) {
