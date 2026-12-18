@@ -11132,6 +11132,7 @@ function renderWizardStep() {
     // esa-select instances above are inserted with no options/value (Lit properties,
     // not attributes) — wire them up now that they're in the DOM.
     if (step.perReach && we) wireReachPicker(we);
+    if (we) applyMissingHighlights(we, step, bodyPanel.querySelector('.wz-body'));
     if ((step.id === 'pp_done' || step.id === 'perimeter' || step.id === 'reach') && we) fillFishPresence(we);
     if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
@@ -12098,6 +12099,102 @@ function wizardStepBody(we, step, idx) {
   return h;
 }
 
+// Steps that must be completed before advancing.
+var WZ_REQUIRED_STEPS = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right', 'reaches', 'pc_width'];
+
+// What a required step still needs, as [{sel, message}]: sel finds the field or
+// button in the rendered step body. For a step that covers every reach, only the
+// reach being shown (Next then walks to any other incomplete reach).
+function wizardMissingItems(we, step) {
+  if (!we || !step) return [];
+  var out = [];
+  function drawBtn(onclick, msg) { out.push({sel: 'button[onclick^="' + onclick + '"]', message: msg}); }
+  switch (step.id) {
+    case 'perimeter':
+      if (wizardStepStatus(we, 'perimeter') !== 'done') drawBtn("wizardDraw('perimeter')", 'Draw the project boundary');
+      break;
+    case 'reach':
+      if (wizardStepStatus(we, 'reach') !== 'done') drawBtn('startReachAutoDetect()', 'Draw or auto-detect the stream reach');
+      break;
+    case 'ch_width': {
+      var lines = (we.ppData['ch_width'] && we.ppData['ch_width'].lines) || [];
+      for (var i = 0; i < 3; i++) if (!(lines[i] && lines[i].lengthM)) drawBtn("wizardDrawLine('ch_width'," + i + ")", 'Draw width measurement ' + (i + 1));
+      break;
+    }
+    case 'fp_left': case 'fp_right':
+      if (wizardStepStatus(we, step.id) !== 'done') drawBtn("startPPDraw('" + step.id + "'", 'Draw the ' + (step.id === 'fp_left' ? 'left' : 'right') + ' floodplain edge');
+      break;
+    case 'reaches':
+      (we.primaryChannels || []).forEach(function(pc){
+        if (!channelDrawn(pc)) drawBtn("startReachDraw('" + pc.id + "')", 'Draw ' + gisLcFirstSafe(pc.name) + ', or remove it');
+        else if (channelKind(pc) === 'secondary' && !pc.flowType) out.push({sel: 'esa-select.wz-sc-flow-sel[data-pc-id="' + pc.id + '"]', message: 'Choose a flow type for ' + gisLcFirstSafe(pc.name), select: true});
+      });
+      break;
+    case 'pc_width': {
+      var pc = getActivePC(we); if (!pc) break;
+      var wl = ((pc.ppData['pc_ch_width'] && pc.ppData['pc_ch_width'].lines) || []);
+      for (var j = 0; j < 3; j++) if (!(wl[j] && wl[j].lengthM)) drawBtn("wizardDrawLine('pc_ch_width'," + j + ")", 'Draw width measurement ' + (j + 1) + ' for ' + gisLcFirstSafe(pc.name));
+      break;
+    }
+  }
+  return out;
+}
+function gisLcFirstSafe(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+
+// Set by a Next click that a missing field blocked: the step (and reach) whose
+// missing fields are shown, until you move to another step or reach.
+var wzMissingFor = null;
+function wizardShowMissing() {
+  var we = getActiveWE(), step = currentWizardStep(); if (!we || !step) return;
+  wzMissingFor = step.id + '|' + (step.perReach ? we.activePCId : '');
+  renderWizardStep();
+  var sum = document.getElementById('wz-error-summary');
+  if (sum) { sum.scrollIntoView({block: 'start'}); sum.focus(); }
+}
+// After the step body renders: the summary at the top, and each missing field
+// marked (select error state; draw buttons outlined), with an id for its link.
+function applyMissingHighlights(we, step, bodyEl) {
+  var key = step.id + '|' + (step.perReach && we ? we.activePCId : '');
+  if (wzMissingFor !== key) return;
+  var items = wizardMissingItems(we, step);
+  if (!items.length) { wzMissingFor = null; return; }
+  var errors = [];
+  items.forEach(function(it, n){
+    var el = bodyEl.querySelector(it.sel);
+    if (!el) { errors.push({message: it.message}); return; }
+    if (!el.id) el.id = 'wz-missing-' + n;
+    if (it.select) el.errorText = 'Required'; else el.classList.add('wz-missing');
+    errors.push({field: el.id, message: it.message});
+  });
+  var sum = document.createElement('esa-error-summary');
+  sum.id = 'wz-error-summary';
+  sum.setAttribute('heading', 'Before you continue');
+  sum.style.display = 'block';
+  sum.style.marginBottom = '12px';
+  sum.errors = errors;
+  var title = bodyEl.querySelector('.wz-step-title');
+  var anchor = bodyEl.querySelector('.wz-reach-progress') || title;
+  if (anchor && anchor.nextSibling) anchor.parentNode.insertBefore(sum, anchor.nextSibling); else bodyEl.prepend(sum);
+}
+
+// After an edit that doesn't re-render the step (a dropdown change keeps focus
+// and scroll), drop the marks and summary entries for what's now filled in.
+function refreshMissingInPlace() {
+  if (!wzMissingFor) return;
+  var we = getActiveWE(), step = currentWizardStep();
+  var body = document.querySelector('#wizard-body-panel .wz-body');
+  var sum = document.getElementById('wz-error-summary');
+  if (!we || !step || !body || !sum) return;
+  var still = wizardMissingItems(we, step).map(function(it){ return it.message; });
+  sum.errors = (sum.errors || []).filter(function(e){
+    if (still.indexOf(e.message) >= 0) return true;
+    var el = e.field && document.getElementById(e.field);
+    if (el) { el.classList.remove('wz-missing'); if ('errorText' in el) el.errorText = ''; }
+    return false;
+  });
+  if (!sum.errors.length) { sum.remove(); wzMissingFor = null; }
+}
+
 function wizardStepFooter(we, step, idx) {
   var vis = getVisibleSteps();
   var backDisabled = idx === 0 ? 'disabled' : '';
@@ -12106,8 +12203,7 @@ function wizardStepFooter(we, step, idx) {
   var nextReach = step.perReach ? reachAfter(we, 1) : null;
   var status = wizardStepStatus(we, step.id, !!nextReach);
   var isLast = idx === vis.length - 1;
-  // Steps that must be completed before advancing
-  var required  = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right', 'reaches', 'pc_width'];
+  var required  = WZ_REQUIRED_STEPS;
   // Steps where "Skip ›" shows when empty, "Next ›" when something is entered
   var skippable = ['bank_ht', 'substrate', 'pp_wetland', 'pp_pools', 'chu_split', 'structures', 'pc_gravel',
     'fp_structures', 'fp_reach_width', 'fp_grading', 'fp_road', 'fp_berm', 'fp_revetment', 'fp_tailings', 'fp_wetland_enhance',
@@ -12117,9 +12213,11 @@ function wizardStepFooter(we, step, idx) {
   if (isLast) {
     nextLabel = '&#10003; Finish'; nextCls = 'success'; nextDisabled = '';
   } else if (required.indexOf(step.id) >= 0) {
+    // Never disabled: on a step with something missing, Next lists and highlights
+    // it instead (wizardShowMissing) — a dead button gave no clue what was needed.
     nextLabel = 'Next ›';
     nextCls = status === 'done' ? 'success' : '';
-    nextDisabled = status !== 'done' ? 'disabled' : '';
+    nextDisabled = '';
   } else if (skippable.indexOf(step.id) >= 0 && status !== 'done') {
     // Nothing entered yet — show Skip in the same position
     nextLabel = 'Skip ›'; nextCls = 'skip'; nextDisabled = '';
@@ -12273,6 +12371,9 @@ function wizardStepReach(dir) {
 function wizardNext() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
+  var curStep = currentWizardStep(), curWE = getActiveWE();
+  if (curStep && curWE && WZ_REQUIRED_STEPS.indexOf(curStep.id) >= 0 &&
+      wizardStepStatus(curWE, curStep.id, !!curStep.perReach) !== 'done') { wizardShowMissing(); return; }
   if (wizardStepReach(1)) return;
   var vis = getVisibleSteps();
   if (wizardStep < vis.length - 1) {
@@ -12717,6 +12818,7 @@ function wzFPMultiSection(we, key, geo, label, hasVolume) {
 var _wizardRefreshTimer = null;
 function wizardRefreshIfActive() {
   if (!wizardMode) return;
+  refreshMissingInPlace();
   clearTimeout(_wizardRefreshTimer);
   _wizardRefreshTimer = setTimeout(function() {
     // Skip re-render if user is actively focused on an input inside the wizard body

@@ -1007,3 +1007,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .wz-reach-picker esa-select { display: block; }
 .wz-reach-progress { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--color-content-default-tertiary); margin-bottom: 10px; }
 .wz-reach-swatch { width: 14px; height: 4px; border-radius: 2px; flex-shrink: 0; }
+
+/* A draw button a required step is still waiting on, outlined after Next was
+   pressed (wizardShowMissing); the esa-error-summary above links to it. */
+.wz-missing { box-shadow: 0 0 0 2px var(--color-background-utility-danger); }
