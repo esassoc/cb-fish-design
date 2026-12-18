@@ -46,8 +46,11 @@ var GIS_TARGETS = {
   pc_fp:     { kind: 'pp', id: 'pc_fp', geo: 'polygon', label: 'designed floodplain', role: 'floodplain' },
   ch_width:  { kind: 'chw', id: 'ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
                help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
-  'pc-reach':{ kind: 'sow', id: 'pc-reach', geo: 'line', label: 'primary channel', drawLabel: 'Primary Channel', role: 'reach' },
-  sc:        { kind: 'sc', geo: 'line', many: true, label: 'secondary channels', role: 'secondaryChannel' },
+  pc_ch_width: { kind: 'chw', id: 'pc_ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
+               help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
+  // Each feature becomes a new reach of that kind (filling an empty one first).
+  pc_reaches:{ kind: 'reachadd', reachKind: 'primary', geo: 'line', many: true, label: 'primary channels', role: 'reach' },
+  sc:        { kind: 'reachadd', reachKind: 'secondary', geo: 'line', many: true, label: 'secondary channels', role: 'secondaryChannel' },
   structures:{ kind: 'struct', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
                help: 'Each point becomes a channel margin structure. Change its type afterward if it’s mid channel or channel spanning.' },
   fp_structs:{ kind: 'fpstruct', geo: 'point', many: true, label: 'floodplain structures', role: 'structFps' },
@@ -94,6 +97,12 @@ var GIS_ROW_LABELS = {
 function gisRowImportHtml(id, geo, label) {
   GIS_TARGETS['sow:' + id] = { kind: 'sow', id: id, geo: geo, label: GIS_ROW_LABELS[id] || gisLcFirst(label), drawLabel: label };
   return gisImportButtonHtml('sow:' + id, 'row');
+}
+
+// One designed reach's line, from its card on the Draw reaches step.
+function gisReachImportHtml(pc) {
+  GIS_TARGETS['reach:' + pc.id] = { kind: 'reachinto', pcId: pc.id, geo: 'line', label: gisLcFirst(pc.name), role: 'reach' };
+  return gisImportButtonHtml('reach:' + pc.id, 'row');
 }
 
 // A wzFPMultiSection list (one SOW shape per item, e.g. wetland areas).
@@ -663,10 +672,11 @@ var GIS_SAVE = {
   },
   chw: function(t, pts, x, n, ctx) {
     var slot = ctx.slots[n];
-    startPPDraw('ch_width', slot);
+    startPPDraw(t.id, slot);
     drawPts = [pts[0], pts[pts.length - 1]]; // a width is end to end
     finishPPDraw();
-    var lines = getActiveWE().ppData['ch_width'].lines || [];
+    var d = ppOwner(getActiveWE(), t.id).ppData[t.id];
+    var lines = (d && d.lines) || [];
     return !!(lines[slot] && lines[slot].lengthM);
   },
   sow: function(t, pts) {
@@ -681,10 +691,20 @@ var GIS_SAVE = {
     var d = id && getActiveWE().sowLayers[id];
     return !!d;
   },
-  sc: function(t, pts) {
-    var we = getActiveWE(), before = (we.scReaches || []).length;
-    startSCReachDraw(); drawPts = pts; finishSOWDraw();
-    return (we.scReaches || []).length > before;
+  reachinto: function(t, pts) {
+    var we = getActiveWE();
+    we.activePCId = t.pcId;
+    var pc = getActivePC(we); if (!pc) return false;
+    startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
+    return channelDrawn(pc);
+  },
+  reachadd: function(t, pts) {
+    var we = getActiveWE();
+    var pc = channelsOfKind(we, t.reachKind).filter(function(c){ return !channelDrawn(c); })[0] || addReachSlot(t.reachKind);
+    if (!pc) return false;
+    we.activePCId = pc.id;
+    startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
+    return channelDrawn(pc);
   },
   struct: function(t, pts, x) {
     wizardAddStructure('cms', 'Channel Margin');
@@ -724,7 +744,8 @@ function confirmGisImport() {
   var ctx = {};
   if (t.kind === 'chw') {
     // Fill the empty measurements first, then replace drawn ones in order.
-    var lines = (we.ppData['ch_width'] && we.ppData['ch_width'].lines) || [];
+    var chwD = ppOwner(we, t.id).ppData[t.id];
+    var lines = (chwD && chwD.lines) || [];
     var has = function(i){ return lines[i] && lines[i].lengthM; };
     ctx.slots = [0, 1, 2].filter(function(i){ return !has(i); }).concat([0, 1, 2].filter(has));
   }
