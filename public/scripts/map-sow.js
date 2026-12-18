@@ -3160,7 +3160,8 @@ function finishActiveDraw() {
     }
     return;
   }
-  if (ppDrawing)   { finishPPDraw(); }
+  if (structStamp) { stopStructStamp(); }
+  else if (ppDrawing)   { finishPPDraw(); }
   else if (sowDrawing)  { finishSOWDraw(); }
   else if (chuDrawing)  { commitCHUSplit(); }
   else if (crDrawing)   { finishCRDraw(); }
@@ -4378,6 +4379,318 @@ function unhighlightSOW() {
 function zoomToSOW(id) {
   var we=getActiveWE();if(!we)return;var l=sowOwner(we,id).sowLayers[id];if(!l||!l.layer)return;
   try{var b=l.layer.getBounds?l.layer.getBounds():null;if(b&&b.isValid())map.fitBounds(b,{padding:[50,50]});}catch(e){}
+}
+
+// ── Structure designs ─────────────────────────────────────────────────────
+// A restoration plan defines a handful of structure designs ("Type A bank jam:
+// 4 large, 6 small") placed at many points. So designs are set up once per work
+// element (shared by every reach, so "Type A" means the same everywhere) and
+// stamped onto the map: Place stays on, and each click adds one structure from
+// the design until Done/Esc.
+//
+// A placed structure keeps its own structType/desc/large/small (totals, the map
+// dot sized by large pieces and the export all read those) plus designId. Editing
+// a design rewrites every structure placed from it, except ones whose counts were
+// changed by hand (s.custom), which stay put until "Reset to design".
+// Two families: in-channel designs (cms/mcs/css, the Structures step) and
+// floodplain designs (fps, the floodplain structures step).
+var structStamp = null; // {designId, weId} while placing a design on the map
+
+function structFamilyOf(type) { return (type === 'fps' || type === 'scs') ? 'fp' : 'channel'; }
+function structDesigns(we, family) {
+  if (!we) return [];
+  if (!we.structDesigns) we.structDesigns = [];
+  return family ? we.structDesigns.filter(function(d){ return structFamilyOf(d.structType) === family; }) : we.structDesigns;
+}
+function getStructDesign(we, id) { return structDesigns(we).filter(function(d){ return d.id === id; })[0] || null; }
+function findStructDesignByName(we, family, name) {
+  var n = String(name || '').trim().toLowerCase();
+  return structDesigns(we, family).filter(function(d){ return d.name.trim().toLowerCase() === n; })[0] || null;
+}
+// "Type A", "Type B", … the first letter not taken.
+function nextStructDesignName(we) {
+  var taken = {}; structDesigns(we).forEach(function(d){ taken[d.name.toLowerCase()] = 1; });
+  for (var i = 0; i < 26; i++) { var nm = 'Type ' + String.fromCharCode(65 + i); if (!taken[nm.toLowerCase()]) return nm; }
+  return 'Type ' + (structDesigns(we).length + 1);
+}
+function createStructDesign(we, family, init) {
+  init = init || {};
+  var d = {
+    id: 'sd-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    name: init.name || nextStructDesignName(we),
+    structType: init.structType || (family === 'fp' ? 'fps' : 'cms'),
+    large: +init.large || 0, small: +init.small || 0
+  };
+  structDesigns(we).push(d);
+  return d;
+}
+
+// Every structure in the work element, with the array that owns it.
+function allStructEntries(we) {
+  var out = [];
+  (we.primaryChannels || []).forEach(function(pc){ (pc.structs || []).forEach(function(s){ out.push({s:s, pc:pc, family:'channel'}); }); });
+  (we.fpStructs || []).forEach(function(s){ out.push({s:s, pc:null, family:'fp'}); });
+  return out;
+}
+function findStructEntry(we, id) { return allStructEntries(we).filter(function(e){ return e.s.id === id; })[0] || null; }
+
+function structNumber(we, e) {
+  var list = e.family === 'fp' ? (we.fpStructs || []) : (e.pc.structs || []);
+  return list.indexOf(e.s) + 1;
+}
+function refreshStructMarker(we, e) {
+  var s = e.s; if (!s.marker) return;
+  var t = s.structType || (e.family === 'fp' ? 'fps' : 'cms'), num = structNumber(we, e);
+  s.marker.setIcon(buildStructIcon(num, STRUCT_COLOR[t], s.large));
+  s.marker.setTooltipContent(STRUCT_LABEL[t] + ' ' + num + (s.desc ? ' – ' + s.desc : ''));
+}
+// Move an in-channel structure between its reach's per-type lists.
+function setStructTypeQuiet(e, newType) {
+  var s = e.s, prev = s.structType;
+  s.structType = newType;
+  if (!e.pc || prev === newType) return;
+  e.pc.structures[prev] = (e.pc.structures[prev] || []).filter(function(x){ return x !== s; });
+  if (!e.pc.structures[newType]) e.pc.structures[newType] = [];
+  if (e.pc.structures[newType].indexOf(s) < 0) e.pc.structures[newType].push(s);
+}
+function applyDesignToStruct(we, e, d) {
+  e.s.designId = d.id; e.s.custom = false;
+  e.s.desc = d.name; e.s.large = d.large; e.s.small = d.small;
+  setStructTypeQuiet(e, d.structType);
+  refreshStructMarker(we, e);
+}
+function structsOfDesign(we, id) { return allStructEntries(we).filter(function(e){ return e.s.designId === id; }); }
+
+// ── Design editing (from the step panels) ──
+function addStructDesign(family) {
+  var we = getActiveWE(); if (!we) return;
+  createStructDesign(we, family);
+  renderWizardStep();
+}
+function updateStructDesign(id, field, val) {
+  var we = getActiveWE(); if (!we) return;
+  var d = getStructDesign(we, id); if (!d) return;
+  if (field === 'large' || field === 'small') val = Math.max(0, Math.round(+val || 0));
+  if (field === 'name') { val = String(val || '').trim(); if (!val) { wizardRefreshIfActive(); return; } }
+  d[field] = val;
+  structsOfDesign(we, id).forEach(function(e){
+    if (field === 'name') { e.s.desc = d.name; refreshStructMarker(we, e); }
+    else if (field === 'structType') { setStructTypeQuiet(e, d.structType); refreshStructMarker(we, e); }
+    else if (!e.s.custom) { e.s[field] = d[field]; refreshStructMarker(we, e); }
+  });
+  updateLogTotals();
+  wizardRefreshIfActive();
+}
+function deleteStructDesign(id) {
+  var we = getActiveWE(); if (!we) return;
+  var d = getStructDesign(we, id); if (!d) return;
+  var used = structsOfDesign(we, id);
+  if (used.length && !confirm('Delete ' + d.name + '? Its ' + used.length + ' placed structure' + (used.length === 1 ? '' : 's') + ' stay on the map with the same counts, as structures with no design.')) return;
+  used.forEach(function(e){ e.s.designId = null; e.s.custom = false; });
+  we.structDesigns = structDesigns(we).filter(function(x){ return x.id !== id; });
+  if (structStamp && structStamp.designId === id) stopStructStamp();
+  renderWizardStep();
+}
+
+// ── Placed structures ──
+// A structure's design dropdown: a design, or '' for none (keeps its values).
+function setStructDesign(structId, designId) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  var d = designId ? getStructDesign(we, designId) : null;
+  if (d) applyDesignToStruct(we, e, d);
+  else { e.s.designId = null; e.s.custom = false; }
+  updateLogTotals();
+  renderWizardStep();
+}
+function resetStructToDesign(structId) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  var d = getStructDesign(we, e.s.designId); if (!d) return;
+  applyDesignToStruct(we, e, d);
+  delete wzStructCountsOpen[structId];
+  updateLogTotals();
+  renderWizardStep();
+}
+// Count edits on one structure. On a designed structure this makes it customised.
+function setStructCount(structId, field, val) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  val = Math.max(0, Math.round(+val || 0));
+  if (e.s[field] === val) return;
+  e.s[field] = val;
+  var wasCustom = e.s.custom;
+  if (e.s.designId) {
+    var d = getStructDesign(we, e.s.designId);
+    e.s.custom = !!d && (e.s.large !== d.large || e.s.small !== d.small);
+  }
+  refreshStructMarker(we, e);
+  updateLogTotals();
+  if (e.s.custom !== wasCustom) wizardRefreshIfActive();
+}
+
+// Add one structure at latlng, from a design (or a blank one-off when d is null).
+// In-channel structures go on the active reach. Returns it, or null if the point
+// is outside the project boundary.
+function addStructAt(we, family, d, latlng) {
+  if (!we || !isPtInsidePerimeter(we, latlng)) return null;
+  var type = d ? d.structType : (family === 'fp' ? 'fps' : 'cms');
+  var s = {id:'s-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), structType:type,
+           desc: d ? d.name : structDefaultDesc(we, type), large: d ? d.large : 0, small: d ? d.small : 0,
+           designId: d ? d.id : null, custom:false, latlng:null, marker:null};
+  if (family === 'fp') {
+    we.structures[type].push(s);
+    if (!we.fpStructs) we.fpStructs = [];
+    we.fpStructs.push(s);
+  } else {
+    var pc = getActivePC(we); if (!pc) return null;
+    if (!pc.structs) pc.structs = [];
+    pc.structs.push(s);
+    pc.structures[type].push(s);
+  }
+  pendingStructPoint = {type:type, id:s.id, weId:we.id || activeWEId};
+  placeStructPoint(latlng);
+  return s.latlng ? s : null;
+}
+
+// ── Stamping ──
+function structStampHint(d) {
+  return 'Click the map to place <b>' + gisEscSafe(d.name) + '</b> — each click adds one. Press Done or Esc when finished.';
+}
+function gisEscSafe(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function startStructStamp(designId) {
+  var we = getActiveWE(); if (!we) return;
+  var d = getStructDesign(we, designId); if (!d) return;
+  if (structStamp && structStamp.designId === designId) { stopStructStamp(); return; } // the button toggles
+  cancelAllDrawModes();
+  structStamp = {designId: designId, weId: activeWEId};
+  document.getElementById('mapwrap').classList.add('drawing');
+  setMapHint(structStampHint(d));
+  renderWizardStep();
+}
+function stopStructStamp() {
+  if (!structStamp) return;
+  structStamp = null;
+  document.getElementById('mapwrap').classList.remove('drawing');
+  setMapHint('');
+  if (wizardMode) renderWizardStep();
+}
+function stampStructAt(latlng) {
+  var we = getWE(structStamp.weId), d = we && getStructDesign(we, structStamp.designId);
+  if (!d) { stopStructStamp(); return; }
+  if (!isPtInsidePerimeter(we, latlng)) { setMapHint('That’s outside your project boundary. ' + structStampHint(d)); return; }
+  addStructAt(we, structFamilyOf(d.structType), d, latlng);
+  // placeStructPoint ends point mode; stamping carries on.
+  document.getElementById('mapwrap').classList.add('drawing');
+  setMapHint(structStampHint(d));
+}
+
+// Export: the design a structure came from ("—" for none).
+function structDesignCell(we, s) {
+  var d = s.designId ? getStructDesign(we, s.designId) : null;
+  return d ? gisEscSafe(d.name) + (s.custom ? ' (customised)' : '') : '—';
+}
+
+// ── Step panel pieces ──
+var STRUCT_TYPE_OPTIONS = [{label:'Channel margin', value:'cms'}, {label:'Mid channel', value:'mcs'}, {label:'Channel spanning', value:'css'}];
+function wzNumField(label, value, onchange) {
+  return '<esa-text-field class="wz-struct-num" type="number" min="0" inputmode="numeric" size="sm" label="' + label + '" value="' + (+value || 0) + '" onchange="' + onchange + '"></esa-text-field>';
+}
+// The designs list, with its Place buttons. pc: the reach being shown (for counts).
+function wzStructDesignsHtml(we, family, pc) {
+  var ds = structDesigns(we, family), h = '';
+  h += '<div class="wz-struct-section">';
+  h += '<div class="wz-struct-section-title">Structure designs</div>';
+  if (!ds.length) h += '<div class="wz-struct-hint">Add each structure design in your plan once, with how many large and small pieces it uses. Then place it on the map as many times as you need.</div>';
+  ds.forEach(function(d){
+    var all = structsOfDesign(we, d.id);
+    var here = family === 'fp' ? all.length : all.filter(function(e){ return e.pc === pc; }).length;
+    var stamping = structStamp && structStamp.designId === d.id;
+    h += '<div class="wz-struct-card' + (stamping ? ' is-stamping' : '') + '">';
+    h += '<div class="wz-struct-card-head">';
+    h += '<esa-text-field size="sm" label="Design name" value="' + gisEscSafe(d.name) + '" onchange="updateStructDesign(\'' + d.id + '\',\'name\',this.value)"></esa-text-field>';
+    h += '<button class="wz-struct-del" title="Delete design" aria-label="Delete ' + gisEscSafe(d.name) + '" onclick="deleteStructDesign(\'' + d.id + '\')">&#10005;</button>';
+    h += '</div>';
+    if (family !== 'fp') h += '<esa-select class="wz-design-type-sel" size="sm" label="Type" data-design-id="' + d.id + '" onchange="updateStructDesign(\'' + d.id + '\',\'structType\',this.value)"></esa-select>';
+    h += '<div class="wz-struct-nums">';
+    h += wzNumField('Large pieces (&gt;12&quot;)', d.large, 'updateStructDesign(\'' + d.id + '\',\'large\',this.value)');
+    h += wzNumField('Small pieces (&lt;12&quot;)', d.small, 'updateStructDesign(\'' + d.id + '\',\'small\',this.value)');
+    h += '</div>';
+    h += '<div class="wz-struct-place">';
+    h += '<button class="pm-draw-btn' + (stamping ? ' active' : '') + '" onclick="startStructStamp(\'' + d.id + '\')">' + (stamping ? '&#10003; Done placing' : '&#9679; Place on map') + '</button>';
+    h += '<span class="wz-struct-count">' + here + ' placed' + (family === 'fp' ? '' : ' on this reach') + (family !== 'fp' && all.length !== here ? ' · ' + all.length + ' in all' : '') + '</span>';
+    h += '</div></div>';
+  });
+  h += '<button class="pm-draw-btn secondary" onclick="addStructDesign(\'' + family + '\')">&#43; Add design</button>';
+  h += '</div>';
+  return h;
+}
+// Placed structures whose count fields were opened with "Change counts".
+var wzStructCountsOpen = {};
+function openStructCounts(id) { wzStructCountsOpen[id] = true; renderWizardStep(); }
+// One placed structure's row.
+function wzPlacedStructHtml(we, family, s, num) {
+  var d = s.designId ? getStructDesign(we, s.designId) : null;
+  var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
+  var t = s.structType || (family === 'fp' ? 'fps' : 'cms');
+  var del = family === 'fp' ? 'wizardDelFPStructure(\'' + s.id + '\')' : 'wizardDelStructure(\'' + t + '\',\'' + s.id + '\')';
+  var h = '<div class="wz-struct-card">';
+  h += '<div class="wz-struct-card-head">';
+  h += '<span class="wz-struct-num-badge" style="background:' + STRUCT_COLOR[t] + '">' + num + '</span>';
+  h += '<esa-select class="wz-struct-design-sel" size="sm" label="Design" data-struct-id="' + s.id + '" data-family="' + family + '" onchange="setStructDesign(\'' + s.id + '\',this.value)"></esa-select>';
+  h += '<button class="wz-struct-del" title="Delete structure" aria-label="Delete structure ' + num + '" onclick="' + del + '">&#10005;</button>';
+  h += '</div>';
+  if (!d) {
+    if (family !== 'fp') h += '<esa-select class="wz-struct-type-sel" size="sm" label="Type" data-struct-id="' + s.id + '" onchange="changeStructType(null,\'' + s.id + '\',this.value)"></esa-select>';
+    h += '<esa-text-field size="sm" label="Description" placeholder="e.g. Single-key LWD jam" value="' + gisEscSafe(s.desc || '') + '" onchange="' + (family === 'fp' ? 'updateFPStructure' : 'updateStructFlat') + '(\'' + s.id + '\',\'desc\',this.value)"></esa-text-field>';
+  }
+  // A structure that matches its design is one line; its counts open on request.
+  if (d && !s.custom && !wzStructCountsOpen[s.id]) {
+    h += '<div class="wz-struct-place"><span class="wz-struct-count">' + s.large + ' large, ' + s.small + ' small</span>'
+       + '<a href="#" class="wz-struct-link" onclick="event.preventDefault();openStructCounts(\'' + s.id + '\')">Change counts</a></div>';
+  } else {
+    h += '<div class="wz-struct-nums">';
+    h += wzNumField('Large pieces (&gt;12&quot;)', s.large, 'setStructCount(\'' + s.id + '\',\'large\',this.value)');
+    h += wzNumField('Small pieces (&lt;12&quot;)', s.small, 'setStructCount(\'' + s.id + '\',\'small\',this.value)');
+    h += '</div>';
+  }
+  if (d && s.custom) h += '<div class="wz-struct-hint">Counts changed from ' + gisEscSafe(d.name) + ' (' + d.large + ' large, ' + d.small + ' small). <a href="#" onclick="event.preventDefault();resetStructToDesign(\'' + s.id + '\')">Reset to design</a></div>';
+  if (!s.latlng) h += '<button class="pm-draw-btn' + (isWaiting ? ' active' : '') + '" onclick="startStructPoint(\'' + t + '\',\'' + s.id + '\')">&#9679; ' + (isWaiting ? 'Click map to place…' : 'Place on map') + '</button>';
+  h += '</div>';
+  return h;
+}
+// Totals, with a line per design.
+function wzStructTotalsHtml(we, structs) {
+  if (!structs.length) return '';
+  var tL = 0, tS = 0, by = {}, order = [];
+  structs.forEach(function(s){
+    tL += (+s.large || 0); tS += (+s.small || 0);
+    var d = s.designId ? getStructDesign(we, s.designId) : null, k = d ? d.id : '';
+    if (!by[k]) { by[k] = {name: d ? d.name : 'No design', n:0, l:0, sm:0}; order.push(k); }
+    by[k].n++; by[k].l += (+s.large || 0); by[k].sm += (+s.small || 0);
+  });
+  var h = '<div class="wz-struct-totals">';
+  order.sort(function(a, b){ return (a === '') - (b === ''); }).forEach(function(k){
+    var g = by[k];
+    h += '<div class="wz-metric-row"><span class="wz-metric-label">' + gisEscSafe(g.name) + ' × ' + g.n + '</span><span class="wz-metric-val">' + g.l + ' large, ' + g.sm + ' small</span></div>';
+  });
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span id="wz-struct-total-l" class="wz-metric-val">' + tL + '</span></div>';
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span id="wz-struct-total-s" class="wz-metric-val">' + tS + '</span></div>';
+  h += '</div>';
+  return h;
+}
+// After the step renders: options for the type and design dropdowns.
+function wireStructSelects(we, bodyPanel) {
+  bodyPanel.querySelectorAll('esa-select.wz-design-type-sel').forEach(function(sel){
+    var d = getStructDesign(we, sel.dataset.designId);
+    sel.options = STRUCT_TYPE_OPTIONS; sel.value = (d && d.structType) || 'cms';
+  });
+  bodyPanel.querySelectorAll('esa-select.wz-struct-design-sel').forEach(function(sel){
+    var e = findStructEntry(we, sel.dataset.structId);
+    sel.options = structDesigns(we, sel.dataset.family).map(function(d){ return {label: d.name + (e && e.s.designId === d.id && e.s.custom ? ' (customised)' : ''), value: d.id}; })
+      .concat([{label: 'No design', value: ''}]);
+    sel.value = (e && e.s.designId) || '';
+  });
 }
 
 // ── Structures ────────────────────────────────────────────────────────────
@@ -10221,6 +10534,7 @@ function clipLineToPolygon(linePts, polyPts) {
 // Escape (and focus restore) internally — no manual check needed here for them.
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
+    if (structStamp) { stopStructStamp(); return; }
     if (lineEditing) { cancelLineEdit(); return; }
     if (reachTrimming) { cancelReachTrimMode(); return; }
     if (preReachExtend) { cancelPreTrimExtend(); return; }
@@ -10243,6 +10557,7 @@ document.addEventListener('keydown', function(e) {
 });
 // ── Map events ────────────────────────────────────────────────────────────
 function mapClick(e) {
+  if(structStamp){stampStructAt(e.latlng);return;}
   if(pendingStructPoint){placeStructPoint(e.latlng);return;}
   if(pendingGravelPoint){placeGravelPoint(e.latlng);return;}
   if(reachTrimming){reachTrimClick(e.latlng);return;}
@@ -11256,14 +11571,15 @@ function renderWizardStep() {
         var subD = we.ppData['substrate'];
         subSel.value = (subD && subD.value) || '';
       }
-    } else if (step.id === 'structures' && we) {
+    } else if ((step.id === 'structures' || step.id === 'fp_structures') && we) {
       var pcForSel = getActivePC(we);
       var structsForSel = (pcForSel && pcForSel.structs) || [];
       bodyPanel.querySelectorAll('esa-select.wz-struct-type-sel').forEach(function(sel){
         var s = structsForSel.filter(function(x){ return x.id === sel.dataset.structId; })[0];
-        sel.options = [{label:'Channel margin', value:'cms'}, {label:'Mid channel', value:'mcs'}, {label:'Channel spanning', value:'css'}];
+        sel.options = STRUCT_TYPE_OPTIONS;
         sel.value = (s && s.structType) || 'cms';
       });
+      wireStructSelects(we, bodyPanel);
     } else if (step.id === 'reaches' && we) {
       var reachById = function(id){ return (we.primaryChannels || []).filter(function(x){ return x.id === id; })[0]; };
       bodyPanel.querySelectorAll('esa-select.wz-reach-kind-sel').forEach(function(sel){
@@ -11993,69 +12309,24 @@ function wizardStepBody(we, step, idx) {
       break;
     }
 
-    case 'structures':
-      h += '<div class="wz-step-desc">Add wood structure placements — channel margin, mid-channel, and channel spanning. Click a structure type to add it, then place it on the map.</div>';
-      var structCount = 0;
-      var structTypes = [
-        {key:'cms', label:'Channel margin'},
-        {key:'mcs', label:'Mid channel'},
-        {key:'css', label:'Channel spanning'}
-      ];
+    case 'structures': {
+      h += '<div class="wz-step-desc">Set up each wood structure design in your plan, then place it on the map wherever it goes. Changing a design updates every structure placed from it.</div>';
       var pcForStructs = we && getActivePC(we);
-      structTypes.forEach(function(st){
-        var list = (pcForStructs && pcForStructs.structures && pcForStructs.structures[st.key]) || [];
-        structCount += list.length;
-      });
+      h += wzStructDesignsHtml(we, 'channel', pcForStructs);
 
-      // Single add button — type is set after adding via the per-structure dropdown
-      h += '<div style="margin-bottom:14px">';
-      h += '<button class="pm-draw-btn" style="height:var(--form-height-sm,32px);padding:0 12px" ';
-      h += 'onclick="wizardAddStructure(\'cms\',\'Channel Margin\')">&#43; Add structure</button>';
+      var structs = (pcForStructs && pcForStructs.structs) || [];
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Placed on this reach</div>';
+      h += '<div class="wz-struct-actions">';
+      h += '<button class="pm-draw-btn secondary" onclick="wizardAddStructure(\'cms\',\'Channel Margin\')">&#43; One-off structure</button>';
       h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('structures','add'):'');
       h += '</div>';
-
-      // Flat structure list — same source as expert mode renderAllStructures()
-      var structs = (pcForStructs && pcForStructs.structs) || [];
-      if (!structs.length) {
-        h += '<div class="wz-status pending">&#9654; No structures added yet.</div>';
-      }
-      structs.forEach(function(s, i) {
-        var t = s.structType || 'cms';
-        var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
-        h += '<div style="background:#fff;border:1px solid #dcdcdc;border-radius:5px;padding:8px;margin-bottom:6px">';
-        h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
-        h += '<esa-select class="wz-struct-type-sel" size="xs" data-struct-id="'+s.id+'" onchange="changeStructType(null,\''+s.id+'\',this.value)"></esa-select>';
-        h += '<span style="cursor:pointer;color:#ef4444;font-size:12px" onclick="wizardDelStructure(\''+t+'\',\''+s.id+'\')">&#10005;</span>';
-        h += '</div>';
-        if (s.latlng) {
-          h += '<div style="font-size:11px;color:#0f6849;margin-bottom:4px">&#10003; Placed on map</div>';
-        } else {
-          h += '<button class="pm-draw-btn'+(isWaiting?' active':'')+'" style="width:100%;height:auto;padding:5px;margin-bottom:4px" ';
-          h += 'onclick="startStructPoint(\''+t+'\',\''+s.id+'\')">&#9679; '+(isWaiting?'Click map to place…':'Place on map')+'</button>';
-        }
-        h += '<esa-text-field placeholder="Description (e.g. Single-key LWD jam)" style="display:block;margin-bottom:4px" ';
-        h += 'value="'+(s.desc||'')+'" size="sm" ';
-        h += 'onchange="updateStructure(\''+t+'\',\''+s.id+'\',\'desc\',this.value)"></esa-text-field>';
-        h += '<div style="display:flex;gap:8px">';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Large pieces (&gt;12")</div>';
-        h += '<input type="number" min="0" placeholder="0" value="'+(s.large||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" ';
-        h += 'oninput="updateStructure(\''+t+'\',\''+s.id+'\',\'large\',+this.value)"></div>';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Small pieces (&lt;12")</div>';
-        h += '<input type="number" min="0" placeholder="0" value="'+(s.small||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" ';
-        h += 'oninput="updateStructure(\''+t+'\',\''+s.id+'\',\'small\',+this.value)"></div>';
-        h += '</div></div>';
-      });
-      if (structs.length) {
-        var tL=0, tS=0;
-        structs.forEach(function(s){ tL+=(+s.large||0); tS+=(+s.small||0); });
-        h += '<div style="background:#f3f7fc;border-radius:4px;padding:8px;margin-top:8px">';
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span id="wz-struct-total-l" class="wz-metric-val">'+tL+'</span></div>';
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span id="wz-struct-total-s" class="wz-metric-val">'+tS+'</span></div>';
-        h += '</div>';
-      }
-
-
+      if (!structs.length) h += '<div class="wz-status pending">&#9654; No structures placed on this reach yet.</div>';
+      structs.forEach(function(st, i){ h += wzPlacedStructHtml(we, 'channel', st, i + 1); });
+      h += wzStructTotalsHtml(we, structs);
+      h += '</div>';
       break;
+    }
 
     case 'pc_channel_done': {
       var doneList = drawnReaches(we);
@@ -12092,33 +12363,18 @@ function wizardStepBody(we, step, idx) {
       h += wzFPDrawRow(we, 'fp-logs-area', 'polygon', 'Large-log placement area');
       h += wzFPInputRow(we, 'fp-large-logs', '# Large logs placed');
 
-      h += '<div style="margin:2px 0 10px">';
-      h += '<button class="pm-draw-btn" onclick="wizardAddFPStructure()">&#43; Add structure</button>';
+      h += wzStructDesignsHtml(we, 'fp', null);
+      var fpStructs = (we && we.fpStructs) || [];
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Placed floodplain structures</div>';
+      h += '<div class="wz-struct-actions">';
+      h += '<button class="pm-draw-btn secondary" onclick="wizardAddFPStructure()">&#43; One-off structure</button>';
       h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_structs','add'):'');
       h += '</div>';
-      var fpStructs = (we && we.fpStructs) || [];
-      if (!fpStructs.length) {
-        h += '<div class="wz-status pending">&#9654; No floodplain structures added yet.</div>';
-      }
-      fpStructs.forEach(function(s) {
-        var t = s.structType || 'fps';
-        var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
-        h += '<div style="background:#fff;border:1px solid #dcdcdc;border-radius:5px;padding:8px;margin-bottom:6px">';
-        h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
-        h += '<span style="font-size:11px;font-weight:600;color:#7c7c7c">Floodplain structure</span>';
-        h += '<span style="cursor:pointer;color:#ef4444;font-size:12px" onclick="wizardDelFPStructure(\''+s.id+'\')">&#10005;</span>';
-        h += '</div>';
-        if (s.latlng) {
-          h += '<div style="font-size:11px;color:#0f6849;margin-bottom:4px">&#10003; Placed on map</div>';
-        } else {
-          h += '<button class="pm-draw-btn'+(isWaiting?' active':'')+'" style="width:100%;height:auto;padding:5px;margin-bottom:4px" onclick="startStructPoint(\''+t+'\',\''+s.id+'\')">&#9679; '+(isWaiting?'Click map to place…':'Place on map')+'</button>';
-        }
-        h += '<esa-text-field placeholder="Description (e.g. Engineered log jam)" value="'+(s.desc||'')+'" style="display:block;margin-bottom:4px" size="sm" onchange="updateFPStructure(\''+s.id+'\',\'desc\',this.value)"></esa-text-field>';
-        h += '<div style="display:flex;gap:8px">';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Large pieces (&gt;12")</div><input type="number" min="0" placeholder="0" value="'+(s.large||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" oninput="updateFPStructure(\''+s.id+'\',\'large\',+this.value)"></div>';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Small pieces (&lt;12")</div><input type="number" min="0" placeholder="0" value="'+(s.small||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" oninput="updateFPStructure(\''+s.id+'\',\'small\',+this.value)"></div>';
-        h += '</div></div>';
-      });
+      if (!fpStructs.length) h += '<div class="wz-status pending">&#9654; No floodplain structures placed yet.</div>';
+      fpStructs.forEach(function(st, i){ h += wzPlacedStructHtml(we, 'fp', st, i + 1); });
+      h += wzStructTotalsHtml(we, fpStructs);
+      h += '</div>';
       break;
     }
 
@@ -12535,6 +12791,7 @@ function cancelAllDrawModes(exceptStepId) {
   if (crDrawing) { crDrawing = null; drawPts = []; clearPreview(); }
   pendingStructPoint = null;
   pendingGravelPoint = null;
+  if (structStamp) { structStamp = null; document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); }
   if (chuDrawing) cancelCHUSplit();
   if (chuPoolMode) { chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null; }
   // cancelLineEdit() now delegates to commitLineEdit(true) itself, so this keeps the
@@ -13249,11 +13506,11 @@ function openSOW() {
         if (!channelDrawn(pc)) return; // an empty reach slot has nothing to report
         we.activePCId = pc.id; // so pcChannelWidthFt()/avgWidths() resolve this channel
         var pcLabel = pc.name;
-        h+='<h3>'+pcLabel+' — Wood structures</h3>'+'<table><thead><tr><th>Type</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
+        h+='<h3>'+pcLabel+' — Wood structures</h3>'+'<table><thead><tr><th>Type</th><th>Design</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
         var anyS=false, pcTotalLarge=0, pcTotalSmall=0;
-        ['cms','mcs','css'].forEach(function(t){pc.structures[t].forEach(function(s){anyS=true;pcTotalLarge+=+s.large||0;pcTotalSmall+=+s.small||0;h+='<tr><td>'+STRUCT_LABEL[t]+'</td><td>'+s.desc+'</td><td>'+(s.large||0)+'</td><td>'+(s.small||0)+'</td></tr>';});});
-        if(!anyS)h+='<tr><td colspan="4" style="color:#aab8c8;font-style:italic">None entered</td></tr>';
-        else h+='<tr style="font-weight:700"><td colspan="2">Total individual large/small logs</td><td>'+pcTotalLarge+'</td><td>'+pcTotalSmall+'</td></tr>';
+        ['cms','mcs','css'].forEach(function(t){pc.structures[t].forEach(function(s){anyS=true;pcTotalLarge+=+s.large||0;pcTotalSmall+=+s.small||0;h+='<tr><td>'+STRUCT_LABEL[t]+'</td><td>'+structDesignCell(we,s)+'</td><td>'+(s.designId?'':gisEscSafe(s.desc))+'</td><td>'+(s.large||0)+'</td><td>'+(s.small||0)+'</td></tr>';});});
+        if(!anyS)h+='<tr><td colspan="5" style="color:#aab8c8;font-style:italic">None entered</td></tr>';
+        else h+='<tr style="font-weight:700"><td colspan="3">Total individual large/small logs</td><td>'+pcTotalLarge+'</td><td>'+pcTotalSmall+'</td></tr>';
         h+='</tbody></table>';
         // ── Channel Habitat Units ──────────────────────────────────────────────
         var chuR=pc.chuUnits?pc.chuUnits.filter(function(u){return u.type==='riffle';}):[];
@@ -13383,7 +13640,7 @@ function openSOW() {
       h+='<tr><td># Large logs placed</td><td>entered</td><td>'+wVal2('fp-large-logs')+'</td></tr>';
       ['fps','scs'].forEach(function(t){
         var tLarge=0, tSmall=0;
-        we.structures[t].forEach(function(s,i){ tLarge+=+s.large||0; tSmall+=+s.small||0; h+='<tr><td>'+STRUCT_LABEL[t]+' '+(i+1)+': '+s.desc+'</td><td>entered</td><td>Large: '+(s.large||0)+', Small: '+(s.small||0)+'</td></tr>'; });
+        we.structures[t].forEach(function(s,i){ tLarge+=+s.large||0; tSmall+=+s.small||0; h+='<tr><td>'+STRUCT_LABEL[t]+' '+(i+1)+': '+(s.designId?structDesignCell(we,s):gisEscSafe(s.desc))+'</td><td>entered</td><td>Large: '+(s.large||0)+', Small: '+(s.small||0)+'</td></tr>'; });
         if (we.structures[t].length) h+='<tr style="font-weight:700"><td>Total '+STRUCT_LABEL[t].toLowerCase()+' large/small pieces</td><td>calc</td><td>Large: '+tLarge+', Small: '+tSmall+'</td></tr>';
       });
       var scWidthFt = scAvgWidthFt(we);

@@ -1014,3 +1014,27 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 /* A draw button a required step is still waiting on, outlined after Next was
    pressed (wizardShowMissing); the esa-error-summary above links to it. */
 .wz-missing { box-shadow: 0 0 0 2px var(--color-background-utility-danger); }
+
+/* ── Structure designs and placed structures (Structures and floodplain structures steps) ──
+   bcn-lego-checked: these are rows inside the string-built wizard panel (map-sow.js
+   wzStructDesignsHtml / wzPlacedStructHtml), siblings of the panel's existing
+   inline-styled reach cards; their fields are esa-text-field / esa-select. esa-card is
+   a compile-time .astro lego, unusable from runtime-built markup. Checked Beacon: no
+   structure-design editor to port. */
+.wz-struct-section { margin-bottom: 18px; }
+.wz-struct-section-title { font-size: 13px; font-weight: 600; color: var(--color-content-default-primary); margin-bottom: 8px; }
+.wz-struct-hint { font-size: 12px; color: var(--color-content-default-secondary); line-height: 1.5; margin-bottom: 10px; }
+.wz-struct-card { display: flex; flex-direction: column; gap: 8px; background: var(--color-background-elevation-raised); border: 1px solid var(--color-border-default-subtle); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+.wz-struct-card.is-stamping { border-color: var(--color-border-brand-default, var(--color-border-default-strong)); box-shadow: 0 0 0 1px var(--color-border-brand-default, var(--color-border-default-strong)); }
+.wz-struct-card-head { display: flex; align-items: flex-end; gap: 8px; }
+.wz-struct-card-head > esa-text-field, .wz-struct-card-head > esa-select { flex: 1; min-width: 0; }
+.wz-struct-del { flex-shrink: 0; background: none; border: none; color: var(--color-content-default-tertiary); font-size: 13px; cursor: pointer; padding: 6px; line-height: 1; }
+.wz-struct-del:hover { color: var(--color-content-utility-danger, #ce2c31); }
+.wz-struct-nums { display: flex; gap: 8px; }
+.wz-struct-nums > esa-text-field { flex: 1; min-width: 0; }
+.wz-struct-place { display: flex; align-items: center; gap: 10px; }
+.wz-struct-count { font-size: 11px; color: var(--color-content-default-tertiary); }
+.wz-struct-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.wz-struct-num-badge { flex-shrink: 0; align-self: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 18px; }
+.wz-struct-totals { margin-top: 10px; }
+.wz-struct-link { font-size: 12px; }
