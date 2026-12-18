@@ -10449,7 +10449,7 @@ function applyStepDefaultVisibility(we, step) {
   if (step.phase === 'pp') setPPLayersVisible(true);
   else if (step.phase === 'work') setPPLayersVisible(false);
   updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
-  setGravelMarkersVisible(we, step.repeat === 'pc');
+  setGravelMarkersVisible(we, !!step.perReach);
   // Pre-project shapes a design step draws against, shown for reference.
   var REFERENCE = {reaches:['pp-reach'], pc_fp:['pp-floodplain']};
   (REFERENCE[step.id] || []).forEach(function(id){
@@ -10739,17 +10739,18 @@ var WIZARD_STEPS = [
   { id:'pp_pool_details', label:'Pool & riffle details', title:'Pre-project pool & riffle details', phase:'pp' },
   { id:'pp_done',    label:'Pre-project done',  title:'Pre-project complete!',          phase:'pp' },
   // Design starts by drawing every reach (primary and secondary, as many of each
-  // as needed); each reach then gets its own section of the repeat:'pc' steps
-  // below — width first, then pools, then the rest.
+  // as needed). Each perReach step after it covers ALL the reaches: a Reach picker
+  // at the top chooses which one you're on, and Next walks through the reaches
+  // before moving to the next step — width for every reach, then pools, and so on.
   { id:'reaches',    label:'Draw reaches',     title:'Draw designed reaches',          phase:'work', section:'reaches' },
-  { id:'pc_width',   label:'Channel width',    title:'Measure channel width',          phase:'work', repeat:'pc' },
-  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', repeat:'pc' },
-  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', repeat:'pc' },
-  { id:'pc_metrics', label:'Metrics',          title:'Channel metrics',                phase:'work', repeat:'pc' },
-  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', repeat:'pc' },
-  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',    phase:'work', repeat:'pc' },
-  { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', repeat:'pc' },
-  { id:'pc_channel_done', label:'Reach complete', title:'Reach complete!',             phase:'work', repeat:'pc' },
+  { id:'pc_width',   label:'Channel width',    title:'Measure channel width',          phase:'work', section:'reaches', perReach:true },
+  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', section:'reaches', perReach:true },
+  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', section:'reaches', perReach:true },
+  { id:'pc_metrics', label:'Metrics',          title:'Channel metrics',                phase:'work', section:'reaches', perReach:true },
+  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', section:'reaches', perReach:true },
+  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',    phase:'work', section:'reaches', perReach:true },
+  { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', section:'reaches', perReach:true },
+  { id:'pc_channel_done', label:'Reaches complete', title:'Reaches complete!',         phase:'work', section:'reaches' },
   { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'] },
   { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'] },
   { id:'fp_grading',     label:'Grading',         title:'Floodplain grading',           phase:'work', types:['fp'] },
@@ -10794,8 +10795,20 @@ function toggleWizardMode() {
   }
 }
 
-function wizardStepStatus(we, stepId) {
+// Steps that cover every reach (see WIZARD_STEPS). Their status is "done" only
+// when it's done for every drawn reach; pass oneReach to check just the active one.
+var PER_REACH_STEPS = {pc_width:1, chu_split:1, chu_details:1, pc_metrics:1, pc_gravel:1, pc_fp:1, structures:1};
+function drawnReaches(we) { return ((we && we.primaryChannels) || []).filter(channelDrawn); }
+function wizardStepStatus(we, stepId, oneReach) {
   if (!we) return 'pending';
+  if (PER_REACH_STEPS[stepId] && !oneReach) {
+    var rs = drawnReaches(we);
+    if (!rs.length) return 'pending';
+    var savedPC = we.activePCId, allDone = true;
+    rs.forEach(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, stepId, true) !== 'done') allDone = false; });
+    we.activePCId = savedPC;
+    return allDone ? 'done' : 'pending';
+  }
   switch(stepId) {
     case 'setup':     return activeWEId ? 'done' : 'pending';
     case 'perimeter': return (we.ppData['perimeter'] && we.ppData['perimeter'].layer) ? 'done' : 'pending';
@@ -10864,10 +10877,9 @@ function wizardStepStatus(we, stepId) {
       return hasSt ? 'done' : 'pending';
     }
     case 'pc_channel_done': {
-      // Done when every non-skippable step in this primary channel is complete
-      // (chu_split, structures, and pc_gravel are legitimately skippable)
-      var corePC = ['pc_width','pc_metrics','pc_fp'];
-      if (!channelDrawn(getActivePC(we))) return 'pending';
+      // Done when every reach is drawn and every non-skippable step is done for all
+      // of them (chu_split, structures, and pc_gravel are legitimately skippable)
+      var corePC = ['reaches','pc_width','pc_metrics','pc_fp'];
       return corePC.every(function(id){ return wizardStepStatus(we, id) === 'done'; }) ? 'done' : 'pending';
     }
     case 'fp_structures': {
@@ -10917,9 +10929,8 @@ function wizardStepStatus(we, stepId) {
   return 'pending';
 }
 
-// Steps flagged repeat:'pc' appear once per we.primaryChannels entry — each virtual
-// step instance is tagged with pcId/pcIndex so status/body/autoActivate can resolve
-// the right channel (via we.activePCId, synced by the nav functions below).
+// Steps that cover every reach (perReach) appear once; the reach being worked on
+// is we.activePCId, chosen with the step's Reach picker or by Next/Back.
 function getVisibleSteps() {
   var we = getActiveWE();
   var types = we ? we.types : [];
@@ -10927,31 +10938,7 @@ function getVisibleSteps() {
     if (!s.types) return true; // no type restriction
     return s.types.some(function(t){ return types.indexOf(t) >= 0; });
   });
-  if (!we) return filtered;
-  // Repeat steps are a contiguous run in WIZARD_STEPS — expand the WHOLE run per
-  // channel (channel 1's full run, then channel 2's, ...), not step-by-step across
-  // channels, so each channel's steps stay grouped together in the stepper.
-  var expanded = [];
-  var i = 0;
-  while (i < filtered.length) {
-    var s = filtered[i];
-    if (s.repeat === 'pc') {
-      var runStart = i;
-      while (i < filtered.length && filtered[i].repeat === 'pc') i++;
-      var run = filtered.slice(runStart, i);
-      (we.primaryChannels||[]).forEach(function(pc, ci) {
-        run.forEach(function(rs) {
-          var copy = {}; for (var k in rs) copy[k] = rs[k];
-          copy.pcId = pc.id; copy.pcIndex = ci; copy.pcName = pc.name; copy.pcKind = channelKind(pc);
-          expanded.push(copy);
-        });
-      });
-    } else {
-      expanded.push(s);
-      i++;
-    }
-  }
-  return expanded;
+  return filtered;
 }
 
 // Collapsible per-step help box — placeholder for now (generic text); will eventually
@@ -11020,9 +11007,7 @@ function renderWizardStep() {
   visSteps.forEach(function(s, i) {
     // Steps repeated per primary channel must resolve status against THEIR channel,
     // not whichever one the user currently has active — swap it in for this check only.
-    if (we && s.pcId) we.activePCId = s.pcId;
     var st = wizardStepStatus(we, s.id);
-    if (we && s.pcId) we.activePCId = savedActivePCId;
     var isActive = (i === wizardStep);
     var isDone = st === 'done';
     var isLast = (i === visSteps.length - 1);
@@ -11030,8 +11015,6 @@ function renderWizardStep() {
     var sectionKey = null, sectionLabel = null, sectionPhase = (s.phase === 'pp') ? 'pp' : 'work';
     if (s.phase === 'pp') {
       sectionKey = 'pp'; sectionLabel = 'Pre-project';
-    } else if (s.repeat === 'pc') {
-      sectionKey = 'pc-' + s.pcId; sectionLabel = s.pcName; // one section per reach
     } else if (s.section || (s.types && s.types.length)) {
       sectionKey = s.section || s.types[0];
       sectionLabel = workSectionLabels[sectionKey] || sectionKey;
@@ -11112,9 +11095,22 @@ function renderWizardStep() {
   // Sidebar area: step body + footer (covers the expert panel)
   var bodyPanel = document.getElementById('wizard-body-panel');
   if (bodyPanel) {
+    // Re-rendering the same step (after a dropdown change, a draw, etc.) keeps the
+    // panel where it was scrolled; a new step or another reach starts at the top.
+    var prevBody = bodyPanel.querySelector('.wz-body');
+    var viewKey = step.id + '|' + (step.perReach && we ? we.activePCId : '');
+    var keepScroll = (prevBody && bodyPanel._wzViewKey === viewKey) ? prevBody.scrollTop : 0;
+    bodyPanel._wzViewKey = viewKey;
     bodyPanel.innerHTML = '<div class="wz-body">' + bodyHtml + '</div><div class="wz-footer">' + footerHtml + '</div>';
+    if (keepScroll) {
+      var newBody = bodyPanel.querySelector('.wz-body');
+      newBody.scrollTop = keepScroll;
+      // esa-* controls finish rendering a frame later and can change the height; restore again then.
+      requestAnimationFrame(function(){ newBody.scrollTop = keepScroll; });
+    }
     // esa-select instances above are inserted with no options/value (Lit properties,
     // not attributes) — wire them up now that they're in the DOM.
+    if (step.perReach && we) wireReachPicker(we);
     if ((step.id === 'pp_done' || step.id === 'perimeter' || step.id === 'reach') && we) fillFishPresence(we);
     if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
@@ -11177,8 +11173,9 @@ function renderWizardStep() {
 }
 
 function wizardStepBody(we, step, idx) {
-  var h = '<div class="wz-step-num">Step '+(idx+1)+' of '+getVisibleSteps().length+(step.pcName ? ' · '+step.pcName : '')+'</div>';
+  var h = '<div class="wz-step-num">Step '+(idx+1)+' of '+getVisibleSteps().length+'</div>';
   h += '<div class="wz-step-title">'+step.title+'</div>';
+  if (step.perReach) h += wzReachPickerHtml(we, step);
 
   switch(step.id) {
     case 'setup':
@@ -11931,25 +11928,31 @@ function wizardStepBody(we, step, idx) {
       break;
 
     case 'pc_channel_done': {
-      var pcDone = getActivePC(we);
-      var pcDoneReachDrawn = !!(pcDone.sowLayers['pc-reach'] && pcDone.sowLayers['pc-reach'].layer);
-      h += '<div class="wz-step-desc">That\'s everything for this reach.</div>';
-      if (pcDoneReachDrawn) {
-        h += '<div class="wz-status done" style="font-size:13px;padding:14px">&#10003; <b>'+pcDone.name+' complete!</b></div>';
+      var doneList = drawnReaches(we);
+      h += '<div class="wz-step-desc">That\'s everything for the reaches. Here\'s a summary of each one.</div>';
+      if (wizardStepStatus(we, 'pc_channel_done') === 'done') {
+        h += '<div class="wz-status done" style="font-size:13px;padding:14px">&#10003; <b>All ' + (doneList.length === 1 ? 'reach' : doneList.length + ' reaches') + ' complete!</b></div>';
       } else {
-        h += '<div class="wz-status warning" style="font-size:13px;padding:14px">&#9888; <b>'+pcDone.name+'</b> isn\'t drawn yet — go back to the Draw reaches step and draw it before continuing.</div>';
+        h += '<div class="wz-status warning" style="font-size:13px;padding:14px">&#9888; Some reaches are missing a width, metrics or a designed floodplain. They\'re marked "not entered" below.</div>';
       }
-      var pcDoneMetrics = [
-        ['Flow type', channelKind(pcDone) === 'secondary' ? (pcDone.flowType || null) : 'n/a'],
-        ['Substrate', pcDone.substrate || null],
-        ['Reach length', (pcDone.sowLayers['pc-reach']&&pcDone.sowLayers['pc-reach'].valueM) ? Math.round(pcDone.sowLayers['pc-reach'].valueM*3.28084).toLocaleString()+' ft' : null],
-        ['Channel width', pcDone.inputVals['pc-width'] ? Math.round(pcDone.inputVals['pc-width'])+' ft' : null],
-        ['CHUs', pcDone.chuUnits && pcDone.chuUnits.length > 0 ? pcDone.chuUnits.length+' units' : null],
-        ['Gravel placements', pcDone.gravelPlacements && pcDone.gravelPlacements.length > 0 ? pcDone.gravelPlacements.length : null]
-      ];
-      pcDoneMetrics.forEach(function(m) {
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">'+m[0]+'</span>';
-        h += '<span class="wz-metric-val '+(m[1]?'':'missing')+'">'+( m[1] || 'not entered')+'</span></div>';
+      doneList.forEach(function(pcDone) {
+        h += '<div class="wz-group-head divided" style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:3px;border-radius:2px;background:' + pcChannelColor(we, pcDone.id) + '"></span>' + pcDone.name + '</div>';
+        var savedDone = we.activePCId; we.activePCId = pcDone.id;
+        var fpDone = wizardStepStatus(we, 'pc_fp', true) === 'done';
+        we.activePCId = savedDone;
+        var pcDoneMetrics = [
+          ['Flow type', channelKind(pcDone) === 'secondary' ? (pcDone.flowType || null) : 'n/a'],
+          ['Substrate', pcDone.substrate || null],
+          ['Reach length', (pcDone.sowLayers['pc-reach']&&pcDone.sowLayers['pc-reach'].valueM) ? Math.round(pcDone.sowLayers['pc-reach'].valueM*3.28084).toLocaleString()+' ft' : null],
+          ['Channel width', pcDone.inputVals['pc-width'] ? Math.round(pcDone.inputVals['pc-width'])+' ft' : null],
+          ['Habitat units', pcDone.chuUnits && pcDone.chuUnits.length > 0 ? pcDone.chuUnits.length+' units' : null],
+          ['Designed floodplain', fpDone ? 'Drawn' : null],
+          ['Gravel placements', pcDone.gravelPlacements && pcDone.gravelPlacements.length > 0 ? pcDone.gravelPlacements.length : null]
+        ];
+        pcDoneMetrics.forEach(function(m) {
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">'+m[0]+'</span>';
+          h += '<span class="wz-metric-val '+(m[1]?'':'missing')+'">'+( m[1] || 'not entered')+'</span></div>';
+        });
       });
       break;
     }
@@ -12079,7 +12082,10 @@ function wizardStepBody(we, step, idx) {
 function wizardStepFooter(we, step, idx) {
   var vis = getVisibleSteps();
   var backDisabled = idx === 0 ? 'disabled' : '';
-  var status = wizardStepStatus(we, step.id);
+  // On a step that covers every reach, Next first walks through the reaches, so
+  // the button reflects the reach you're on until the last one.
+  var nextReach = step.perReach ? reachAfter(we, 1) : null;
+  var status = wizardStepStatus(we, step.id, !!nextReach);
   var isLast = idx === vis.length - 1;
   // Steps that must be completed before advancing
   var required  = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right', 'reaches', 'pc_width'];
@@ -12103,16 +12109,75 @@ function wizardStepFooter(we, step, idx) {
     nextCls = status === 'done' ? 'success' : '';
     nextDisabled = '';
   }
+  if (nextReach && !nextDisabled) nextLabel = (nextLabel.indexOf('Skip') === 0 ? 'Skip' : 'Next') + ' reach ›';
+  if (step.perReach && !nextReach && required.indexOf(step.id) >= 0 && status !== 'done' && firstIncompleteReach(we, step.id)) {
+    // Last reach is done but an earlier one isn't: Next takes you back to it.
+    if (wizardStepStatus(we, step.id, true) === 'done') { nextLabel = 'Next reach ›'; nextDisabled = ''; nextCls = ''; }
+  }
   return '<button class="wz-btn-back" '+backDisabled+' onclick="wizardBack()">‹ Back</button>' +
          '<button class="wz-btn-next '+nextCls+'" '+nextDisabled+' onclick="wizardNext()">'+nextLabel+'</button>';
 }
 
+// ── Reach picker for steps that cover every reach ──
+// The reach before (dir -1) or after (dir 1) the active one, among drawn reaches.
+function reachAfter(we, dir) {
+  var rs = drawnReaches(we); if (!rs.length) return null;
+  var at = rs.map(function(c){ return c.id; }).indexOf(we.activePCId);
+  if (at < 0) return null;
+  return rs[at + dir] || null;
+}
+function firstIncompleteReach(we, stepId) {
+  var saved = we.activePCId, found = null;
+  drawnReaches(we).some(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, stepId, true) !== 'done') { found = pc; return true; } return false; });
+  we.activePCId = saved;
+  return found;
+}
+function wzReachPickerHtml(we, step) {
+  var rs = drawnReaches(we);
+  if (!rs.length) return '<div class="wz-status warning">&#9888; No reaches drawn yet. Go back to Draw reaches first.</div>';
+  var saved = we.activePCId, nDone = 0;
+  rs.forEach(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, step.id, true) === 'done') nDone++; });
+  we.activePCId = saved;
+  var cur = getActivePC(we);
+  var h = '<div class="wz-reach-picker">';
+  h += '<esa-select class="wz-reach-pick-sel" size="sm" label="Reach" data-step-id="' + step.id + '" onchange="wizardSwitchReach(this.value)"></esa-select>';
+  h += '</div>';
+  h += '<div class="wz-reach-progress"><span class="wz-reach-swatch" style="background:' + pcChannelColor(we, cur.id) + '" title="Map color of ' + cur.name + '"></span>';
+  h += nDone + ' of ' + rs.length + ' reach' + (rs.length === 1 ? '' : 'es') + ' done</div>';
+  return h;
+}
+function wireReachPicker(we) {
+  var sel = document.querySelector('esa-select.wz-reach-pick-sel'); if (!sel) return;
+  var stepId = sel.dataset.stepId, saved = we.activePCId;
+  sel.options = drawnReaches(we).map(function(pc){
+    we.activePCId = pc.id;
+    var ok = wizardStepStatus(we, stepId, true) === 'done';
+    return { label: pc.name + (ok ? ' \u2713' : ''), value: pc.id };
+  });
+  we.activePCId = saved;
+  sel.value = saved;
+}
+// Show another reach on the current step (re-runs the step's map setup, e.g. zoom).
+function wizardSwitchReach(pcId) {
+  var we = getActiveWE(); if (!we || !pcId || we.activePCId === pcId) return;
+  if (!confirmLeaveDrawInProgress()) { renderWizardStep(); return; }
+  we.activePCId = pcId;
+  renderWizardStep();
+  wizardAutoActivate();
+}
+
 // Steps repeated per primary channel carry a pcId — landing on one makes that
 // channel the active one so status/body/draw functions resolve it via getActivePC().
-function syncActivePCForStep(idx) {
+function syncActivePCForStep(idx, dir) {
   var we = getActiveWE(); if (!we) return;
   var step = getVisibleSteps()[idx];
-  if (step && step.pcId) we.activePCId = step.pcId;
+  if (!step || !step.perReach) return;
+  var rs = drawnReaches(we); if (!rs.length) return;
+  // Moving forward starts at the first reach, back lands on the last; a jump from
+  // the stepper keeps the reach you were on.
+  if (dir === 1) we.activePCId = rs[0].id;
+  else if (dir === -1) we.activePCId = rs[rs.length - 1].id;
+  else if (!rs.some(function(c){ return c.id === we.activePCId; })) we.activePCId = rs[0].id;
 }
 
 // Any real navigation snaps the stepper accordion back to auto-following wherever
@@ -12168,13 +12233,32 @@ function confirmLeaveDrawInProgress() {
   return confirm('You have an unfinished drawing on this step. Leaving now will discard it — continue?');
 }
 
+// On a step that covers every reach, move to the next/previous reach if there is one.
+// Returns true when it did (so the caller stays on this step).
+function wizardStepReach(dir) {
+  var we = getActiveWE(), step = getVisibleSteps()[wizardStep];
+  if (!we || !step || !step.perReach) return false;
+  var r = reachAfter(we, dir);
+  if (!r && dir === 1) {
+    // Last reach: if a required step is still incomplete on an earlier reach, go there.
+    var REQ = {pc_width:1};
+    if (REQ[step.id] && wizardStepStatus(we, step.id, true) === 'done') r = firstIncompleteReach(we, step.id);
+  }
+  if (!r) return false;
+  we.activePCId = r.id;
+  renderWizardStep();
+  wizardAutoActivate();
+  return true;
+}
+
 function wizardNext() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
+  if (wizardStepReach(1)) return;
   var vis = getVisibleSteps();
   if (wizardStep < vis.length - 1) {
     wizardStep++;
-    syncActivePCForStep(wizardStep);
+    syncActivePCForStep(wizardStep, 1);
     renderWizardStep();
     wizardAutoActivate();
   }
@@ -12183,7 +12267,8 @@ function wizardNext() {
 function wizardBack() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
-  if (wizardStep > 0) { wizardStep--; syncActivePCForStep(wizardStep); renderWizardStep(); wizardAutoActivate(); }
+  if (wizardStepReach(-1)) return;
+  if (wizardStep > 0) { wizardStep--; syncActivePCForStep(wizardStep, -1); renderWizardStep(); wizardAutoActivate(); }
 }
 
 function wizardGoToStep(idx) {
@@ -12191,8 +12276,10 @@ function wizardGoToStep(idx) {
   wzOpenSection = null;
   var vis = getVisibleSteps();
   if (idx < 0 || idx >= vis.length) return;
+  // Between two reach steps, keep the reach you're on; arriving from elsewhere, start at the first.
+  var fromReachStep = !!(vis[wizardStep] && vis[wizardStep].perReach);
   wizardStep = idx;
-  syncActivePCForStep(wizardStep);
+  syncActivePCForStep(wizardStep, fromReachStep ? 0 : 1);
   renderWizardStep();
   wizardAutoActivate();
 }
@@ -12201,7 +12288,8 @@ function wizardSkip() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
   var vis = getVisibleSteps();
-  if (wizardStep < vis.length - 1) { wizardStep++; syncActivePCForStep(wizardStep); renderWizardStep(); wizardAutoActivate(); }
+  if (wizardStepReach(1)) return;
+  if (wizardStep < vis.length - 1) { wizardStep++; syncActivePCForStep(wizardStep, 1); renderWizardStep(); wizardAutoActivate(); }
 }
 
 // Cancels every interactive map mode (manual draws, auto-detects, vertex editing) at
@@ -12454,16 +12542,16 @@ function wizardSetCHUDepth(unitId, val) {
   if (u) { u.avgDepth = parseFloat(val)||0; }
 }
 
+// "No pools in this reach": on to the next reach, or past the pool steps after the last.
 function wizardSkipCHU() {
   wzOpenSection = null;
-  // Skip both chu_split and chu_details for the channel currently being stepped through
-  var vis = getVisibleSteps();
-  var curPcId = vis[wizardStep] && vis[wizardStep].pcId;
-  var detailsIdx = -1;
-  vis.forEach(function(s, i){ if (s.id === 'chu_details' && s.pcId === curPcId) detailsIdx = i; });
-  if (detailsIdx >= 0) wizardStep = detailsIdx + 1;
-  else wizardStep = Math.min(wizardStep + 2, vis.length - 1);
-  syncActivePCForStep(wizardStep);
+  if (wizardStepReach(1)) return;
+  var vis = getVisibleSteps(), we = getActiveWE();
+  // Every reach skipped its pools: Pool & riffle details has nothing to fill in.
+  var anyPools = drawnReaches(we).some(function(pc){ return pc.chuUnits && pc.chuUnits.some(function(u){ return u.type === 'pool'; }); });
+  var detailsIdx = vis.map(function(s){ return s.id; }).indexOf('chu_details');
+  wizardStep = (!anyPools && detailsIdx >= 0) ? Math.min(detailsIdx + 1, vis.length - 1) : Math.min(wizardStep + 1, vis.length - 1);
+  syncActivePCForStep(wizardStep, 1);
   renderWizardStep();
   wizardAutoActivate();
 }

@@ -991,3 +991,11 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .we-type-opt-label--pc { color: #1a7abf; }
 .we-type-opt-label--fp { color: #7b4fbf; }
 .we-type-opt-label--rr { color: #2a7a5c; }
+
+/* Reach picker at the top of steps that cover every reach: an esa-select of the
+   drawn reaches (a ✓ marks ones done for this step), then the reach's map color
+   and how many reaches are done. */
+.wz-reach-picker { margin: 4px 0 4px; }
+.wz-reach-picker esa-select { display: block; }
+.wz-reach-progress { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--color-content-default-tertiary); margin-bottom: 10px; }
+.wz-reach-swatch { width: 14px; height: 4px; border-radius: 2px; flex-shrink: 0; }
