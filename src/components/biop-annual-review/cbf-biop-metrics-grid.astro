@@ -1,0 +1,353 @@
+---
+// cbf-biop-metrics-grid — every WSE metric in the review, editable in place.
+// The review's working surface, after the RM&E work elements grid
+// (cbf-rme-work-elements-grid): double-click a shaded cell to change it.
+//
+// WHAT A REVIEWER DOES HERE
+//   - Corrects a wrongly entered value: Planned and Actual are editable. The
+//     reported value is kept; the cell is marked "Corrected" and its tooltip
+//     says what it was and who changed it. Correcting a value confirms the row.
+//   - Confirms what is right: Status (Not reviewed / Confirmed / Needs
+//     follow-up), one row at a time or many with the row checkboxes. Choosing
+//     "Needs follow-up" opens the Note cell for what is being chased.
+//   - Coordinator only: assigns a contract HAL to contracts that have none
+//     (the Contract HAL cell is editable in the coordinator's view).
+//   - Narrows to a check with the view chips (Needs attention, Missing actual,
+//     Far from planned, Outside expected range, Needs follow-up, Not reviewed,
+//     Corrected), or to an MPG by selecting it in the rollup above.
+//
+// Checks, from the real report's troubleshooting notes and the planned/actual
+// spread in the FY2026 export: Missing actual (completed WSE, blank actual);
+// Far from planned (actual under half or over double planned); Outside
+// expected range (above the largest single-WSE value of that measure in five
+// years, nearly always a units or decimal slip).
+//
+// URL: ?view=<chip> opens on a chip; ?mpg=<key> on an MPG; ?row=<id> on one
+// metric (scrolled to and flashed).
+//
+// bcn-lego-checked: ecology has NO table/grid lego, so the grid is AG Grid
+// Community (with its built-in select, number and large-text cell editors)
+// via the shared wireDataGrid, as in cbf-rme-work-elements-grid. Search is
+// cbf-search-field, the view filter is esa-chip-group, bulk actions and the
+// MPG filter chip are esa-button, badges are cloned esa-badge
+// (cbf-biop-badge-templates). This component is the reusable home of the
+// review grid.
+import CbfSearchField from '../search/cbf-search-field.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import '../shared/cbf-data-grid-chrome.css';
+---
+<section class="cbf-biop-metrics stack" data-gap="md" data-biop-metrics>
+  <header class="stack" data-gap="sm">
+    <div class="cbf-data-grid__header repel">
+      <div class="stack" data-gap="3xs">
+        <h2 class="typography-heading-md cbf-biop-metrics__title">WSE metrics</h2>
+        <span class="typography-meta cbf-data-grid__count-label">Double-click a shaded cell to correct it or set its status.</span>
+      </div>
+      <div class="cbf-data-grid__search">
+        <CbfSearchField placeholder="Search WSE, contract, population or contractor…" iconSize={18} data-metrics-search aria-label="Search WSE metrics" />
+      </div>
+    </div>
+    <div class="repel cbf-biop-metrics__toolbar">
+      <esa-chip-group size="sm" label="Show" data-metrics-view></esa-chip-group>
+      <div class="cluster" data-gap="xs">
+        <EsaButton size="sm" variant="secondary" appearance="outline" iconRight="x" data-metrics-mpg hidden>MPG</EsaButton>
+        <EsaButton size="sm" variant="secondary" appearance="outline" data-bulk="follow-up" disabled>Needs follow-up</EsaButton>
+        <EsaButton size="sm" variant="primary" icon="check" data-bulk="confirmed" disabled>Confirm selected</EsaButton>
+      </div>
+    </div>
+  </header>
+
+  <div class="cbf-data-grid__grid" data-metrics-grid></div>
+
+  <footer class="cbf-data-grid__footer repel">
+    <span class="typography-meta" data-metrics-count></span>
+    <EsaButton variant="chrome" iconOnly icon="download" label="Download CSV" size="sm" data-metrics-csv />
+  </footer>
+  <script type="application/json" data-metrics-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-metrics__title {
+    margin: 0;
+  }
+  .cbf-biop-metrics__toolbar {
+    --align: center;
+    row-gap: var(--spacing-200);
+  }
+  [data-metrics-mpg][hidden] {
+    display: none;
+  }
+  /* Editable cells carry the same faint tint the RM&E grid uses. */
+  .cbf-data-grid__grid :global(.cbf-biop-editable) {
+    background: var(--color-background-brand-subtle);
+  }
+  /* A corrected value: the reported one is in the tooltip. */
+  .cbf-data-grid__grid :global(.cbf-biop-corrected) {
+    font-weight: var(--typography-font-weight-bold, 650);
+    color: var(--color-content-brand);
+  }
+  .cbf-data-grid__grid :global(.cbf-biop-off) {
+    color: var(--color-content-utility-danger, #b42318);
+  }
+</style>
+
+<script>
+  import '@esa/ecology/esa-chip-group';
+  import type { ColDef, ValueParserParams, CellClassParams, ITooltipParams } from 'ag-grid-community';
+  import { wireDataGrid } from '../shared/grid-chrome';
+  import { reviewRows, loadState, updateState, onReviewChange, currentLens, currentFy, actingAs, today, toast, type ReviewRow } from '../../lib/biop-review';
+  import { measureById, mpgByKey, HALS, halName, STATUS_LABELS, REVIEW_FY } from '../../data/biop-annual-review.mjs';
+  import { fmtMeasure, fmt, flagCell, statusCell, setButtonDisabled } from './biop-grid';
+
+  const root = document.querySelector<HTMLElement>('[data-biop-metrics]');
+  if (root) {
+    const params = new URL(location.href).searchParams;
+    const VIEWS = [
+      { value: 'all', label: 'All' },
+      { value: 'attention', label: 'Needs attention' },
+      { value: 'missing', label: 'Missing actual' },
+      { value: 'variance', label: 'Far from planned' },
+      { value: 'range', label: 'Outside expected range' },
+      { value: 'follow-up', label: 'Needs follow-up' },
+      { value: 'unreviewed', label: 'Not reviewed' },
+      { value: 'edited', label: 'Corrected' },
+    ];
+    // Only a final is compared with its draft.
+    const FINAL_VIEWS = [...VIEWS.slice(0, 5), { value: 'changed', label: 'Changed since draft' }, ...VIEWS.slice(5)];
+    const viewsNow = () => (currentFy() === REVIEW_FY ? VIEWS : FINAL_VIEWS);
+    let view = FINAL_VIEWS.some((v) => v.value === params.get('view')) ? (params.get('view') as string) : 'all';
+    let mpg: string | null = params.get('mpg');
+    const focusRow = params.get('row');
+
+    const passes = (r: ReviewRow) => {
+      if (mpg && !r.mpgs.includes(mpg)) return false;
+      switch (view) {
+        case 'attention': return (r.flags.length > 0 || r.status === 'follow-up') && r.status !== 'confirmed' && !r.edited;
+        case 'missing': case 'variance': case 'range': case 'changed': return r.flags.includes(view);
+        case 'follow-up': case 'unreviewed': return r.status === view;
+        case 'edited': return r.edited;
+        default: return true;
+      }
+    };
+
+    const numParser = (p: ValueParserParams) => {
+      const s = String(p.newValue ?? '').replace(/,/g, '').trim();
+      if (s === '') return null;
+      const n = Number(s);
+      return Number.isFinite(n) && n >= 0 ? n : p.oldValue;
+    };
+    const valueCol = (field: 'planned' | 'actual', headerName: string): ColDef<ReviewRow> => ({
+      headerName, field, colId: field, type: 'numericColumn', width: 120,
+      editable: true,
+      cellEditor: 'agTextCellEditor',
+      valueParser: numParser,
+      valueFormatter: (p) => (p.data ? (p.value === null ? '—' : fmtMeasure(p.value, p.data.measureId)) : ''),
+      cellClass: (p: CellClassParams<ReviewRow>) => {
+        const d = p.data;
+        if (!d) return '';
+        const corrected = d.edited && d.original[field] !== d[field];
+        const off = field === 'actual' && (d.flags.includes('range') || d.flags.includes('variance'));
+        return ['cbf-biop-editable', corrected && 'cbf-biop-corrected', off && !corrected && 'cbf-biop-off'].filter(Boolean).join(' ');
+      },
+      tooltipValueGetter: (p: ITooltipParams<ReviewRow>) => {
+        const d = p.data;
+        if (!d || !d.edited || d.original[field] === d[field]) return undefined;
+        const was = d.original[field] === null ? 'blank' : fmtMeasure(d.original[field], d.measureId);
+        return `Reported as ${was}. Corrected by ${d.editedBy}.`;
+      },
+    });
+
+    const halValues = ['', ...HALS.map((h) => h.key)];
+    const columnDefs: ColDef<ReviewRow>[] = [
+      { colId: 'check', headerName: 'Check', minWidth: 200, cellRenderer: (p: { data?: ReviewRow }) => (p.data ? flagCell(p.data.flags, p.data.edited) : ''), sortable: true, comparator: (_a, _b, x, y) => (y.data?.flags.length ?? 0) - (x.data?.flags.length ?? 0) },
+      {
+        headerName: 'Status', field: 'status', colId: 'status', minWidth: 160,
+        editable: true, cellEditor: 'agSelectCellEditor', cellEditorParams: { values: Object.keys(STATUS_LABELS) },
+        refData: STATUS_LABELS as Record<string, string>,
+        cellRenderer: (p: { data?: ReviewRow }) => (p.data ? statusCell(p.data.status) : ''),
+        cellClass: 'cbf-biop-editable',
+        tooltipValueGetter: (p: ITooltipParams<ReviewRow>) => (p.data?.statusBy ? `${STATUS_LABELS[p.data.status as keyof typeof STATUS_LABELS]} by ${p.data.statusBy}` : undefined),
+      },
+      {
+        headerName: 'Review note', field: 'note', colId: 'note', minWidth: 220, flex: 1,
+        editable: true, cellEditor: 'agLargeTextCellEditor', cellEditorPopup: true, cellEditorParams: { maxLength: 500 },
+        cellClass: 'cbf-biop-editable', tooltipField: 'note',
+      },
+      { headerName: 'WSE ID', field: 'wseId', width: 100, getQuickFilterText: (p) => String(p.data?.wseId ?? '') },
+      { headerName: 'WSE title', field: 'wseTitle', minWidth: 300, flex: 2, tooltipField: 'wseTitle', getQuickFilterText: (p) => p.data?.wseTitle ?? '' },
+      { headerName: 'Measure', colId: 'measure', minWidth: 200, valueGetter: (p) => (p.data ? measureById(p.data.measureId).name : '') },
+      valueCol('planned', 'Planned'),
+      valueCol('actual', 'Actual'),
+      {
+        // Final year only: what NOAA got for this metric in the draft.
+        headerName: 'In draft', colId: 'draft', type: 'numericColumn', width: 120, hide: true,
+        headerTooltip: 'The actual NOAA received in the draft of this year',
+        valueGetter: (p) => (p.data?.draft === null ? 'Not in draft' : p.data?.draft ? p.data.draft.actual : undefined),
+        valueFormatter: (p) => (p.value === 'Not in draft' ? p.value : p.value === null ? 'Blank' : p.data ? fmtMeasure(p.value, p.data.measureId) : ''),
+      },
+      { headerName: 'Unit', colId: 'unit', width: 110, valueGetter: (p) => (p.data ? measureById(p.data.measureId).short : '') },
+      {
+        headerName: '% of planned', colId: 'pct', type: 'numericColumn', width: 124,
+        valueGetter: (p) => (p.data && p.data.actual !== null && p.data.planned > 0 ? Math.round((p.data.actual / p.data.planned) * 100) : null),
+        valueFormatter: (p) => (p.value === null ? '' : `${fmt(p.value, 0)}%`),
+      },
+      { headerName: 'Expected up to', colId: 'ceiling', type: 'numericColumn', width: 128, valueGetter: (p) => (p.data ? measureById(p.data.measureId).ceiling : null), valueFormatter: (p) => fmt(p.value, 0) },
+      { headerName: 'Contractor comment', field: 'comment', minWidth: 260, flex: 1, tooltipField: 'comment' },
+      { headerName: 'Population', field: 'population', minWidth: 180, getQuickFilterText: (p) => p.data?.population ?? '' },
+      { headerName: 'Counts toward', colId: 'mpgs', minWidth: 280, valueGetter: (p) => p.data?.mpgs.map((k: string) => mpgByKey(k).short).join('; ') ?? '', tooltipValueGetter: (p) => p.value },
+      { headerName: 'Contract', field: 'contractNumber', minWidth: 130, getQuickFilterText: (p) => p.data?.contractNumber ?? '' },
+      {
+        headerName: 'Contract HAL', field: 'hal', colId: 'hal', minWidth: 160,
+        editable: () => currentLens() === 'all',
+        cellEditor: 'agSelectCellEditor', cellEditorParams: { values: halValues },
+        refData: Object.fromEntries(halValues.map((k) => [k, k ? halName(k) : 'No HAL'])),
+        valueGetter: (p) => p.data?.hal ?? '',
+        cellClass: () => (currentLens() === 'all' ? 'cbf-biop-editable' : ''),
+      },
+      { headerName: 'COR', field: 'cor', minWidth: 150 },
+      { headerName: 'Contractor', field: 'org', minWidth: 240, getQuickFilterText: (p) => p.data?.org ?? '' },
+      { headerName: 'Project', colId: 'project', minWidth: 300, valueGetter: (p) => (p.data ? `${p.data.projectNumber} ${p.data.projectTitle}` : ''), getQuickFilterText: (p) => p.data?.projectTitle ?? '' },
+      { headerName: 'Work element', field: 'workElement', minWidth: 240 },
+      { headerName: 'WSE completed', field: 'completed', width: 140 },
+    ];
+
+    const handle = wireDataGrid<ReviewRow>({
+      root,
+      gridSelector: '[data-metrics-grid]',
+      dataSelector: '[data-metrics-data]',
+      searchSelector: '[data-metrics-search]',
+      countSelector: '[data-metrics-count]',
+      csvSelector: '[data-metrics-csv]',
+      countNoun: 'WSE metrics',
+      csvFileName: 'biop-review-wse-metrics.csv',
+      columnDefs,
+      gridOptions: {
+        getRowId: (p) => p.data.id,
+        rowSelection: { mode: 'multiRow', checkboxes: true, headerCheckbox: true, enableClickSelection: false },
+        tooltipShowDelay: 300,
+        stopEditingWhenCellsLoseFocus: true,
+        isExternalFilterPresent: () => true,
+        doesExternalFilterPass: (node) => (node.data ? passes(node.data) : true),
+        onSelectionChanged: () => syncBulk(),
+        onCellValueChanged: (e) => {
+          const d = e.data as ReviewRow;
+          const field = e.colDef.field as string;
+          const who = actingAs();
+          if (field === 'planned' || field === 'actual') {
+            const m = measureById(d.measureId);
+            updateState((s) => {
+              // Keyed by metric, not row: a cumulative row and its annual twin share one.
+              const edit = { ...(s.edits[d.metricId] ?? {}) } as Record<string, unknown>;
+              if (e.newValue === d.original[field]) delete edit[field];
+              else edit[field] = e.newValue;
+              delete edit.by;
+              if (Object.keys(edit).length) s.edits[d.metricId] = { ...edit, by: who, at: today() } as never;
+              else delete s.edits[d.metricId];
+              s.status[d.id] = { status: 'confirmed', by: who, note: s.status[d.id]?.note ?? '' } as never;
+            });
+            const was = d.original[field] === null ? 'blank' : `${fmtMeasure(d.original[field], d.measureId)}`;
+            toast(`WSE ${d.wseId}: ${field} set to ${e.newValue === null ? 'blank' : fmtMeasure(e.newValue, d.measureId)} ${m.short} (reported ${was}). The COR is notified.`);
+          } else if (field === 'status') {
+            updateState((s) => { s.status[d.id] = { status: e.newValue, by: who, note: d.note } as never; });
+            if (e.newValue === 'follow-up') {
+              setTimeout(() => e.api.startEditingCell({ rowIndex: e.rowIndex ?? 0, colKey: 'note' }), 0);
+            }
+          } else if (field === 'note') {
+            updateState((s) => { s.status[d.id] = { status: d.status, by: s.status[d.id]?.by ?? who, note: e.newValue ?? '' } as never; });
+          } else if (e.colDef.colId === 'hal') {
+            const c = d.contract;
+            updateState((s) => { s.hal[c] = e.newValue || null; });
+            toast(`Contract ${d.contractNumber} assigned to ${e.newValue ? halName(e.newValue) : 'no HAL'}.`);
+          }
+        },
+      },
+    });
+
+    // --- toolbar -----------------------------------------------------------
+    const chips = root.querySelector<HTMLElement & { options: unknown[]; value: string }>('[data-metrics-view]');
+    const mpgBtn = root.querySelector<HTMLElement>('[data-metrics-mpg]');
+    const bulk = [...root.querySelectorAll<HTMLElement>('[data-bulk]')];
+
+    const syncMpg = () => {
+      if (!mpgBtn) return;
+      mpgBtn.hidden = !mpg;
+      const label = mpgBtn.querySelector('.esa-button__label') ?? mpgBtn;
+      if (mpg) label.textContent = `MPG: ${mpgByKey(mpg)?.short ?? mpg}`;
+    };
+    function syncBulk() {
+      const n = handle?.gridApi.getSelectedRows().length ?? 0;
+      for (const b of bulk) {
+        setButtonDisabled(b, n === 0);
+        if (b.dataset.bulk === 'confirmed') {
+          const label = b.querySelector('.esa-button__label') ?? b;
+          label.textContent = n ? `Confirm ${n} selected` : 'Confirm selected';
+        }
+      }
+    }
+
+    if (chips) {
+      chips.options = viewsNow();
+      chips.value = view;
+      chips.addEventListener('change', (e: Event) => {
+        view = (e as CustomEvent).detail?.value ?? chips.value ?? 'all';
+        handle?.gridApi.onFilterChanged();
+      });
+    }
+    mpgBtn?.addEventListener('click', () => {
+      mpg = null;
+      syncMpg();
+      handle?.gridApi.onFilterChanged();
+      document.dispatchEvent(new CustomEvent('biop-rollup:clear'));
+    });
+    document.addEventListener('biop-rollup:select', (e) => {
+      mpg = (e as CustomEvent).detail?.mpg ?? null;
+      syncMpg();
+      handle?.gridApi.onFilterChanged();
+    });
+    for (const b of bulk) {
+      b.addEventListener('click', () => {
+        if (!handle || b.hasAttribute('disabled')) return;
+        const rows = handle.gridApi.getSelectedRows();
+        const status = b.dataset.bulk as string;
+        const who = actingAs();
+        updateState((s) => {
+          for (const r of rows) s.status[r.id] = { status, by: who, note: r.note } as never;
+        });
+        handle.gridApi.deselectAll();
+        toast(`${rows.length} metric${rows.length === 1 ? '' : 's'} marked ${STATUS_LABELS[status as keyof typeof STATUS_LABELS].toLowerCase()}.`);
+      });
+    }
+
+    // --- data ----------------------------------------------------------------
+    let first = true;
+    const render = () => {
+      if (!handle) return;
+      const rows = reviewRows(loadState(), currentLens());
+      const isFinal = currentFy() !== REVIEW_FY;
+      handle.gridApi.setColumnsVisible(['draft'], isFinal);
+      if (chips) {
+        const views = viewsNow();
+        if (!views.some((v) => v.value === view)) view = 'all';
+        chips.options = views;
+        chips.value = view;
+      }
+      handle.countState.total = rows.length;
+      handle.gridApi.setGridOption('rowData', rows);
+      handle.gridApi.refreshCells({ force: true });
+      if (first && focusRow) {
+        first = false;
+        const node = handle.gridApi.getRowNode(focusRow);
+        if (node) {
+          handle.gridApi.ensureNodeVisible(node, 'middle');
+          handle.gridApi.flashCells({ rowNodes: [node] });
+          node.setSelected(true);
+          node.rowIndex !== null && setTimeout(() => root.querySelector(`[row-id="${CSS.escape(focusRow)}"]`)?.scrollIntoView({ block: 'center' }), 50);
+        }
+      }
+      first = false;
+    };
+    syncMpg();
+    render();
+    onReviewChange(render);
+  }
+</script>

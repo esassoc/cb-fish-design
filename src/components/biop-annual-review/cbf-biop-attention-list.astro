@@ -1,0 +1,113 @@
+---
+// cbf-biop-attention-list — "Needs attention" on the BiOp annual review
+// dashboard: the open queue. Every WSE metric in scope that trips a check
+// (missing actual, far from planned, outside expected range) or is waiting on
+// follow-up, and is not yet confirmed or corrected. Worst first: range slips,
+// then missing actuals, then variances. Each row opens that metric in the
+// review grid, where it is corrected or confirmed. Mirrors the COR dashboard's
+// invoice queue: a summary strip above, the open pile below.
+//
+// bcn-lego-checked: ecology has no table/grid lego — AG Grid via the shared
+// wireDataGrid, same as every grid in this spoke. Search is cbf-search-field,
+// badges are cloned esa-badge (cbf-biop-badge-templates), the empty state is
+// esa-empty-state, the link out is esa-button.
+import CbfSearchField from '../search/cbf-search-field.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
+import '../shared/cbf-data-grid-chrome.css';
+import { withBase } from '../../lib/base';
+---
+<section class="cbf-biop-attention stack" data-gap="md" data-biop-attention>
+  <header class="cbf-data-grid__header repel">
+    <div class="stack" data-gap="3xs">
+      <h2 class="typography-heading-md cbf-biop-attention__title">Needs attention</h2>
+      <span class="typography-meta cbf-data-grid__count-label">Flagged metrics not yet confirmed or corrected</span>
+    </div>
+    <div class="cluster" data-gap="sm">
+      <div class="cbf-data-grid__search">
+        <CbfSearchField placeholder="Search contract, WSE or population…" iconSize={18} data-attention-search aria-label="Search flagged metrics" />
+      </div>
+      <EsaButton href={withBase('/biop-annual-review/metrics?view=attention')} variant="secondary" appearance="outline" size="sm">Open in review grid</EsaButton>
+    </div>
+  </header>
+
+  <div class="cbf-data-grid__grid" data-attention-grid></div>
+  <div data-attention-empty hidden>
+    <EsaEmptyState title="Nothing needs attention" description="Every flagged metric in your review has been confirmed or corrected." size="sm" />
+  </div>
+
+  <footer class="cbf-data-grid__footer repel">
+    <span class="typography-meta" data-attention-count></span>
+  </footer>
+  <script type="application/json" data-attention-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-attention__title {
+    margin: 0;
+  }
+  [data-attention-empty][hidden] {
+    display: none;
+  }
+</style>
+
+<script>
+  import type { ColDef } from 'ag-grid-community';
+  import { wireDataGrid, escGridHtml } from '../shared/grid-chrome';
+  import { reviewRows, loadState, onReviewChange, currentLens, type ReviewRow } from '../../lib/biop-review';
+  import { measureById, mpgByKey } from '../../data/biop-annual-review.mjs';
+  import { fmtMeasure, flagCell, statusCell } from './biop-grid';
+  import { withBase } from '../../lib/base';
+
+  const root = document.querySelector<HTMLElement>('[data-biop-attention]');
+  if (root) {
+    const severity = (r: ReviewRow) => (r.flags.includes('range') ? 0 : r.flags.includes('missing') ? 1 : r.flags.includes('variance') ? 2 : 3);
+    const columnDefs: ColDef<ReviewRow>[] = [
+      { headerName: 'Check', colId: 'flags', minWidth: 190, cellRenderer: (p: { data?: ReviewRow }) => (p.data ? flagCell(p.data.flags) : ''), sortable: false },
+      {
+        headerName: 'WSE', field: 'wseTitle', minWidth: 300, flex: 2,
+        cellRenderer: (p: { data?: ReviewRow }) =>
+          p.data ? `<a href="${withBase(`/biop-annual-review/metrics?row=${p.data.id}`)}">${escGridHtml(p.data.wseTitle)}</a>` : '',
+        getQuickFilterText: (p) => `${p.data?.wseTitle} ${p.data?.wseId}`,
+      },
+      { headerName: 'Contract', field: 'contractNumber', minWidth: 130, getQuickFilterText: (p) => p.data?.contractNumber ?? '' },
+      { headerName: 'Measure', colId: 'measure', minWidth: 190, valueGetter: (p) => (p.data ? measureById(p.data.measureId).name : '') },
+      { headerName: 'Planned', field: 'planned', type: 'numericColumn', width: 110, valueFormatter: (p) => (p.data ? fmtMeasure(p.value, p.data.measureId) : '') },
+      { headerName: 'Actual', field: 'actual', type: 'numericColumn', width: 110, valueFormatter: (p) => (p.data ? (p.value === null ? '—' : fmtMeasure(p.value, p.data.measureId)) : '') },
+      {
+        headerName: 'Population', field: 'population', minWidth: 180,
+        getQuickFilterText: (p) => `${p.data?.population} ${p.data?.mpgs.map((k: string) => mpgByKey(k)?.short).join(' ')}`,
+      },
+      { headerName: 'Status', field: 'status', minWidth: 150, cellRenderer: (p: { data?: ReviewRow }) => (p.data ? statusCell(p.data.status) : '') },
+      { headerName: 'Contractor comment', field: 'comment', minWidth: 260, flex: 1, tooltipField: 'comment' },
+    ];
+
+    const handle = wireDataGrid<ReviewRow>({
+      root,
+      gridSelector: '[data-attention-grid]',
+      dataSelector: '[data-attention-data]',
+      searchSelector: '[data-attention-search]',
+      countSelector: '[data-attention-count]',
+      countNoun: 'flagged metrics',
+      csvFileName: 'biop-review-needs-attention.csv',
+      suppressCellFocus: true,
+      columnDefs,
+      gridOptions: { paginationPageSize: 10, pagination: true, paginationPageSizeSelector: false },
+    });
+
+    const render = () => {
+      if (!handle) return;
+      const rows = reviewRows(loadState(), currentLens())
+        .filter((r) => (r.flags.length || r.status === 'follow-up') && r.status !== 'confirmed' && !r.edited)
+        .sort((a, b) => severity(a) - severity(b));
+      handle.countState.total = rows.length;
+      handle.gridApi.setGridOption('rowData', rows);
+      const empty = root.querySelector<HTMLElement>('[data-attention-empty]');
+      const grid = root.querySelector<HTMLElement>('[data-attention-grid]');
+      if (empty) empty.hidden = rows.length > 0;
+      if (grid) grid.hidden = rows.length === 0;
+    };
+    render();
+    onReviewChange(render);
+  }
+</script>

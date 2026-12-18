@@ -1,0 +1,113 @@
+---
+// cbf-biop-rollup-grid — planned against actual per MPG per measure: the
+// review's replacement for the export's pivot table (rows ESU > MPG, columns
+// measure x sum of planned / sum of actual). Scoped by the HAL lens and
+// recomputed live from the review state, so a corrected value moves its MPG's
+// total at once. A WSE metric counts in every MPG its population belongs to,
+// as in the real report. Selecting an MPG row filters the metrics grid below
+// to it (event `biop-rollup:select`, detail { mpg }); selecting it again clears.
+//
+// An actual under half or over double planned shows in the danger color, the
+// same rule the row-level "Far from planned" check uses.
+//
+// bcn-lego-checked: ecology has no table/grid lego — AG Grid via the shared
+// wireDataGrid with column groups, the same approach the CRS tributary habitat
+// data view takes. Everything else is type roles and layout primitives.
+import '../shared/cbf-data-grid-chrome.css';
+---
+<section class="cbf-biop-rollup stack" data-gap="sm" data-biop-rollup>
+  <header class="cbf-data-grid__header repel">
+    <div class="stack" data-gap="3xs">
+      <h2 class="typography-heading-md cbf-biop-rollup__title">Planned and actual by MPG</h2>
+      <span class="typography-meta cbf-data-grid__count-label">Select an MPG to review its metrics below.</span>
+    </div>
+  </header>
+  <div class="cbf-data-grid__grid" data-rollup-grid></div>
+  <script type="application/json" data-rollup-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-rollup__title {
+    margin: 0;
+  }
+  .cbf-biop-rollup :global(.cbf-biop-rollup__off) {
+    color: var(--color-content-utility-danger, #b42318);
+    font-weight: var(--typography-font-weight-medium);
+  }
+  .cbf-biop-rollup :global(.ag-row-selected .ag-cell) {
+    font-weight: var(--typography-font-weight-medium);
+  }
+</style>
+
+<script>
+  import type { ColDef, ColGroupDef, CellClassParams } from 'ag-grid-community';
+  import { wireDataGrid } from '../shared/grid-chrome';
+  import { reviewRows, loadState, onReviewChange, currentLens } from '../../lib/biop-review';
+  import { MPGS, MEASURES, rollup } from '../../data/biop-annual-review.mjs';
+  import { fmt } from './biop-grid';
+
+  type RollRow = { mpg: string; name: string; esu: string; [k: string]: string | number };
+
+  const root = document.querySelector<HTMLElement>('[data-biop-rollup]');
+  if (root) {
+    const off = (p: CellClassParams<RollRow>, id: number) => {
+      const pl = Number(p.data?.[`p${id}`] ?? 0);
+      const ac = Number(p.data?.[`a${id}`] ?? 0);
+      return pl > 0 && (ac / pl < 0.5 || ac / pl > 2) ? 'cbf-biop-rollup__off' : '';
+    };
+    const columnDefs: (ColDef<RollRow> | ColGroupDef<RollRow>)[] = [
+      { headerName: 'MPG', field: 'name', pinned: 'left', minWidth: 260, flex: 1, wrapText: true, autoHeight: true, tooltipField: 'esu' },
+      ...MEASURES.map((m) => ({
+        headerName: `${m.name} (${m.short})`,
+        wrapHeaderText: true,
+        autoHeaderHeight: true,
+        children: [
+          { headerName: 'Planned', field: `p${m.id}`, type: 'numericColumn', width: 104, valueFormatter: (p: { value: number }) => (p.value ? fmt(p.value, m.decimals) : '–') },
+          { headerName: 'Actual', field: `a${m.id}`, type: 'numericColumn', width: 104, valueFormatter: (p: { value: number }) => (p.value ? fmt(p.value, m.decimals) : '–'), cellClass: (p: CellClassParams<RollRow>) => off(p, m.id) },
+        ],
+      })),
+    ];
+
+    let selected: string | null = new URL(location.href).searchParams.get('mpg');
+    const handle = wireDataGrid<RollRow>({
+      root,
+      gridSelector: '[data-rollup-grid]',
+      dataSelector: '[data-rollup-data]',
+      countNoun: 'MPGs',
+      csvFileName: 'biop-review-rollup.csv',
+      columnDefs,
+      suppressCellFocus: true,
+      gridOptions: {
+        rowSelection: { mode: 'singleRow', checkboxes: false, enableClickSelection: true },
+        getRowId: (p) => p.data.mpg,
+        onRowClicked: (e) => {
+          const mpg = e.data?.mpg ?? null;
+          selected = selected === mpg ? null : mpg;
+          if (!selected) e.api.deselectAll();
+          document.dispatchEvent(new CustomEvent('biop-rollup:select', { detail: { mpg: selected } }));
+        },
+      },
+    });
+
+    const render = () => {
+      if (!handle) return;
+      const rows = reviewRows(loadState(), currentLens());
+      const r = rollup(rows);
+      const data: RollRow[] = MPGS.filter((m) => rows.some((x) => x.mpgs.includes(m.key))).map((m) => ({
+        mpg: m.key,
+        name: m.short,
+        esu: m.esu,
+        ...Object.fromEntries(MEASURES.flatMap((ms) => [[`p${ms.id}`, r[m.key][ms.id].planned], [`a${ms.id}`, r[m.key][ms.id].actual]])),
+      }));
+      handle.gridApi.setGridOption('rowData', data);
+      if (selected) handle.gridApi.getRowNode(selected)?.setSelected(true);
+    };
+    render();
+    onReviewChange(render);
+    // Clearing the filter from the metrics grid clears the selection here.
+    document.addEventListener('biop-rollup:clear', () => {
+      selected = null;
+      handle?.gridApi.deselectAll();
+    });
+  }
+</script>

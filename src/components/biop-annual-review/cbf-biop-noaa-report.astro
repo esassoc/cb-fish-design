@@ -1,0 +1,270 @@
+---
+// cbf-biop-noaa-report — the report that goes to NOAA, generated from the
+// review instead of hand-assembled from the export's NOAA tab.
+//
+// Same shape as that tab, checked against the FY2027 export: one line per
+// project per population, actuals only, the six measure columns under NOAA's
+// headings, and a line for EVERY population in every MPG, including those with
+// no work that year (NOAA expects the full list). Values are the reviewed
+// ones: corrections made in review, plus nearby WSEs the coordinator chose to
+// count.
+//
+// Two submissions per cycle, one at a time by cbf-biop-report-switch: the
+// draft of the year just ended and the final of the year before. Each has its
+// own readiness, sign-offs and lock. The final also counts what changed since
+// its draft; nearby work only applies to the draft year.
+//
+// Readiness first: sign-off by MPG (every HAL share), corrected values, open
+// follow-ups, nearby WSEs still undecided. The coordinator generates the
+// submission, which freezes its values (later corrections do not change it)
+// until it is reopened; a preview can be downloaded any time. HALs see the
+// preview and readiness, not the generate action.
+//
+// bcn-lego-checked: the readiness list is esa-card + esa-badge in .repel rows;
+// the lock notice is esa-alert-box; actions are esa-button; the preview is AG
+// Grid via wireDataGrid (no table lego). Downloads are real .xlsx files via
+// the shared makePlaceholderXlsx.
+import EsaCard from '@esa/ecology/esa-card.astro';
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import '../shared/cbf-data-grid-chrome.css';
+import { MPGS, NOAA_DUE } from '../../data/biop-annual-review.mjs';
+---
+<section class="cbf-biop-noaa stack" data-gap="lg" data-biop-noaa>
+  <div data-noaa-locked hidden>
+    <EsaAlertBox variant="success" title="Report generated">
+      <span data-noaa-locked-line></span>
+    </EsaAlertBox>
+  </div>
+
+  <div class="switcher cbf-biop-noaa__top" data-gap="lg">
+    <div>
+      <EsaCard title="Sign-off by MPG" subtitle={`Every HAL share signed off before the report goes to NOAA on ${NOAA_DUE}.`}>
+        <ul class="cbf-biop-noaa__list stack" data-gap="none" role="list">
+          {MPGS.map((m) => (
+            <li class="repel cbf-biop-noaa__row" data-noaa-mpg={m.key}>
+              <span class="typography-body-md">{m.short}</span>
+              <span class="cluster" data-gap="xs">
+                <span class="typography-body-sm cbf-biop-noaa__muted" data-shares></span>
+                <span data-state="done"><EsaBadge value="Signed off" variant="success" size="sm" /></span>
+                <span data-state="open"><EsaBadge value="Waiting" variant="neutral" size="sm" /></span>
+                <span data-state="none"><EsaBadge value="No work this year" variant="neutral" size="sm" /></span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </EsaCard>
+    </div>
+    <div>
+      <EsaCard title="Before you generate">
+        <div class="stack" data-gap="md">
+          <ul class="cbf-biop-noaa__list stack" data-gap="none" role="list">
+            <li class="repel cbf-biop-noaa__row"><span class="typography-body-md">HAL shares signed off</span><strong data-ready="signed"></strong></li>
+            <li class="repel cbf-biop-noaa__row"><span class="typography-body-md">Metrics not reviewed</span><strong data-ready="unreviewed"></strong></li>
+            <li class="repel cbf-biop-noaa__row"><span class="typography-body-md">Waiting on follow-up</span><strong data-ready="followup"></strong></li>
+            <li class="repel cbf-biop-noaa__row"><span class="typography-body-md">Values corrected in review</span><strong data-ready="edited"></strong></li>
+            <li class="repel cbf-biop-noaa__row" data-only="final"><span class="typography-body-md">Metrics changed since the draft</span><strong data-ready="changed"></strong></li>
+            <li class="repel cbf-biop-noaa__row" data-only="draft"><span class="typography-body-md">Nearby WSEs undecided</span><strong data-ready="nearby"></strong></li>
+            <li class="repel cbf-biop-noaa__row" data-only="draft"><span class="typography-body-md">Nearby WSEs counted by exception</span><strong data-ready="included"></strong></li>
+          </ul>
+          <p class="typography-body-sm cbf-biop-noaa__muted" data-ready-note></p>
+          <div class="cluster" data-gap="sm">
+            <EsaButton variant="primary" icon="file-text" data-noaa-act="generate">Generate report</EsaButton>
+            <EsaButton variant="secondary" appearance="outline" icon="download" data-noaa-act="download">Download preview</EsaButton>
+            <EsaButton variant="secondary" appearance="outline" icon="rotate-ccw" data-noaa-act="reopen">Reopen report</EsaButton>
+          </div>
+        </div>
+      </EsaCard>
+    </div>
+  </div>
+
+  <div class="stack" data-gap="sm">
+    <header class="cbf-data-grid__header repel">
+      <div class="stack" data-gap="3xs">
+        <h2 class="typography-heading-md cbf-biop-noaa__title" data-noaa-title>Report preview</h2>
+        <span class="typography-meta cbf-data-grid__count-label">Actuals by project and population, in NOAA's format.</span>
+      </div>
+    </header>
+    <div class="cbf-data-grid__grid" data-noaa-grid></div>
+    <footer class="cbf-data-grid__footer repel">
+      <span class="typography-meta" data-noaa-count></span>
+    </footer>
+  </div>
+  <script type="application/json" data-noaa-data set:html="[]"></script>
+</section>
+
+<style>
+  .cbf-biop-noaa__top {
+    --switcher-threshold: 56rem;
+    align-items: start;
+  }
+  .cbf-biop-noaa__list {
+    margin: 0;
+    padding: 0;
+  }
+  .cbf-biop-noaa__row {
+    --align: center;
+    /* Name wraps; the badge column stays on the row. */
+    flex-wrap: nowrap;
+    padding-block: var(--spacing-200);
+    border-top: 1px solid var(--color-border-default);
+  }
+  .cbf-biop-noaa__row > :last-child {
+    flex: none;
+  }
+  .cbf-biop-noaa__row:first-child {
+    border-top: 0;
+  }
+  .cbf-biop-noaa__title {
+    margin: 0;
+  }
+  .cbf-biop-noaa__muted {
+    margin: 0;
+    color: var(--color-content-default-secondary);
+  }
+  [data-state][hidden],
+  [data-only][hidden],
+  [data-noaa-act][hidden],
+  [data-noaa-locked][hidden] {
+    display: none;
+  }
+  /* Only the coordinator generates or reopens the report. */
+  :global(html:not([data-cbf-biop-hal='all'])) .cbf-biop-noaa [data-noaa-act='generate'],
+  :global(html:not([data-cbf-biop-hal='all'])) .cbf-biop-noaa [data-noaa-act='reopen'] {
+    display: none;
+  }
+</style>
+
+<script>
+  import type { ColDef } from 'ag-grid-community';
+  import { wireDataGrid } from '../shared/grid-chrome';
+  import { loadState, updateState, onReviewChange, currentLens, currentFy, signoffKey, actingAs, today, toast, countedRows, reviewRows } from '../../lib/biop-review';
+  import { NOAA_COLUMNS, NEARBY_WORK, noaaRows, contractByKey, HALS, reportByFy } from '../../data/biop-annual-review.mjs';
+  import { makePlaceholderXlsx } from '../../lib/placeholder-xlsx';
+  import { fmt } from './biop-grid';
+
+  type Line = Record<string, string | number>;
+
+  const root = document.querySelector<HTMLElement>('[data-biop-noaa]');
+  if (root) {
+    const columnDefs: ColDef<Line>[] = NOAA_COLUMNS.map((c) => ({
+      headerName: c.label,
+      field: c.key,
+      ...(c.numeric
+        ? { type: 'numericColumn', width: 150, wrapHeaderText: true, autoHeaderHeight: true, valueFormatter: (p: { value: number }) => fmt(p.value, 2) }
+        : { minWidth: c.key === 'limitingFactors' || c.key === 'esu' || c.key === 'mpg' ? 260 : 200, tooltipField: c.key }),
+    }));
+    const grid = wireDataGrid<Line>({
+      root,
+      gridSelector: '[data-noaa-grid]',
+      dataSelector: '[data-noaa-data]',
+      countSelector: '[data-noaa-count]',
+      countNoun: 'report lines',
+      csvFileName: 'biop-annual-report-noaa.csv',
+      suppressCellFocus: true,
+      columnDefs,
+    });
+
+    type Lock = { by: string; at: string; rows: Line[] };
+    const lockOf = (state = loadState()): Lock | null => (state.noaaLocked as Record<number, Lock>)?.[currentFy()] ?? null;
+    const currentLines = (): Line[] => lockOf()?.rows ?? noaaRows(countedRows(loadState(), null));
+
+    const render = () => {
+      const state = loadState();
+      const lens = currentLens();
+      const all = reviewRows(state, null);
+      const locked = lockOf(state);
+      const report = reportByFy(currentFy());
+      root.querySelectorAll<HTMLElement>('[data-only]').forEach((el) => { el.hidden = el.dataset.only !== report.kind; });
+
+      // Sign-off by MPG: one share per HAL with metrics in the MPG.
+      let sharesTotal = 0;
+      let sharesSigned = 0;
+      root.querySelectorAll<HTMLElement>('[data-noaa-mpg]').forEach((li) => {
+        const mpg = li.dataset.noaaMpg as string;
+        const hals = HALS.map((h) => h.key).filter((h) => all.some((r) => r.hal === h && r.mpgs.includes(mpg)));
+        const signed = hals.filter((h) => state.signoffs[signoffKey(h, mpg)]).length;
+        sharesTotal += hals.length;
+        sharesSigned += signed;
+        const shares = li.querySelector('[data-shares]');
+        if (shares) shares.textContent = hals.length ? `${signed} of ${hals.length} HAL${hals.length === 1 ? '' : 's'}` : '';
+        const st = hals.length === 0 ? 'none' : signed === hals.length ? 'done' : 'open';
+        li.querySelectorAll<HTMLElement>('[data-state]').forEach((s) => { s.hidden = s.dataset.state !== st; });
+      });
+
+      const halOf = (c: string) => (c in state.hal ? state.hal[c] : contractByKey(c).hal);
+      const set = (k: string, v: string | number) => { const el = root.querySelector(`[data-ready="${k}"]`); if (el) el.textContent = String(v); };
+      set('signed', `${sharesSigned} of ${sharesTotal}`);
+      set('unreviewed', all.filter((r) => r.status === 'unreviewed').length);
+      set('followup', all.filter((r) => r.status === 'follow-up').length);
+      set('edited', all.filter((r) => r.edited).length);
+      set('changed', all.filter((r) => r.flags.includes('changed')).length);
+      set('nearby', NEARBY_WORK.filter((n) => !state.nearby[n.id] || state.nearby[n.id] === 'open').length);
+      set('included', NEARBY_WORK.filter((n) => state.nearby[n.id] === 'include').length);
+      const unassigned = new Set(all.filter((r) => !halOf(r.contract)).map((r) => r.contract)).size;
+
+      const ready = sharesSigned === sharesTotal;
+      const note = root.querySelector('[data-ready-note]');
+      if (note) {
+        note.textContent = locked
+          ? `The ${report.label} is generated. Reopen it to pick up changes made since.`
+          : lens !== 'all'
+            ? 'The coordinator generates the report once every share is signed off.'
+            : ready
+              ? 'Every share is signed off. Generating freezes these values.'
+              : `${sharesTotal - sharesSigned} HAL share${sharesTotal - sharesSigned === 1 ? '' : 's'} still to sign off${unassigned ? `, and ${unassigned} contract${unassigned === 1 ? '' : 's'} with metrics have no HAL` : ''}. You can still generate, with the open shares noted.`;
+      }
+      const act = (k: string) => root.querySelector<HTMLElement>(`[data-noaa-act="${k}"]`)!;
+      act('generate').hidden = !!locked;
+      act('reopen').hidden = !locked;
+      const labelOf = (el: HTMLElement) => el.querySelector('.esa-button__label') ?? el;
+      labelOf(act('generate')).textContent = `Generate ${report.label}`;
+      labelOf(act('download')).textContent = locked ? `Download ${report.label}` : 'Download preview';
+
+      const lockedBox = root.querySelector<HTMLElement>('[data-noaa-locked]');
+      if (lockedBox) lockedBox.hidden = !locked;
+      const line = root.querySelector('[data-noaa-locked-line]');
+      if (line && locked) line.textContent = `${report.label} generated ${locked.at} by ${locked.by}. Values are frozen as of then; later corrections are not in it until it is reopened.`;
+      const title = root.querySelector('[data-noaa-title]');
+      if (title) title.textContent = locked ? report.label : `${report.label}: preview`;
+
+      const lines = currentLines();
+      if (grid) {
+        grid.countState.total = lines.length;
+        grid.gridApi.setGridOption('rowData', lines);
+      }
+    };
+
+    root.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-noaa-act]');
+      if (!btn) return;
+      const kind = btn.dataset.noaaAct;
+      if (kind === 'generate') {
+        const fy = currentFy();
+        const rows = noaaRows(countedRows(loadState(), null));
+        updateState((s) => { s.noaaLocked = { ...(s.noaaLocked ?? {}), [fy]: { by: actingAs(), at: today(), rows } } as never; });
+        toast(`${reportByFy(fy).label} generated. Download it to send to NOAA.`);
+      } else if (kind === 'reopen') {
+        const fy = currentFy();
+        updateState((s) => { const m = { ...(s.noaaLocked ?? {}) } as Record<number, unknown>; delete m[fy]; s.noaaLocked = m as never; });
+        toast(`${reportByFy(fy).label} reopened; the preview follows the review again.`, 'info');
+      } else if (kind === 'download') {
+        const locked = !!lockOf();
+        const report = reportByFy(currentFy());
+        const lines = currentLines();
+        const header = NOAA_COLUMNS.map((c) => c.label);
+        const body = lines.map((l) => NOAA_COLUMNS.map((c) => String(l[c.key] ?? '')));
+        const blob = makePlaceholderXlsx(`BiOp NOAA FY${report.fy} ${report.kind}`, [header, ...body]);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `BiOpAnnualReport-NOAA-FY${report.fy}-${report.kind}${locked ? '' : '-preview'}.xlsx`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+    });
+
+    render();
+    onReviewChange(render);
+  }
+</script>

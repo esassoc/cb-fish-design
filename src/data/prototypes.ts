@@ -26,6 +26,15 @@ export interface Prototype {
 export const prototypes: Prototype[] = [
   // --- Active prototypes (in progress) ---
   {
+    slug: 'biop-annual-review',
+    title: 'BiOp annual review',
+    description:
+      'The yearly review of BiOp annual report metrics, moved out of the export spreadsheet: a HAL dashboard with sign-off by MPG, an editable grid for correcting metrics, flags for missing and out-of-range actuals, work just outside population boundaries, measure charts against targets, and the NOAA report.',
+    route: '/biop-annual-review',
+    createdAt: '2026-12-07',
+    status: 'in-progress',
+  },
+  {
     slug: 'soy',
     title: 'Start-of-year (SOY) budgets',
     description:

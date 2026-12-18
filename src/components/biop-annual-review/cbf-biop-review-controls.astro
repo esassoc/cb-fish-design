@@ -1,0 +1,49 @@
+---
+// cbf-biop-review-controls — the prototype controls every BiOp annual review
+// page carries: the HAL lens (who is reviewing: the coordinator's global view,
+// or one habitat area lead, scoped to the contracts where they are the contract
+// HAL) and a reset for the review work stored in this browser. Also mounts the
+// page's snackbar host, which the review components confirm their actions in.
+//
+// In production the lens is whoever signed in; here it is switchable, so it
+// sits in the dashed prototype strip and never reads as product.
+//
+// bcn-lego-checked: the frame is cbf-prototype-strip, the lens is
+// cbf-lens-switch (esa-button-toggle inside), reset is esa-button, the
+// notices are esa-snackbar-container. Nothing bespoke.
+import CbfPrototypeStrip from '../shared/cbf-prototype-strip.astro';
+import CbfLensSwitch from '../shared/cbf-lens-switch.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import { HAL_LENSES, HAL_LENS_KEY } from '../../data/biop-annual-review.mjs';
+
+interface Props {
+  /** What switching the lens changes on this page. */
+  note?: string;
+}
+const { note = 'Switch who is reviewing. Review work is kept in this browser.' } = Astro.props;
+---
+<CbfPrototypeStrip note={note}>
+  <EsaButton variant="secondary" appearance="outline" size="sm" icon="rotate-ccw" data-biop-reset>Reset demo</EsaButton>
+  <CbfLensSwitch
+    options={HAL_LENSES}
+    label="Reviewing as"
+    attr="cbf-biop-hal"
+    param="hal"
+    storageKey={HAL_LENS_KEY}
+    event="cbf-biop-hal:change"
+  />
+</CbfPrototypeStrip>
+
+<esa-snackbar-container data-snackbar></esa-snackbar-container>
+
+<script>
+  import '@esa/ecology/esa-snackbar-container';
+  import { resetState, toast } from '../../lib/biop-review';
+
+  document.querySelectorAll<HTMLElement>('[data-biop-reset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      resetState();
+      toast('Review demo reset to its starting state.', 'info');
+    });
+  });
+</script>
