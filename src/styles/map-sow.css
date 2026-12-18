@@ -1045,3 +1045,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
    Import from file on their own line so long labels don't squeeze them. */
 .wz-draw-row { flex-wrap: wrap; row-gap: 8px; }
 .wz-draw-row-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Structures step covers every reach: placed structures are grouped under a
+   heading per reach (its map colour, name and count). */
+.wz-struct-reach-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; margin: 14px 0 6px; }
+.wz-struct-reach-swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.wz-struct-reach-name { font-weight: 600; font-size: 13px; }
+.wz-struct-reach-head .wz-struct-count { flex-basis: 100%; padding-left: 22px; }

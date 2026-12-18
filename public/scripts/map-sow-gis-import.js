@@ -131,18 +131,6 @@ function gisStructDesignNote(f, t) {
   return plan.d ? plan.d.name : 'new design “' + plan.name + '”';
 }
 // The nearest drawn reach to a point (in-channel structures go on it).
-function gisNearestReach(we, latlng) {
-  var best = null;
-  (we.primaryChannels || []).forEach(function(pc){
-    var sl = pc.sowLayers && pc.sowLayers['pc-reach']; if (!sl || !sl.layer) return;
-    var pts = sl.layer.getLatLngs(); if (pts.length && Array.isArray(pts[0])) pts = pts[0];
-    for (var i = 0; i < pts.length - 1; i++) {
-      var q = nearestOnSegment(latlng, pts[i], pts[i+1]), dm = map.distance(latlng, q);
-      if (!best || dm < best.d) best = {d: dm, pc: pc};
-    }
-  });
-  return best ? best.pc : null;
-}
 function gisAddStructure(t, latlng, f, ctx) {
   var we = getActiveWE(); if (!we) return false;
   ctx.newDesigns = ctx.newDesigns || {};
@@ -155,10 +143,8 @@ function gisAddStructure(t, latlng, f, ctx) {
       ctx.newDesigns[key] = d;
     }
   }
-  if (t.family === 'channel') {
-    var pc = gisNearestReach(we, latlng);
-    if (pc) we.activePCId = pc.id;
-  }
+  // In-channel points go on their nearest reach (addStructAt), however far it is:
+  // a file is the plan, so nothing is dropped.
   var s = addStructAt(we, t.family, d || null, latlng);
   if (!s) return false;
   if (!d && gisRealName(f.name)) s.desc = f.name;

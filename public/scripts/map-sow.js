@@ -4434,9 +4434,22 @@ function allStructEntries(we) {
 }
 function findStructEntry(we, id) { return allStructEntries(we).filter(function(e){ return e.s.id === id; })[0] || null; }
 
+// In-channel structures are numbered across the whole project (reach order, then
+// the order they were placed), so the map and the Structures list never show two
+// of the same number. Floodplain structures have their own numbering.
+function channelStructList(we) {
+  var out = [];
+  ((we && we.primaryChannels) || []).forEach(function(pc){ out = out.concat(pc.structs || []); });
+  return out;
+}
 function structNumber(we, e) {
-  var list = e.family === 'fp' ? (we.fpStructs || []) : (e.pc.structs || []);
+  var list = e.family === 'fp' ? (we.fpStructs || []) : channelStructList(we);
   return list.indexOf(e.s) + 1;
+}
+// Re-labels every in-channel pin after one is added, moved or deleted.
+function renumberChannelStructs(we) {
+  if (!we) return;
+  (we.primaryChannels || []).forEach(function(pc){ (pc.structs || []).forEach(function(x){ refreshStructMarker(we, {s:x, pc:pc, family:'channel'}); }); });
 }
 function refreshStructMarker(we, e) {
   var s = e.s; if (!s.marker) return;
@@ -4526,13 +4539,36 @@ function setStructCount(structId, field, val) {
   }
   refreshStructMarker(we, e);
   updateLogTotals();
-  if (e.s.custom !== wasCustom) wizardRefreshIfActive();
+  wizardRefreshIfActive(); // totals and the customised note
 }
 
 // Add one structure at latlng, from a design (or a blank one-off when d is null).
 // In-channel structures go on the active reach. Returns it, or null if the point
 // is outside the project boundary.
-function addStructAt(we, family, d, latlng) {
+// The reach nearest a point, and how far it is (metres), measured to the reach line.
+function nearestReachTo(we, latlng) {
+  var best = null;
+  ((we && we.primaryChannels) || []).forEach(function(pc){
+    var sl = pc.sowLayers && pc.sowLayers['pc-reach']; if (!sl || !sl.layer) return;
+    var pts = sl.layer.getLatLngs(); if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var dm = map.distance(latlng, nearestOnSegment(latlng, pts[i], pts[i+1]));
+      if (!best || dm < best.d) best = {d: dm, pc: pc};
+    }
+  });
+  return best;
+}
+// How far from a reach line a placed structure may be: twice the measured channel
+// width, and never less than 30 m, so a stray click isn't put on whichever reach
+// happens to be nearest.
+function structReachLimitM(pc) {
+  var lines = pcWidthLines(pc);
+  var w = lines.length ? lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length : 0;
+  return Math.max(30, 2 * w);
+}
+
+// Adds a structure at latlng. In-channel ones go on pc, or else the nearest reach.
+function addStructAt(we, family, d, latlng, pc) {
   if (!we || !isPtInsidePerimeter(we, latlng)) return null;
   var type = d ? d.structType : (family === 'fp' ? 'fps' : 'cms');
   var s = {id:'s-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), structType:type,
@@ -4543,27 +4579,36 @@ function addStructAt(we, family, d, latlng) {
     if (!we.fpStructs) we.fpStructs = [];
     we.fpStructs.push(s);
   } else {
-    var pc = getActivePC(we); if (!pc) return null;
+    if (!pc) { var near = nearestReachTo(we, latlng); pc = near && near.pc; }
+    if (!pc) return null;
     if (!pc.structs) pc.structs = [];
     pc.structs.push(s);
     pc.structures[type].push(s);
   }
+  // placeStructPoint finds the structure on the active reach: point it at this one.
+  var savedPC = we.activePCId;
+  if (pc) we.activePCId = pc.id;
   pendingStructPoint = {type:type, id:s.id, weId:we.id || activeWEId};
   placeStructPoint(latlng);
+  we.activePCId = savedPC;
+  if (family !== 'fp') renumberChannelStructs(we);
   return s.latlng ? s : null;
 }
 
 // ── Stamping ──
 function structStampHint(d) {
-  return 'Click the map to place <b>' + gisEscSafe(d.name) + '</b> — each click adds one. Press Done or Esc when finished.';
+  if (!d) return 'Click the map where the structure goes. It goes on the nearest reach. Press Esc to cancel.';
+  return 'Click the map to place <b>' + gisEscSafe(d.name) + '</b> — each click adds one, on the nearest reach. Press Done or Esc when finished.';
 }
 function gisEscSafe(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+// designId null: one structure with no design (the "+ One-off structure" button).
 function startStructStamp(designId) {
   var we = getActiveWE(); if (!we) return;
-  var d = getStructDesign(we, designId); if (!d) return;
+  var d = designId ? getStructDesign(we, designId) : null;
+  if (designId && !d) return;
   if (structStamp && structStamp.designId === designId) { stopStructStamp(); return; } // the button toggles
   cancelAllDrawModes();
-  structStamp = {designId: designId, weId: activeWEId};
+  structStamp = {designId: designId, weId: activeWEId, family: d ? structFamilyOf(d.structType) : 'channel'};
   document.getElementById('mapwrap').classList.add('drawing');
   setMapHint(structStampHint(d));
   renderWizardStep();
@@ -4576,13 +4621,24 @@ function stopStructStamp() {
   if (wizardMode) renderWizardStep();
 }
 function stampStructAt(latlng) {
-  var we = getWE(structStamp.weId), d = we && getStructDesign(we, structStamp.designId);
-  if (!d) { stopStructStamp(); return; }
+  var we = getWE(structStamp.weId); if (!we) { stopStructStamp(); return; }
+  var oneOff = !structStamp.designId, d = oneOff ? null : getStructDesign(we, structStamp.designId);
+  if (!oneOff && !d) { stopStructStamp(); return; }
   if (!isPtInsidePerimeter(we, latlng)) { setMapHint('That’s outside your project boundary. ' + structStampHint(d)); return; }
-  addStructAt(we, structFamilyOf(d.structType), d, latlng);
+  var family = structStamp.family, near = null;
+  if (family !== 'fp') {
+    near = nearestReachTo(we, latlng);
+    if (!near) { setMapHint('Draw a reach first. In-channel structures go on a reach.'); return; }
+    if (near.d > structReachLimitM(near.pc)) {
+      setMapHint('That’s ' + Math.round(near.d) + ' m from the nearest reach. Click closer to a channel. ' + structStampHint(d));
+      return;
+    }
+  }
+  var s = addStructAt(we, family, d, latlng, near && near.pc);
+  if (oneOff) { stopStructStamp(); return; }
   // placeStructPoint ends point mode; stamping carries on.
   document.getElementById('mapwrap').classList.add('drawing');
-  setMapHint(structStampHint(d));
+  setMapHint((s && near ? 'Added ' + gisEscSafe(d.name) + ' to <b>' + gisEscSafe(near.pc.name) + '</b>. ' : '') + structStampHint(d));
 }
 
 // Export: the design a structure came from ("—" for none).
@@ -4604,7 +4660,6 @@ function wzStructDesignsHtml(we, family, pc) {
   if (!ds.length) h += '<div class="wz-struct-hint">Add each structure design in your plan once, with how many large and small pieces it uses. Then place it on the map as many times as you need.</div>';
   ds.forEach(function(d){
     var all = structsOfDesign(we, d.id);
-    var here = family === 'fp' ? all.length : all.filter(function(e){ return e.pc === pc; }).length;
     var stamping = structStamp && structStamp.designId === d.id;
     h += '<div class="wz-struct-card' + (stamping ? ' is-stamping' : '') + '">';
     h += '<div class="wz-struct-card-head">';
@@ -4618,7 +4673,7 @@ function wzStructDesignsHtml(we, family, pc) {
     h += '</div>';
     h += '<div class="wz-struct-place">';
     h += '<button class="pm-draw-btn' + (stamping ? ' active' : '') + '" onclick="startStructStamp(\'' + d.id + '\')">' + (stamping ? '&#10003; Done placing' : '&#9679; Place on map') + '</button>';
-    h += '<span class="wz-struct-count">' + here + ' placed' + (family === 'fp' ? '' : ' on this reach') + (family !== 'fp' && all.length !== here ? ' · ' + all.length + ' in all' : '') + '</span>';
+    h += '<span class="wz-struct-count">' + all.length + ' placed</span>';
     h += '</div></div>';
   });
   h += '<button class="pm-draw-btn secondary" onclick="addStructDesign(\'' + family + '\')">&#43; Add design</button>';
@@ -4627,13 +4682,37 @@ function wzStructDesignsHtml(we, family, pc) {
 }
 // Placed structures whose count fields were opened with "Change counts".
 var wzStructCountsOpen = {};
+var wzStructMoveOpen = {}; // rows whose Reach select was opened with "Move to another reach"
 function openStructCounts(id) { wzStructCountsOpen[id] = true; renderWizardStep(); }
 // One placed structure's row.
+// In-channel row handlers run on the structure's own reach (the step covers all of them).
+function focusStructReach(id) {
+  var we = getActiveWE(), e = we && findStructEntry(we, id);
+  if (e && e.pc) we.activePCId = e.pc.id;
+}
+// Moves an in-channel structure to another reach (the row's Reach select).
+function moveStructToReach(id, pcId) {
+  var we = getActiveWE(), e = we && findStructEntry(we, id); if (!e || !e.pc) return;
+  var to = (we.primaryChannels || []).filter(function(p){ return p.id === pcId; })[0];
+  if (!to || to === e.pc) return;
+  var from = e.pc, s = e.s, t = s.structType || 'cms';
+  from.structs = (from.structs || []).filter(function(x){ return x !== s; });
+  from.structures[t] = (from.structures[t] || []).filter(function(x){ return x !== s; });
+  if (!to.structs) to.structs = [];
+  to.structs.push(s);
+  if (!to.structures[t]) to.structures[t] = [];
+  to.structures[t].push(s);
+  delete wzStructMoveOpen[id];
+  renumberChannelStructs(we);
+  updateLogTotals();
+  wizardRefreshIfActive();
+}
 function wzPlacedStructHtml(we, family, s, num) {
   var d = s.designId ? getStructDesign(we, s.designId) : null;
+  var on = family === 'fp' ? '' : 'focusStructReach(\'' + s.id + '\');';
   var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
   var t = s.structType || (family === 'fp' ? 'fps' : 'cms');
-  var del = family === 'fp' ? 'wizardDelFPStructure(\'' + s.id + '\')' : 'wizardDelStructure(\'' + t + '\',\'' + s.id + '\')';
+  var del = family === 'fp' ? 'wizardDelFPStructure(\'' + s.id + '\')' : on + 'wizardDelStructure(\'' + t + '\',\'' + s.id + '\')';
   var h = '<div class="wz-struct-card">';
   h += '<div class="wz-struct-card-head">';
   h += '<span class="wz-struct-num-badge" style="background:' + STRUCT_COLOR[t] + '">' + num + '</span>';
@@ -4641,8 +4720,8 @@ function wzPlacedStructHtml(we, family, s, num) {
   h += '<button class="wz-struct-del" title="Delete structure" aria-label="Delete structure ' + num + '" onclick="' + del + '">&#10005;</button>';
   h += '</div>';
   if (!d) {
-    if (family !== 'fp') h += '<esa-select class="wz-struct-type-sel" size="sm" label="Type" data-struct-id="' + s.id + '" onchange="changeStructType(null,\'' + s.id + '\',this.value)"></esa-select>';
-    h += '<esa-text-field size="sm" label="Description" placeholder="e.g. Single-key LWD jam" value="' + gisEscSafe(s.desc || '') + '" onchange="' + (family === 'fp' ? 'updateFPStructure' : 'updateStructFlat') + '(\'' + s.id + '\',\'desc\',this.value)"></esa-text-field>';
+    if (family !== 'fp') h += '<esa-select class="wz-struct-type-sel" size="sm" label="Type" data-struct-id="' + s.id + '" onchange="' + on + 'changeStructType(null,\'' + s.id + '\',this.value)"></esa-select>';
+    h += '<esa-text-field size="sm" label="Description" placeholder="e.g. Single-key LWD jam" value="' + gisEscSafe(s.desc || '') + '" onchange="' + on + (family === 'fp' ? 'updateFPStructure' : 'updateStructFlat') + '(\'' + s.id + '\',\'desc\',this.value)"></esa-text-field>';
   }
   // A structure that matches its design is one line; its counts open on request.
   if (d && !s.custom && !wzStructCountsOpen[s.id]) {
@@ -4655,7 +4734,12 @@ function wzPlacedStructHtml(we, family, s, num) {
     h += '</div>';
   }
   if (d && s.custom) h += '<div class="wz-struct-hint">Counts changed from ' + gisEscSafe(d.name) + ' (' + d.large + ' large, ' + d.small + ' small). <a href="#" onclick="event.preventDefault();resetStructToDesign(\'' + s.id + '\')">Reset to design</a></div>';
-  if (!s.latlng) h += '<button class="pm-draw-btn' + (isWaiting ? ' active' : '') + '" onclick="startStructPoint(\'' + t + '\',\'' + s.id + '\')">&#9679; ' + (isWaiting ? 'Click map to place…' : 'Place on map') + '</button>';
+  // Wrong reach (two reaches close together)? Move it; the select opens on request.
+  if (family !== 'fp' && drawnReaches(we).length > 1) {
+    if (wzStructMoveOpen[s.id]) h += '<esa-select class="wz-struct-reach-sel" size="sm" label="Reach" data-struct-id="' + s.id + '" onchange="moveStructToReach(\'' + s.id + '\',this.value)"></esa-select>';
+    else h += '<a href="#" class="wz-struct-link" onclick="event.preventDefault();wzStructMoveOpen[\'' + s.id + '\']=true;renderWizardStep()">Move to another reach</a>';
+  }
+  if (!s.latlng) h += '<button class="pm-draw-btn' + (isWaiting ? ' active' : '') + '" onclick="' + on + 'startStructPoint(\'' + t + '\',\'' + s.id + '\')">&#9679; ' + (isWaiting ? 'Click map to place…' : 'Place on map') + '</button>';
   h += '</div>';
   return h;
 }
@@ -4674,8 +4758,8 @@ function wzStructTotalsHtml(we, structs) {
     var g = by[k];
     h += '<div class="wz-metric-row"><span class="wz-metric-label">' + gisEscSafe(g.name) + ' × ' + g.n + '</span><span class="wz-metric-val">' + g.l + ' large, ' + g.sm + ' small</span></div>';
   });
-  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span id="wz-struct-total-l" class="wz-metric-val">' + tL + '</span></div>';
-  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span id="wz-struct-total-s" class="wz-metric-val">' + tS + '</span></div>';
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span class="wz-metric-val">' + tL + '</span></div>';
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span class="wz-metric-val">' + tS + '</span></div>';
   h += '</div>';
   return h;
 }
@@ -4690,6 +4774,11 @@ function wireStructSelects(we, bodyPanel) {
     sel.options = structDesigns(we, sel.dataset.family).map(function(d){ return {label: d.name + (e && e.s.designId === d.id && e.s.custom ? ' (customised)' : ''), value: d.id}; })
       .concat([{label: 'No design', value: ''}]);
     sel.value = (e && e.s.designId) || '';
+  });
+  bodyPanel.querySelectorAll('esa-select.wz-struct-reach-sel').forEach(function(sel){
+    var e = findStructEntry(we, sel.dataset.structId);
+    sel.options = drawnReaches(we).map(function(p){ return {label: p.name, value: p.id}; });
+    sel.value = (e && e.pc && e.pc.id) || '';
   });
 }
 
@@ -4900,7 +4989,7 @@ function updateStructFlat(id, field, val) {
   var s = pc.structs.filter(function(x){return x.id===id;})[0]; if (!s) return;
   s[field] = val;
   if (s.marker) {
-    var num = pc.structs.indexOf(s) + 1;
+    var num = channelStructList(we).indexOf(s) + 1;
     if (field === 'desc') {
       s.marker.setTooltipContent(STRUCT_LABEL[s.structType||'cms']+' '+num+(val?' – '+val:''));
     }
@@ -4940,7 +5029,7 @@ function changeStructType(oldType, id, newType) {
   // Update marker color and tooltip with new desc
   if (s.marker) {
     var col = STRUCT_COLOR[newType];
-    var num = pc.structs ? pc.structs.indexOf(s) + 1 : 1;
+    var num = channelStructList(we).indexOf(s) + 1 || 1;
     s.marker.setIcon(buildStructIcon(num, col, s.large));
     s.marker.setTooltipContent(STRUCT_LABEL[newType]+' '+num+(s.desc?' – '+s.desc:''));
   }
@@ -4995,7 +5084,7 @@ function updateStructure(type,id,field,val) {
   s[field]=val;
   if(s.marker){
     var t2=s.structType||type;
-    var num2=(pc.structs&&pc.structs.indexOf(s)>=0)?pc.structs.indexOf(s)+1:globalStructNum(we,t2,id);
+    var num2=channelStructList(we).indexOf(s)+1||globalStructNum(we,t2,id);
     if(field==='desc'){
       s.marker.setTooltipContent(STRUCT_LABEL[t2]+' '+num2+(val?' – '+val:''));
     }
@@ -5036,9 +5125,6 @@ function updateLogTotals() {
   ['fps','scs'].forEach(function(t){we.structures[t].forEach(function(s){tL+=+s.large||0;tS+=+s.small||0;});});
   var cl=document.getElementById('calc-large-logs');if(cl)cl.textContent=tL||'—';
   var cs=document.getElementById('calc-small-logs');if(cs)cs.textContent=tS||'—';
-  // Also update wizard totals if visible
-  var wl=document.getElementById('wz-struct-total-l');if(wl)wl.textContent=tL;
-  var ws=document.getElementById('wz-struct-total-s');if(ws)ws.textContent=tS;
 }
 
 // Client-requested: scale each wood-structure dot by its own # large pieces
@@ -5094,7 +5180,7 @@ function placeStructPoint(latlng) {
     num = we.fpStructs.indexOf(s) + 1;
     if (num <= 0) num = owner.structures[type].indexOf(s) + 1;
   } else {
-    num = (owner.structs && owner.structs.indexOf(s) >= 0) ? owner.structs.indexOf(s) + 1 : globalStructNum(we,type,id);
+    num = channelStructList(we).indexOf(s) + 1 || globalStructNum(we,type,id);
   }
   var icon=buildStructIcon(num, col, s.large);
   s.marker=L.marker(latlng,{icon:icon}).bindTooltip(STRUCT_LABEL[type]+' '+num+(s.desc?' – '+s.desc:'')).addTo(map);
@@ -11195,7 +11281,7 @@ var WIZARD_STEPS = [
   { id:'pc_metrics', label:'Metrics',          title:'Channel metrics',                phase:'work', section:'reaches', perReach:true },
   { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', section:'reaches', perReach:true },
   { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',    phase:'work', section:'reaches', perReach:true },
-  { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', section:'reaches', perReach:true },
+  { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', section:'reaches' }, // whole project: each structure goes on its nearest reach
   { id:'pc_channel_done', label:'Reaches complete', title:'Reaches complete!',         phase:'work', section:'reaches' },
   { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'] },
   { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'] },
@@ -11243,7 +11329,7 @@ function toggleWizardMode() {
 
 // Steps that cover every reach (see WIZARD_STEPS). Their status is "done" only
 // when it's done for every drawn reach; pass oneReach to check just the active one.
-var PER_REACH_STEPS = {pc_width:1, chu_split:1, chu_details:1, pc_metrics:1, pc_gravel:1, pc_fp:1, structures:1};
+var PER_REACH_STEPS = {pc_width:1, chu_split:1, chu_details:1, pc_metrics:1, pc_gravel:1, pc_fp:1};
 function drawnReaches(we) { return ((we && we.primaryChannels) || []).filter(channelDrawn); }
 function wizardStepStatus(we, stepId, oneReach) {
   if (!we) return 'pending';
@@ -11316,12 +11402,8 @@ function wizardStepStatus(we, stepId, oneReach) {
       });
       return allMeasured ? 'done' : 'pending';
     }
-    case 'structures':{
-      var hasSt = false;
-      var pcSt = getActivePC(we);
-      ['cms','mcs','css'].forEach(function(t){ if(pcSt.structures&&pcSt.structures[t]&&pcSt.structures[t].length) hasSt=true; });
-      return hasSt ? 'done' : 'pending';
-    }
+    case 'structures':
+      return (we.primaryChannels || []).some(function(p){ return p.structs && p.structs.length; }) ? 'done' : 'pending';
     case 'pc_channel_done': {
       // Done when every reach is drawn and every non-skippable step is done for all
       // of them (chu_split, structures, and pc_gravel are legitimately skippable)
@@ -12310,20 +12392,29 @@ function wizardStepBody(we, step, idx) {
     }
 
     case 'structures': {
-      h += '<div class="wz-step-desc">Set up each wood structure design in your plan, then place it on the map wherever it goes. Changing a design updates every structure placed from it.</div>';
-      var pcForStructs = we && getActivePC(we);
-      h += wzStructDesignsHtml(we, 'channel', pcForStructs);
+      h += '<div class="wz-step-desc">Set up each wood structure design in your plan, then place it on the map wherever it goes, on any reach. Each structure goes on the reach nearest where you click. Changing a design updates every structure placed from it.</div>';
+      h += wzStructDesignsHtml(we, 'channel', null);
 
-      var structs = (pcForStructs && pcForStructs.structs) || [];
+      var reachList = drawnReaches(we), allStructs = [];
       h += '<div class="wz-struct-section">';
-      h += '<div class="wz-struct-section-title">Placed on this reach</div>';
+      h += '<div class="wz-struct-section-title">Placed structures</div>';
       h += '<div class="wz-struct-actions">';
-      h += '<button class="pm-draw-btn secondary" onclick="wizardAddStructure(\'cms\',\'Channel Margin\')">&#43; One-off structure</button>';
+      h += '<button class="pm-draw-btn secondary' + (structStamp && !structStamp.designId ? ' active' : '') + '" onclick="startStructStamp(null)">&#43; One-off structure</button>';
       h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('structures','add'):'');
       h += '</div>';
-      if (!structs.length) h += '<div class="wz-status pending">&#9654; No structures placed on this reach yet.</div>';
-      structs.forEach(function(st, i){ h += wzPlacedStructHtml(we, 'channel', st, i + 1); });
-      h += wzStructTotalsHtml(we, structs);
+      reachList.forEach(function(pcS){
+        var list = pcS.structs || [];
+        allStructs = allStructs.concat(list);
+        var tl = 0, ts = 0; list.forEach(function(x){ tl += (+x.large || 0); ts += (+x.small || 0); });
+        h += '<div class="wz-struct-reach-head"><span class="wz-struct-reach-swatch" style="background:' + pcChannelColor(we, pcS.id) + '"></span>'
+           + '<span class="wz-struct-reach-name">' + gisEscSafe(pcS.name) + '</span>'
+           + '<span class="wz-struct-count">' + (list.length ? list.length + (list.length === 1 ? ' structure' : ' structures') + ' · ' + tl + ' large, ' + ts + ' small' : 'None yet') + '</span></div>';
+        list.forEach(function(st){ h += wzPlacedStructHtml(we, 'channel', st, channelStructList(we).indexOf(st) + 1); });
+      });
+      if (allStructs.length) {
+        h += '<div class="wz-struct-section-title">Project totals</div>';
+        h += wzStructTotalsHtml(we, allStructs);
+      }
       h += '</div>';
       break;
     }
@@ -12830,6 +12921,15 @@ function wizardAutoActivate() {
 
 // Fit the map to the active reach: its channel area when it has one (so the
 // pools/riffles drawn on it are framed), else the reach line itself.
+function fitAllReaches(we, pad) {
+  var b = null;
+  drawnReaches(we).forEach(function(pc){
+    var l = (pc.sowLayers['pc-area'] && pc.sowLayers['pc-area'].layer) || (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer);
+    if (l) { b = b ? b.extend(l.getBounds()) : L.latLngBounds(l.getBounds().getSouthWest(), l.getBounds().getNorthEast()); }
+  });
+  if (!b) return false;
+  try { map.fitBounds(b, {padding:[pad || 40, pad || 40]}); return true; } catch (e) { return false; }
+}
 function fitActiveReach(we, pad) {
   var pc = we && getActivePC(we); if (!pc) return false;
   var l = (pc.sowLayers['pc-area'] && pc.sowLayers['pc-area'].layer) || (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer);
@@ -12965,10 +13065,9 @@ function wizardAutoActivateStep(step, we) {
       showInnerTab('pp');
       break;
     case 'structures':
-      // Frame the reach whose structures are being placed — on entry, Next reach and
-      // picking one from the reach dropdown (all run this).
+      // The step covers every reach: frame them all.
       showInnerTab('work');
-      fitActiveReach(we, 40);
+      fitAllReaches(we, 40);
       break;
     case 'chu_split':
     case 'chu_details':
@@ -13062,6 +13161,7 @@ function wizardAddStructure(type, label) {
 
 function wizardDelStructure(type, id) {
   delStructure(type, id);
+  renumberChannelStructs(getActiveWE());
   renderWizardStep();
 }
 
