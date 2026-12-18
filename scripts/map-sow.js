@@ -28,6 +28,7 @@ var PP_DEFS = [
   {id:'area_fp',   label:'Total active floodplain area',geo:null,      method:'calc',     multi:0, segment:false, desc:'Auto-calculated: left + right floodplain areas.'},
   {id:'fp_poly',   label:'Existing floodplain area',    geo:'polygon', method:'measured', multi:0, segment:false, desc:'Draw the existing floodplain extent — the stream channel is subtracted automatically to give net floodplain area.'},
   {id:'pc_fp',     label:'Designed floodplain area',    geo:'polygon', method:'measured', multi:0, segment:false, desc:'Draw the designed floodplain extent — the primary channel area is subtracted automatically.'},
+  {id:'pc_ch_width', label:'Designed channel width',    geo:'line',    method:'measured', multi:3, segment:false, wizardOnly:true, desc:'3 cross-section lines across a designed reach, perpendicular to it.'},
   {id:'substrate', label:'Reach-averaged substrate',    geo:null,      method:'entered',  multi:0, segment:false, desc:'Prioritization substrate data layer.', inputLabel:'Dominant substrate', inputType:'select', opts:['','Silt','Sand','Gravel','Cobble','Boulders','Bedrock']}
 ];
 
@@ -83,7 +84,10 @@ var MAP_COLOR_TOKENS = [
   'background-dataviz-sequential-5','background-dataviz-sequential-6','background-dataviz-sequential-7',
   'background-dataviz-diverging-1','background-dataviz-diverging-2','background-dataviz-diverging-3','background-dataviz-diverging-4',
   'background-dataviz-diverging-5','background-dataviz-diverging-6','background-dataviz-diverging-7',
-  'background-utility-danger'
+  'background-utility-danger',
+  // A neutral for gravel placements: every dataviz hue above is already some other
+  // feature's color, and gravel needs to read apart from the orange structure pins.
+  'content-default-secondary'
 ];
 
 // Role -> token. This is the part meant to be tweaked (by hand here, or live via
@@ -124,6 +128,7 @@ var MAP_COLOR_ROLES = {
   structFps:        'background-dataviz-categorical-1', // floodplain structure -> floodplain hue
   structScs:        'background-dataviz-sequential-6',  // side-channel structure -> secondary-channel hue
   structCss:        'background-utility-danger',        // channel-spanning -> status accent
+  gravel:           'content-default-secondary',        // gravel placement pins (stone gray)
   // A work element only ever has ONE primary channel today — newWEData() creates
   // exactly one (newPrimaryChannel(1)) and nothing anywhere pushes a second onto
   // we.primaryChannels. pcChannelColor()'s per-index cycling (PC_CHANNEL_COLORS,
@@ -185,9 +190,6 @@ function repaintAllMapColors() {
         if (d && d.layer) d.layer.setStyle({color: col, fillColor: col});
       });
     });
-    (we.scReaches || []).forEach(function(r) {
-      if (r.layer) r.layer.setStyle({color: mapColor('secondaryChannel')});
-    });
     if (we.ppChuUnits && we.ppChuUnits.length) renderPPChuUnits(we);
     var savedActivePCId = we.activePCId;
     (we.primaryChannels || []).forEach(function(pc) {
@@ -205,6 +207,7 @@ function repaintAllMapColors() {
       var pcFp = pc.ppData && pc.ppData['pc_fp'];
       if (pcFp && pcFp.layer) pcFp.layer.setStyle({color: mapColor('floodplain'), fillColor: mapColor('floodplain')});
       if (pc.chuUnits && pc.chuUnits.length) renderCHUUnits(we);
+      (pc.gravelPlacements || []).forEach(function(gp, gi){ if (gp.marker) gp.marker.setIcon(fpMultiLabelIcon(gi + 1, GRAVEL_COLOR)); });
     });
     we.activePCId = savedActivePCId;
     if (we.ppData['reach_len'] && we.ppData['reach_len'].layer) addReachArrow(we);
@@ -459,11 +462,13 @@ function rebuildMapPalettes() {
   STRUCT_COLOR.css = mapColor('structCss');
   STRUCT_COLOR.fps = mapColor('structFps');
   STRUCT_COLOR.scs = mapColor('structScs');
+  GRAVEL_COLOR = mapColor('gravel');
   // Slot 1 reads the shared 'reach' role directly (no separate 'pcChannel' role —
   // see the comment on MAP_COLOR_ROLES above) so pre-project reach and the design
   // channel's unified reach+area color track together as one editable role.
   PC_CHANNEL_COLORS = [mapColor('reach')].concat(PC_CHANNEL_EXTRA_TOKENS.map(resolveColorToken));
   SC_COLOR = mapColor('secondaryChannel');
+  SC_CHANNEL_COLORS = [SC_COLOR].concat(SC_CHANNEL_EXTRA_TOKENS.map(resolveColorToken));
 }
 function clearColorTokenCache() { _colorTokenCache = {}; }
 
@@ -485,6 +490,7 @@ var chuPoolMode  = false;  // true while drawing a pool boundary pair
 var chuPoolPhase = 0;      // 1 = drew first boundary, waiting for second
 var chuPendingPoolUpId   = null; // ID of upstream piece from first split
 var chuPendingPoolDownId = null; // ID of downstream piece from first split
+var chuPoolCut1 = null;           // the first boundary's points (see poolPieceAfterSecondCut)
 var chuDrawPts = [];    // pts being drawn for current split line
 var chuSnapDist = 15;   // px snap distance to area_ch boundary
 
@@ -495,6 +501,7 @@ var ppChuPoolMode  = false;
 var ppChuPoolPhase = 0;
 var ppChuPendingPoolUpId   = null;
 var ppChuPendingPoolDownId = null;
+var ppChuPoolCut1 = null;
 var ppChuDrawPts = [];
 
 // Leaflet's map panning (and any Leaflet-draggable marker) treats a mousedown+mouseup
@@ -804,24 +811,43 @@ window.onload = function() {
 function getWE(id) { for(var i=0;i<workElements.length;i++) if(workElements[i].id===id) return workElements[i]; return null; }
 function getActiveWE() { return getWE(activeWEId); }
 
-// A work element has exactly one primary channel (the data model still stores it
-// as a one-element array — see newWEData() — since that's what getActivePC() and
-// every pc_reach..structures wizard step already key off of; there is no UI to add
-// a second one). Each channel gets its own copy of everything those steps touch;
-// getActivePC() resolves whichever one the wizard is currently on.
-function newPrimaryChannel(n) {
+// A work element's designed reaches. The array is still called primaryChannels
+// (getActivePC() and every per-channel wizard step key off it), but each entry is
+// a reach of either kind: 'primary' or 'secondary'. The Draw reaches step adds as
+// many of each as the design needs; every reach then gets the same per-channel
+// step run (width, pools, metrics, gravel, floodplain, structures). Each reach
+// keeps its own copy of everything those steps touch; getActivePC() resolves
+// whichever one the wizard is currently on.
+function newPrimaryChannel(n, kind) {
   return {
     id: 'pc-'+Date.now()+'-'+n,
-    name: 'Primary channel', // no number — a work element only ever has the one
+    kind: kind === 'secondary' ? 'secondary' : 'primary',
+    name: kind === 'secondary' ? 'Secondary channel' : 'Primary channel', // renumberChannels() adds numbers
+    flowType: null,                    // secondaries only: 'Perennial' | 'Seasonal'
+    substrate: null,                   // planned dominant substrate (same options as pre-project)
     sowLayers: {},                     // 'pc-reach','pc-area','pcw1/2/3','pc-bankht'
     inputVals: {},                     // 'pc-width','pc-bank-height','pc-excavation-vol'
     chuUnits: [],
     structures: {cms:[], mcs:[], css:[]},
     structs: [],
     gravelPlacements: [],
-    ppData: {},                        // holds 'pc_fp' only
+    ppData: {},                        // 'pc_fp' and 'pc_ch_width' (measured cross-sections)
     sowElev: null
   };
+}
+function channelKind(pc) { return (pc && pc.kind === 'secondary') ? 'secondary' : 'primary'; }
+function channelsOfKind(we, kind) {
+  return (we.primaryChannels || []).filter(function(pc){ return channelKind(pc) === kind; });
+}
+function channelDrawn(pc) { return !!(pc && pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer); }
+// "Primary channel" while there's only one of a kind; "Primary channel 1", "… 2"
+// once there are more.
+function renumberChannels(we) {
+  ['primary', 'secondary'].forEach(function(kind) {
+    var list = channelsOfKind(we, kind);
+    var base = kind === 'secondary' ? 'Secondary channel' : 'Primary channel';
+    list.forEach(function(pc, i){ pc.name = list.length > 1 ? base + ' ' + (i + 1) : base; });
+  });
 }
 function getActivePC(we) {
   return we.primaryChannels && we.primaryChannels.filter(function(c){return c.id===we.activePCId;})[0];
@@ -831,23 +857,29 @@ function getActivePC(we) {
 function sowOwner(we, id) {
   return (id && id.substring(0,2) === 'pc') ? getActivePC(we) : we;
 }
-// pc_fp (the "new floodplain" PP_DEFS entry) lives on the active primary channel;
-// every other PP_DEFS id (perimeter, reach_len, fp_poly, ...) stays on the work element.
+// pc_fp (the "new floodplain" PP_DEFS entry) and pc_ch_width (a reach's measured
+// width cross-sections) live on the active channel; every other PP_DEFS id
+// (perimeter, reach_len, fp_poly, ...) stays on the work element.
 function ppOwner(we, id) {
-  return id === 'pc_fp' ? getActivePC(we) : we;
+  return (id === 'pc_fp' || id === 'pc_ch_width') ? getActivePC(we) : we;
 }
 
-// Distinct colors per primary channel so multiple channels stay visually
-// distinguishable on the map when a work element has more than one.
+// Distinct colors per channel so multiple channels stay visually distinguishable
+// on the map. Primaries cycle PC_CHANNEL_COLORS; secondaries cycle their own
+// set, starting from the 'secondaryChannel' role, so the two kinds read apart.
 var PC_CHANNEL_COLORS = []; // filled by rebuildMapPalettes() (slot 1 = the shared 'reach' role, see MAP_COLOR_ROLES) before window.onload finishes
+var SC_CHANNEL_COLORS = []; // filled by rebuildMapPalettes() (slot 1 = the 'secondaryChannel' role)
+var SC_CHANNEL_EXTRA_TOKENS = ['background-dataviz-sequential-4', 'background-dataviz-diverging-2', 'background-dataviz-sequential-7'];
 function pcChannelColor(we, pcId) {
-  var idx = 0;
-  (we.primaryChannels||[]).forEach(function(pc, i){ if (pc.id === pcId) idx = i; });
-  return PC_CHANNEL_COLORS[idx % PC_CHANNEL_COLORS.length];
+  var pc = (we.primaryChannels||[]).filter(function(c){ return c.id === pcId; })[0];
+  var kind = channelKind(pc);
+  var idx = Math.max(0, channelsOfKind(we, kind).indexOf(pc));
+  var pal = kind === 'secondary' ? SC_CHANNEL_COLORS : PC_CHANNEL_COLORS;
+  return pal[idx % pal.length] || SC_COLOR;
 }
 
 function newWEData() {
-  var pc1 = newPrimaryChannel(1);
+  var pc1 = newPrimaryChannel(1, 'primary');
   return {
     id: 'we-'+Date.now(),
     name: '',
@@ -857,10 +889,9 @@ function newWEData() {
     structures: {fps:[],scs:[]},
     channelReaches: [], // flat ordered list for channel structures (cms/mcs/css)
     inputVals: {},
-    scReaches: [],  // [{id, layer, bufferLayer, valueM, pts}] secondary channel lines
     fpMulti: {grade:[], road:[], berm:[], revet:[], tailings:[], pp_wetland:[], fp_wetland_enhance:[]}, // [{id, vol}] — id keys into sowLayers for the drawn geometry
     fpStructs: [],
-    primaryChannels: [pc1], // [{id, name, sowLayers, inputVals, chuUnits, structures, structs, gravelPlacements, ppData, sowElev}]
+    primaryChannels: [pc1], // designed reaches, primary and secondary: [{id, kind, name, flowType, sowLayers, inputVals, chuUnits, structures, structs, gravelPlacements, ppData, sowElev}]
     activePCId: pc1.id,
     ppChuUnits: [] // pre-project riffle/pool units — same shape as a primary channel's chuUnits, but reach-level (one set per work element, not per channel)
   };
@@ -1040,6 +1071,7 @@ function setPPLayersVisible(show) {
   var we = getActiveWE(); if (!we) return;
   var ALWAYS_VISIBLE_PP = {perimeter:1, pc_fp:1};
   PP_DEFS.forEach(function(m) {
+    if (m.wizardOnly) return; // design-phase reach widths: shown/hidden via shapeKinds()
     if (ALWAYS_VISIBLE_PP[m.id]) {
       // Always keep these layers visible regardless of pre-project toggle
       var pd = ppOwner(we,m.id).ppData[m.id];
@@ -1148,6 +1180,7 @@ function setLabelsVisible(show) {
     // primary-channel CHU labels above; also gated by ppLayersVisible, so
     // re-derive both together rather than toggling just this one flag's effect.
     updatePPChuVisibility(we);
+    enforceCHULabels(we);
   });
   applyShapeVisibility(); // labels of kinds hidden in the legend stay hidden
 }
@@ -1252,19 +1285,9 @@ function allWELayers(we) {
   });
   PP_DEFS.forEach(function(m){ var d=ppOwner(we,m.id).ppData[m.id]; if(!d)return; if(d.layer)out.push(d.layer); if(d.bufferLayer)out.push(d.bufferLayer); if(d.labelMarker)out.push(d.labelMarker); if(d.lines)d.lines.forEach(function(l){if(l&&l.layer)out.push(l.layer);}); });
   Object.keys(we.structures).forEach(function(t){ we.structures[t].forEach(function(s){if(s.marker)out.push(s.marker);}); });
-  if (we.scReaches) we.scReaches.forEach(function(r){ if(r.layer)out.push(r.layer); if(r.bufferLayer)out.push(r.bufferLayer); });
-  // Every primary channel's own reach/area/floodplain/structure/CHU/gravel layers.
+  // Every reach's own line/area/width/floodplain/structure/CHU/gravel layers.
   (we.primaryChannels||[]).forEach(function(pc){
-    Object.keys(pc.sowLayers).forEach(function(k){
-      var sl = pc.sowLayers[k]; if (!sl) return;
-      if (sl.layer) out.push(sl.layer);
-      if (sl._labelMarker) out.push(sl._labelMarker);
-      if (sl._arrowMarkers) sl._arrowMarkers.forEach(function(m){ if(m) out.push(m); });
-    });
-    if (pc.ppData['pc_fp'] && pc.ppData['pc_fp'].layer) out.push(pc.ppData['pc_fp'].layer);
-    Object.keys(pc.structures).forEach(function(t){ pc.structures[t].forEach(function(s){if(s.marker)out.push(s.marker);}); });
-    if (pc.chuUnits) pc.chuUnits.forEach(function(u){ if(u.layer)out.push(u.layer); if(u.labelMarker)out.push(u.labelMarker); });
-    if (pc.gravelPlacements) pc.gravelPlacements.forEach(function(p){ if(p.marker)out.push(p.marker); });
+    reachLayers(pc).forEach(function(l){ if (out.indexOf(l) < 0) out.push(l); });
   });
   return out;
 }
@@ -1399,6 +1422,7 @@ function buildPPSide() {
 function buildPPMetricsList() {
   var listEl = document.getElementById('pp-metrics-list');
   PP_DEFS.forEach(function(m) {
+    if (m.wizardOnly) return;
     var row = document.createElement('div');
     row.id = 'pm-row-'+m.id;
     listEl.appendChild(row);
@@ -2447,8 +2471,9 @@ function buildFpFromOuterLine(we, outerPts) {
 // getLatLngs()[0] as the outer ring is unaffected; Leaflet's even-odd fill
 // renders a hole that touches the outer edge correctly.
 //
-// channelCoverage (0–1, or null with no channel) drives the "doesn't cover the
-// channel" warning on both floodplain steps (fpChannelWarningHtml).
+// channelCoverage (0–1, or null with no channel) is how much of the channel the
+// floodplain overlaps. A floodplain doesn't have to surround its reach — it can sit
+// on one bank or cover only part of it — so nothing warns on this any more.
 function floodplainNetOfChannel(fpPts, chRing) {
   var grossM2 = geoAreaM2(fpPts);
   var res = {latlngs: [fpPts], netM2: grossM2, channelCoverage: null};
@@ -2465,20 +2490,6 @@ function floodplainNetOfChannel(fpPts, chRing) {
   res.latlngs = [fpPts].concat(inside.map(function(r){ return r.slice().reverse(); }));
   res.channelCoverage = channelM2 > 0 ? Math.min(1, insideM2 / channelM2) : null;
   return res;
-}
-
-// Warning for a floodplain that misses more than 10% of its channel: usually one
-// drawn along a single bank (the step asks for one polygon around both), or one
-// that stops short of the reach's ends. The advice covers both. The threshold was
-// 50%, which let a floodplain missing the first quarter of the reach (78%
-// coverage) through silently — its "At reach start" width just showed blank. 90%
-// leaves room for the channel buffer running slightly past the reach ends.
-function fpChannelWarningHtml(d) {
-  var cov = d && d._channelCoverage;
-  if (cov === null || cov === undefined || cov >= 0.9) return '';
-  var pct = Math.round(cov * 100);
-  var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
-  return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
 }
 
 function commitFpPoly(we, pts) {
@@ -2727,7 +2738,7 @@ function clearFpSplit(we) {
 function updatePPProgress() {
   var we=getActiveWE();if(!we)return;
   var total=0,done=0;
-  PP_DEFS.forEach(function(m){if(m.method==='calc')return;total++;if(pmIsDone(we,m))done++;});
+  PP_DEFS.forEach(function(m){if(m.method==='calc'||m.wizardOnly)return;total++;if(pmIsDone(we,m))done++;});
   var pct=total?Math.round(done/total*100):0;
   var pb=document.getElementById('pp-prog'); if(pb)pb.style.width=pct+'%';
   var pp=document.getElementById('pp-prog-pct'); if(pp)pp.textContent=pct+'%';
@@ -2921,8 +2932,7 @@ function flipPCReachDirection(weArg) {
   pts = pts.slice().reverse();
   map.removeLayer(sl.layer);
   var col = pcChannelColor(we, we.activePCId);
-  var tipLabel = sl.label || 'Primary channel';
-  if (we.primaryChannels.length > 1) tipLabel += ' (' + pc.name + ')';
+  var tipLabel = pc.name;
   sl.layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip(tipLabel).addTo(map);
 
   // Keep an already-computed elevation profile in sync with the new direction.
@@ -3102,6 +3112,7 @@ function startPPDraw(metricId,idx) {
   document.getElementById('mapwrap').classList.add('drawing');
   var m=PP_DEFS.filter(function(x){return x.id===metricId;})[0];
   var msg=m.geo==='polygon'?'Click vertices — double-click to close':(m.multi>0||m.segment)?'Click start then end point':'Click vertices — double-click to finish';
+  if(WIDTH_PERP_METRICS[m.id] && widthRefReachPts(we, m.id)) msg='Click one bank of the channel — the measurement is drawn perpendicular to the reach';
   if(m.id==='fp_left'||m.id==='fp_right') msg='Click along the <b>outer edge</b> of the floodplain — double-click to finish. Inner edge auto-completes along channel buffer.';
   setMapHint(msg); renderPMRow(m);
 }
@@ -3149,7 +3160,8 @@ function finishActiveDraw() {
     }
     return;
   }
-  if (ppDrawing)   { finishPPDraw(); }
+  if (structStamp) { stopStructStamp(); }
+  else if (ppDrawing)   { finishPPDraw(); }
   else if (sowDrawing)  { finishSOWDraw(); }
   else if (chuDrawing)  { commitCHUSplit(); }
   else if (crDrawing)   { finishCRDraw(); }
@@ -3169,7 +3181,7 @@ function finishPPDraw() {
   // so there's no visible frame gap where nothing is shown.
   var we=getWE(ppDrawing.weId);if(!we)return;
   var pts=drawPts.slice();drawPts=[];
-  var NO_CLIP_PP = {perimeter:1, ch_width:1};
+  var NO_CLIP_PP = {perimeter:1, ch_width:1, pc_ch_width:1};
   if(!NO_CLIP_PP[m.id]) pts=clipPtsToPerimeter(we,pts,m.geo);
   if (!pts) {
     ppDrawing=null;
@@ -3214,12 +3226,19 @@ function finishPPDraw() {
     return;
   }
   if(m.multi>0) {
-    if(!we.ppData[m.id].lines)we.ppData[m.id].lines=[];
-    // Remove old layer if it exists
-    if(we.ppData[m.id].lines[ppDrawing.idx]&&we.ppData[m.id].lines[ppDrawing.idx].layer) {
-      map.removeLayer(we.ppData[m.id].lines[ppDrawing.idx].layer);
+    var mOwner = ppOwner(we, m.id).ppData[m.id];
+    if(!mOwner.lines)mOwner.lines=[];
+    // Remove old layer if it exists, keeping a bank height already entered for it
+    var oldLine = mOwner.lines[ppDrawing.idx];
+    if(oldLine&&oldLine.layer) map.removeLayer(oldLine.layer);
+    mOwner.lines[ppDrawing.idx]={layer:widthLineLayer(we, m.id, pts, ppDrawing.idx), pts:pts, lengthM:geoLen(pts), bankHt: oldLine ? oldLine.bankHt : undefined};
+    if (m.id === 'pc_ch_width') {
+      clearPreview(); ppDrawing=null;
+      document.getElementById('mapwrap').classList.remove('drawing');
+      setMapHint('');
+      syncPCWidthFromLines(we);
+      return;
     }
-    we.ppData[m.id].lines[ppDrawing.idx]={layer:null, pts:pts, lengthM:geoLen(pts)};
   } else if(m.geo==='line') {
     if(m.id==='reach_len' && we.ppData[m.id] && we.ppData[m.id].layer && !confirmReachChange(we)) {
       ppDrawing=null; document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); return;
@@ -3439,8 +3458,8 @@ function addReachArrow(we) {
   var markers = buildFlowArrowMarkers(rd.layer, we.ppData['area_ch'], mapColor('reach'), true);
   if (!markers.length) return;
   // Match the reach LINE's own actual displayed state, not the global ppLayersVisible
-  // flag directly — the pc_reach wizard step re-adds the line to the map as a design
-  // reference even while ppLayersVisible is false (see wizardAutoActivate's 'pc_reach'
+  // flag directly — the Draw reaches wizard step re-adds the line to the map as a design
+  // reference even while ppLayersVisible is false (see wizardAutoActivate's 'reaches'
   // case), and refreshAllFlowArrows() rebuilds every reach's arrows on every zoom/pan
   // regardless of wizard step. Checking the flag directly meant that re-added
   // reference line's arrows got silently hidden again by the very next zoom or pan —
@@ -3494,10 +3513,11 @@ function clearPPGeom(id) {
 }
 
 function clearPPLine(id,idx) {
-  var we=getActiveWE();if(!we)return;var d=we.ppData[id];if(!d||!d.lines||!d.lines[idx])return;
+  var we=getActiveWE();if(!we)return;var d=ppOwner(we,id).ppData[id];if(!d||!d.lines||!d.lines[idx])return;
   if(d.lines[idx].layer)map.removeLayer(d.lines[idx].layer);d.lines[idx]=null;
   var m=PP_DEFS.filter(function(x){return x.id===id;})[0];
   renderPMRow(m);rerenderCalcs();updatePPProgress();
+  if (id === 'pc_ch_width') { syncPCWidthFromLines(we); return; }
   updateAreaChBuffer(we);
   updateAreaFpBuffer(we);
 }
@@ -3841,22 +3861,9 @@ function finishSOWDraw() {
     return;
   }
 
-  // Secondary channel draw: append to scReaches array and return early
-  if (d.id === 'sc-reach-new') {
-    if (!we.scReaches) we.scReaches = [];
-    var scId = 'scr-'+Date.now();
-    var scLayer = L.polyline(pts, {color:SC_COLOR, weight:2.5, interactive:true})
-      .bindTooltip('Secondary channel '+(we.scReaches.length+1)).addTo(map);
-    we.scReaches.push({id:scId, layer:scLayer, bufferLayer:null, valueM:geoLen(pts), pts:pts});
-    updateSCBuffers(we);
-    sowDrawing = null;
-    document.getElementById('mapwrap').classList.remove('drawing');
-    setMapHint('');
-    renderLegend();
-    if (wizardMode) wizardRefreshIfActive();
-    return;
-  }
-  if (d.id === 'pc-reach') {
+  // Primaries redesign the pre-project stream, so match its flow direction;
+  // a secondary channel's ends needn't line up with it, so leave it as drawn.
+  if (d.id === 'pc-reach' && channelKind(getActivePC(we)) === 'primary') {
     var refReachD = we.ppData['reach_len'];
     if (refReachD && refReachD.layer) {
       var refReachPts = refReachD.layer.getLatLngs();
@@ -3868,7 +3875,8 @@ function finishSOWDraw() {
   var NO_DISPLAY_IDS = {pcw1:1,pcw2:1,pcw3:1};
   // Disambiguate tooltips when a work element has more than one primary channel
   var tipLabel = d.label;
-  if (d.id && d.id.substring(0,2)==='pc' && we.primaryChannels.length > 1) {
+  if (d.id === 'pc-reach') tipLabel = getActivePC(we).name;
+  else if (d.id && d.id.substring(0,2)==='pc' && we.primaryChannels.length > 1) {
     tipLabel = d.label + ' (' + getActivePC(we).name + ')';
   }
   if(d.geo==='segment'||d.geo==='line'){
@@ -3923,23 +3931,26 @@ function copyPPReachToPrimaryChannel() {
   var pc = getActivePC(we);
   if (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer) map.removeLayer(pc.sowLayers['pc-reach'].layer);
   var col = pcChannelColor(we, we.activePCId);
-  var layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip('Primary channel').addTo(map);
-  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:'Primary channel', _pts:null, _copiedFromPP:true};
+  var layer = L.polyline(pts, {color:col, weight:2.5, interactive:true}).bindTooltip(pc.name).addTo(map);
+  pc.sowLayers['pc-reach'] = {layer:layer, valueM:geoLen(pts), acres:0, geo:'line', label:pc.name, _pts:null, _copiedFromPP:true};
   // A design that follows the existing alignment usually keeps its width and bank
-  // height too, so fill those planned metrics from pre-project — before
-  // updatePCBuffer(), which needs the width to build the channel area. Only empty
-  // fields: never overwrite a value the user already entered.
-  var ppWidthFt = ppAvgChannelWidthFt(we), ppBankFt = ppCalc(we, 'bank_ht');
+  // height too, so copy the pre-project width cross-sections (they sit across this
+  // same line) as this reach's measurements — only when it has none yet: never
+  // overwrite lines the user already drew.
+  var ppCw = we.ppData['ch_width'];
+  var ppLines = ((ppCw && ppCw.lines) || []).filter(function(l){ return l && l.pts && l.lengthM; });
   pc._copiedFromPP = {};
-  if (!(pc.inputVals['pc-width'] > 0) && ppWidthFt) {
-    pc.inputVals['pc-width'] = Math.round(ppWidthFt);
-    pc._copiedFromPP.width = pc.inputVals['pc-width'];
-  }
-  if (!(pc.inputVals['pc-bank-height'] > 0) && ppBankFt) {
-    pc.inputVals['pc-bank-height'] = Math.round(ppBankFt * 10) / 10;
-    pc._copiedFromPP.bankHt = pc.inputVals['pc-bank-height'];
+  var ppSub = we.ppData['substrate'] && we.ppData['substrate'].value;
+  if (!pc.substrate && ppSub) { pc.substrate = ppSub; pc._copiedFromPP.substrate = true; }
+  if (!pcWidthLines(pc).length && ppLines.length) {
+    pc.ppData['pc_ch_width'] = {lines: ppLines.map(function(l, i){
+      var lp = l.pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); });
+      return {layer: widthLineLayer(we, 'pc_ch_width', lp, i), pts: lp, lengthM: l.lengthM, bankHt: l.bankHt};
+    })};
+    pc._copiedFromPP.widthLines = true;
   }
   addPCReachArrow(we);
+  syncPCWidthFromLines(we, true);
   updatePCBuffer(we);
   updateSOWCalcs();
   setTimeout(function(){ fetchSOWElevationProfile(we); }, 300);
@@ -3955,13 +3966,6 @@ function ppAvgChannelWidthFt(we) {
   return lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length * 3.28084;
 }
 
-// "Filled in from the pre-project reach" note for a planned metric, shown only
-// while the value is still the copied one (editing it makes it the user's own).
-function pcCopiedNoteHtml(pc, key, inputKey) {
-  var c = pc && pc._copiedFromPP;
-  if (!c || c[key] === undefined || pc.inputVals[inputKey] !== c[key]) return '';
-  return '<div class="wz-tip">Filled in from the pre-project reach. Change it if the design differs.</div>';
-}
 
 // Seeds the designed floodplain from the existing one, for designs that keep the
 // existing floodplain extent — the counterpart of copyPPReachToPrimaryChannel().
@@ -3976,6 +3980,140 @@ function copyPPFloodplainToDesign() {
   if (pcfp && pcfp.layer) { map.removeLayer(pcfp.layer); pcfp.layer = null; }
   commitPCFP(we, pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); })); // copy points, not a live reference
   if (wizardMode) wizardRefreshIfActive();
+}
+
+// ── Channel width cross-sections (pre-project ch_width + per-reach pc_ch_width) ──
+// Width is measured the same way in both phases: 3 lines drawn bank to bank,
+// each snapped perpendicular to its reach (see mapClick/mapMove), each with an
+// optional bank height. A designed reach's average then feeds its 'pc-width' and
+// 'pc-bank-height', which drive the channel area buffer, pools and gravel volume.
+var WIDTH_PERP_METRICS = {ch_width:1, pc_ch_width:1};
+
+function widthLineLayer(we, id, pts, idx) {
+  var opts = {color:mapColor('widthSegments'), weight:2.5, interactive:true};
+  if (id === 'ch_width') opts.dashArray = PRE_PROJECT_DASH;
+  var label = 'Width measurement ' + (idx + 1);
+  var pc = id === 'pc_ch_width' && getActivePC(we);
+  if (pc) label = pc.name + ': width measurement ' + (idx + 1);
+  var layer = L.polyline(pts, opts).bindTooltip(label).addTo(map);
+  if (id === 'ch_width' && !ppLayersVisible) map.removeLayer(layer);
+  return layer;
+}
+
+// The reach a width line measures across: the pre-project reach for ch_width,
+// the active designed reach for pc_ch_width.
+function widthRefReachPts(we, metricId) {
+  var layer;
+  if (metricId === 'pc_ch_width') { var pc = getActivePC(we); layer = pc && pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer; }
+  else layer = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+  if (!layer) return null;
+  var pts = layer.getLatLngs();
+  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+  return (pts && pts.length >= 2) ? pts : null;
+}
+
+// Perpendicular axis through the reach point nearest `latlng`, in a local metre
+// frame centred on `latlng`: origin (ox,oy) on the reach, unit normal (nx,ny).
+var WIDTH_M_PER_DEG = 111320;
+function reachNormalAt(reachPts, latlng) {
+  var cosLat = Math.cos(latlng.lat * Math.PI / 180);
+  function xy(p){ return {x:(p.lng - latlng.lng) * WIDTH_M_PER_DEG * cosLat, y:(p.lat - latlng.lat) * WIDTH_M_PER_DEG}; }
+  var best = null;
+  for (var i = 0; i < reachPts.length - 1; i++) {
+    var a = xy(reachPts[i]), b = xy(reachPts[i+1]);
+    var dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy;
+    if (!l2) continue;
+    var t = Math.max(0, Math.min(1, -(a.x*dx + a.y*dy) / l2));
+    var px = a.x + t*dx, py = a.y + t*dy, d = px*px + py*py;
+    if (!best || d < best.d) best = {d:d, px:px, py:py, dx:dx, dy:dy, len:Math.sqrt(l2)};
+  }
+  if (!best) return null;
+  return {ox:best.px, oy:best.py, nx:-best.dy/best.len, ny:best.dx/best.len, ref:latlng, cosLat:cosLat};
+}
+// Signed distance (m) of `latlng`'s projection along the axis, from the reach.
+function axisParam(ax, latlng) {
+  var x = (latlng.lng - ax.ref.lng) * WIDTH_M_PER_DEG * ax.cosLat - ax.ox;
+  var y = (latlng.lat - ax.ref.lat) * WIDTH_M_PER_DEG - ax.oy;
+  return x*ax.nx + y*ax.ny;
+}
+function axisPoint(ax, s) {
+  return L.latLng(ax.ref.lat + (ax.oy + ax.ny*s) / WIDTH_M_PER_DEG,
+                  ax.ref.lng + (ax.ox + ax.nx*s) / (WIDTH_M_PER_DEG * ax.cosLat));
+}
+
+// Called from mapClick/mapMove while a width line is being drawn. Returns false
+// when there's no reach to be perpendicular to, so the caller falls back to a
+// free two-click line.
+function widthPerpClick(we, latlng) {
+  var reachPts = widthRefReachPts(we, ppDrawing.metricId);
+  if (!reachPts) return false;
+  if (!ppDrawing.axis) {
+    var ax = reachNormalAt(reachPts, latlng);
+    if (!ax) return false;
+    ppDrawing.axis = ax;
+    drawPts = [axisPoint(ax, axisParam(ax, latlng))];
+    setMapHint('Click the opposite bank — the line stays perpendicular to the reach');
+    redraw();
+    return true;
+  }
+  drawPts.push(axisPoint(ppDrawing.axis, axisParam(ppDrawing.axis, latlng)));
+  finishPPDraw();
+  return true;
+}
+function widthPerpMove(we, latlng) {
+  var reachPts = widthRefReachPts(we, ppDrawing.metricId);
+  if (!reachPts) return false;
+  clearPreview();
+  var col = mapColor('widthSegments');
+  if (ppDrawing.axis) {
+    var p2 = axisPoint(ppDrawing.axis, axisParam(ppDrawing.axis, latlng));
+    previewPL = L.polyline([drawPts[0], p2], {color:col, weight:2.5, dashArray:'5,4', interactive:false}).addTo(map);
+  } else {
+    // Before the first click: a guide across the reach at the cursor, so the
+    // user can see the direction the measurement will take.
+    var ax = reachNormalAt(reachPts, latlng);
+    if (!ax) return true;
+    var reach = Math.max(15, Math.abs(axisParam(ax, latlng)) * 1.5);
+    previewPL = L.polyline([axisPoint(ax, -reach), axisPoint(ax, reach)], {color:col, weight:1.5, opacity:0.7, dashArray:'2,5', interactive:false}).addTo(map);
+  }
+  return true;
+}
+
+function pcWidthLines(pc) {
+  var d = pc && pc.ppData['pc_ch_width'];
+  return ((d && d.lines) || []).filter(function(l){ return l && l.lengthM; });
+}
+function pcAvgBankHt(pc) {
+  var hts = pcWidthLines(pc).filter(function(l){ return l.bankHt > 0; }).map(function(l){ return l.bankHt; });
+  return hts.length ? Math.round(hts.reduce(function(a,b){return a+b;},0) / hts.length * 10) / 10 : null;
+}
+// Average the active reach's measured cross-sections into its width/bank height.
+// skipRefresh: bank-height edits update in place (see pcSetBankHt).
+function syncPCWidthFromLines(we, skipRefresh) {
+  var pc = we && getActivePC(we); if (!pc) return;
+  var lines = pcWidthLines(pc);
+  var avgFt = lines.length ? lines.reduce(function(a,l){ return a + l.lengthM; }, 0) / lines.length * 3.28084 : null;
+  var prevW = pc.inputVals['pc-width'];
+  pc.inputVals['pc-width'] = avgFt ? Math.round(avgFt * 10) / 10 : null;
+  pc.inputVals['pc-bank-height'] = pcAvgBankHt(pc);
+  if (pc.inputVals['pc-width'] !== prevW) {
+    if (!pc.inputVals['pc-width']) {
+      var oldArea = pc.sowLayers['pc-area'];
+      if (oldArea && oldArea._auto) { if (oldArea.layer) map.removeLayer(oldArea.layer); delete pc.sowLayers['pc-area']; }
+      addPCReachArrow(we);
+    } else updatePCBuffer(we);
+  }
+  updateSOWCalcs();
+  if (!skipRefresh && wizardMode) wizardRefreshIfActive();
+}
+function pcSetBankHt(idx, val) {
+  var we = getActiveWE(); var pc = we && getActivePC(we); if (!pc) return;
+  var d = pc.ppData['pc_ch_width']; var line = d && d.lines && d.lines[idx]; if (!line) return;
+  line.bankHt = parseFloat(val) || null;
+  syncPCWidthFromLines(we, true);
+  // Same reason as ppSetBankHt: no full refresh, which could swallow the next click.
+  var el = document.getElementById('wz-pc-avg-bh');
+  if (el) { var bh = pcAvgBankHt(pc); el.textContent = bh ? bh + ' ft' : 'not entered'; el.classList.toggle('missing', !bh); }
 }
 
 // Build / rebuild the primary channel area buffer polygon.
@@ -4120,13 +4258,16 @@ function avgWidths(we,ids) {
   return vals.length?vals.reduce(function(a,b){return a+b;},0)/vals.length:null;
 }
 
-// FP connectivity reach & floodplain width are derived from the already-drawn Secondary
-// Channels rather than requiring a separate manual draw.
+// FP connectivity reach & floodplain width are derived from the already-drawn secondary
+// reaches rather than requiring a separate manual draw.
+function drawnSecondaries(we) {
+  return we ? channelsOfKind(we, 'secondary').filter(channelDrawn) : [];
+}
 function scConnectivityMiles(we) {
   // A secondary channel reach IS a reconnected reach — sum their lengths.
-  var reaches = (we && we.scReaches || []).filter(function(r){ return r.valueM; });
+  var reaches = drawnSecondaries(we);
   if (!reaches.length) return null;
-  return reaches.reduce(function(a,r){ return a+r.valueM; }, 0) * 0.000621371;
+  return reaches.reduce(function(a,pc){ return a+(pc.sowLayers['pc-reach'].valueM||0); }, 0) * 0.000621371;
 }
 function scAvgWidthFt(we) {
   // "Floodplain width" is the width of the floodplain corridor itself (fp_poly, drawn in
@@ -4140,9 +4281,8 @@ function scAvgWidthFt(we) {
     if ((!fpPts || fpPts.length < 3) && fpD._pts) fpPts = fpD._pts;
   }
   if (!fpPts || fpPts.length < 3) return null;
-  var widths = (we.scReaches || []).map(function(r){
-    if (!r.layer) return null;
-    var wM = calcCrossWidthCore(r.layer, fpPts, 0.5);
+  var widths = drawnSecondaries(we).map(function(pc){
+    var wM = calcCrossWidthCore(pc.sowLayers['pc-reach'].layer, fpPts, 0.5);
     return wM ? wM * 3.28084 : null;
   }).filter(function(v){ return v !== null; });
   return widths.length ? widths.reduce(function(a,b){return a+b;},0)/widths.length : null;
@@ -4239,6 +4379,407 @@ function unhighlightSOW() {
 function zoomToSOW(id) {
   var we=getActiveWE();if(!we)return;var l=sowOwner(we,id).sowLayers[id];if(!l||!l.layer)return;
   try{var b=l.layer.getBounds?l.layer.getBounds():null;if(b&&b.isValid())map.fitBounds(b,{padding:[50,50]});}catch(e){}
+}
+
+// ── Structure designs ─────────────────────────────────────────────────────
+// A restoration plan defines a handful of structure designs ("Type A bank jam:
+// 4 large, 6 small") placed at many points. So designs are set up once per work
+// element (shared by every reach, so "Type A" means the same everywhere) and
+// stamped onto the map: Place stays on, and each click adds one structure from
+// the design until Done/Esc.
+//
+// A placed structure keeps its own structType/desc/large/small (totals, the map
+// dot sized by large pieces and the export all read those) plus designId. Editing
+// a design rewrites every structure placed from it, except ones whose counts were
+// changed by hand (s.custom), which stay put until "Reset to design".
+// Two families: in-channel designs (cms/mcs/css, the Structures step) and
+// floodplain designs (fps, the floodplain structures step).
+var structStamp = null; // {designId, weId} while placing a design on the map
+
+function structFamilyOf(type) { return (type === 'fps' || type === 'scs') ? 'fp' : 'channel'; }
+function structDesigns(we, family) {
+  if (!we) return [];
+  if (!we.structDesigns) we.structDesigns = [];
+  return family ? we.structDesigns.filter(function(d){ return structFamilyOf(d.structType) === family; }) : we.structDesigns;
+}
+function getStructDesign(we, id) { return structDesigns(we).filter(function(d){ return d.id === id; })[0] || null; }
+function findStructDesignByName(we, family, name) {
+  var n = String(name || '').trim().toLowerCase();
+  return structDesigns(we, family).filter(function(d){ return d.name.trim().toLowerCase() === n; })[0] || null;
+}
+// "Type A", "Type B", … the first letter not taken.
+function nextStructDesignName(we) {
+  var taken = {}; structDesigns(we).forEach(function(d){ taken[d.name.toLowerCase()] = 1; });
+  for (var i = 0; i < 26; i++) { var nm = 'Type ' + String.fromCharCode(65 + i); if (!taken[nm.toLowerCase()]) return nm; }
+  return 'Type ' + (structDesigns(we).length + 1);
+}
+function createStructDesign(we, family, init) {
+  init = init || {};
+  var d = {
+    id: 'sd-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    name: init.name || nextStructDesignName(we),
+    structType: init.structType || (family === 'fp' ? 'fps' : 'cms'),
+    large: +init.large || 0, small: +init.small || 0
+  };
+  structDesigns(we).push(d);
+  return d;
+}
+
+// Every structure in the work element, with the array that owns it.
+function allStructEntries(we) {
+  var out = [];
+  (we.primaryChannels || []).forEach(function(pc){ (pc.structs || []).forEach(function(s){ out.push({s:s, pc:pc, family:'channel'}); }); });
+  (we.fpStructs || []).forEach(function(s){ out.push({s:s, pc:null, family:'fp'}); });
+  return out;
+}
+function findStructEntry(we, id) { return allStructEntries(we).filter(function(e){ return e.s.id === id; })[0] || null; }
+
+// In-channel structures are numbered across the whole project (reach order, then
+// the order they were placed), so the map and the Structures list never show two
+// of the same number. Floodplain structures have their own numbering.
+function channelStructList(we) {
+  var out = [];
+  ((we && we.primaryChannels) || []).forEach(function(pc){ out = out.concat(pc.structs || []); });
+  return out;
+}
+function structNumber(we, e) {
+  var list = e.family === 'fp' ? (we.fpStructs || []) : channelStructList(we);
+  return list.indexOf(e.s) + 1;
+}
+// Re-labels every in-channel pin after one is added, moved or deleted.
+function renumberChannelStructs(we) {
+  if (!we) return;
+  (we.primaryChannels || []).forEach(function(pc){ (pc.structs || []).forEach(function(x){ refreshStructMarker(we, {s:x, pc:pc, family:'channel'}); }); });
+}
+function refreshStructMarker(we, e) {
+  var s = e.s; if (!s.marker) return;
+  var t = s.structType || (e.family === 'fp' ? 'fps' : 'cms'), num = structNumber(we, e);
+  s.marker.setIcon(buildStructIcon(num, STRUCT_COLOR[t], s.large));
+  s.marker.setTooltipContent(STRUCT_LABEL[t] + ' ' + num + (s.desc ? ' – ' + s.desc : ''));
+}
+// Move an in-channel structure between its reach's per-type lists.
+function setStructTypeQuiet(e, newType) {
+  var s = e.s, prev = s.structType;
+  s.structType = newType;
+  if (!e.pc || prev === newType) return;
+  e.pc.structures[prev] = (e.pc.structures[prev] || []).filter(function(x){ return x !== s; });
+  if (!e.pc.structures[newType]) e.pc.structures[newType] = [];
+  if (e.pc.structures[newType].indexOf(s) < 0) e.pc.structures[newType].push(s);
+}
+function applyDesignToStruct(we, e, d) {
+  e.s.designId = d.id; e.s.custom = false;
+  e.s.desc = d.name; e.s.large = d.large; e.s.small = d.small;
+  setStructTypeQuiet(e, d.structType);
+  refreshStructMarker(we, e);
+}
+function structsOfDesign(we, id) { return allStructEntries(we).filter(function(e){ return e.s.designId === id; }); }
+
+// ── Design editing (from the step panels) ──
+function addStructDesign(family) {
+  var we = getActiveWE(); if (!we) return;
+  createStructDesign(we, family);
+  renderWizardStep();
+}
+function updateStructDesign(id, field, val) {
+  var we = getActiveWE(); if (!we) return;
+  var d = getStructDesign(we, id); if (!d) return;
+  if (field === 'large' || field === 'small') val = Math.max(0, Math.round(+val || 0));
+  if (field === 'name') { val = String(val || '').trim(); if (!val) { wizardRefreshIfActive(); return; } }
+  d[field] = val;
+  structsOfDesign(we, id).forEach(function(e){
+    if (field === 'name') { e.s.desc = d.name; refreshStructMarker(we, e); }
+    else if (field === 'structType') { setStructTypeQuiet(e, d.structType); refreshStructMarker(we, e); }
+    else if (!e.s.custom) { e.s[field] = d[field]; refreshStructMarker(we, e); }
+  });
+  updateLogTotals();
+  wizardRefreshIfActive();
+}
+function deleteStructDesign(id) {
+  var we = getActiveWE(); if (!we) return;
+  var d = getStructDesign(we, id); if (!d) return;
+  var used = structsOfDesign(we, id);
+  if (used.length && !confirm('Delete ' + d.name + '? Its ' + used.length + ' placed structure' + (used.length === 1 ? '' : 's') + ' stay on the map with the same counts, as structures with no design.')) return;
+  used.forEach(function(e){ e.s.designId = null; e.s.custom = false; });
+  we.structDesigns = structDesigns(we).filter(function(x){ return x.id !== id; });
+  if (structStamp && structStamp.designId === id) stopStructStamp();
+  renderWizardStep();
+}
+
+// ── Placed structures ──
+// A structure's design dropdown: a design, or '' for none (keeps its values).
+function setStructDesign(structId, designId) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  var d = designId ? getStructDesign(we, designId) : null;
+  if (d) applyDesignToStruct(we, e, d);
+  else { e.s.designId = null; e.s.custom = false; }
+  updateLogTotals();
+  renderWizardStep();
+}
+function resetStructToDesign(structId) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  var d = getStructDesign(we, e.s.designId); if (!d) return;
+  applyDesignToStruct(we, e, d);
+  delete wzStructCountsOpen[structId];
+  updateLogTotals();
+  renderWizardStep();
+}
+// Count edits on one structure. On a designed structure this makes it customised.
+function setStructCount(structId, field, val) {
+  var we = getActiveWE(); if (!we) return;
+  var e = findStructEntry(we, structId); if (!e) return;
+  val = Math.max(0, Math.round(+val || 0));
+  if (e.s[field] === val) return;
+  e.s[field] = val;
+  var wasCustom = e.s.custom;
+  if (e.s.designId) {
+    var d = getStructDesign(we, e.s.designId);
+    e.s.custom = !!d && (e.s.large !== d.large || e.s.small !== d.small);
+  }
+  refreshStructMarker(we, e);
+  updateLogTotals();
+  wizardRefreshIfActive(); // totals and the customised note
+}
+
+// Add one structure at latlng, from a design (or a blank one-off when d is null).
+// In-channel structures go on the active reach. Returns it, or null if the point
+// is outside the project boundary.
+// The reach nearest a point, and how far it is (metres), measured to the reach line.
+function nearestReachTo(we, latlng) {
+  var best = null;
+  ((we && we.primaryChannels) || []).forEach(function(pc){
+    var sl = pc.sowLayers && pc.sowLayers['pc-reach']; if (!sl || !sl.layer) return;
+    var pts = sl.layer.getLatLngs(); if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var dm = map.distance(latlng, nearestOnSegment(latlng, pts[i], pts[i+1]));
+      if (!best || dm < best.d) best = {d: dm, pc: pc};
+    }
+  });
+  return best;
+}
+// How far from a reach line a placed structure may be: twice the measured channel
+// width, and never less than 30 m, so a stray click isn't put on whichever reach
+// happens to be nearest.
+function structReachLimitM(pc) {
+  var lines = pcWidthLines(pc);
+  var w = lines.length ? lines.reduce(function(a, l){ return a + l.lengthM; }, 0) / lines.length : 0;
+  return Math.max(30, 2 * w);
+}
+
+// Adds a structure at latlng. In-channel ones go on pc, or else the nearest reach.
+function addStructAt(we, family, d, latlng, pc) {
+  if (!we || !isPtInsidePerimeter(we, latlng)) return null;
+  var type = d ? d.structType : (family === 'fp' ? 'fps' : 'cms');
+  var s = {id:'s-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), structType:type,
+           desc: d ? d.name : structDefaultDesc(we, type), large: d ? d.large : 0, small: d ? d.small : 0,
+           designId: d ? d.id : null, custom:false, latlng:null, marker:null};
+  if (family === 'fp') {
+    we.structures[type].push(s);
+    if (!we.fpStructs) we.fpStructs = [];
+    we.fpStructs.push(s);
+  } else {
+    if (!pc) { var near = nearestReachTo(we, latlng); pc = near && near.pc; }
+    if (!pc) return null;
+    if (!pc.structs) pc.structs = [];
+    pc.structs.push(s);
+    pc.structures[type].push(s);
+  }
+  // placeStructPoint finds the structure on the active reach: point it at this one.
+  var savedPC = we.activePCId;
+  if (pc) we.activePCId = pc.id;
+  pendingStructPoint = {type:type, id:s.id, weId:we.id || activeWEId};
+  placeStructPoint(latlng);
+  we.activePCId = savedPC;
+  if (family !== 'fp') renumberChannelStructs(we);
+  return s.latlng ? s : null;
+}
+
+// ── Stamping ──
+function structStampHint(d) {
+  if (!d) return 'Click the map where the structure goes. It goes on the nearest reach. Press Esc to cancel.';
+  return 'Click the map to place <b>' + gisEscSafe(d.name) + '</b> — each click adds one, on the nearest reach. Press Done or Esc when finished.';
+}
+function gisEscSafe(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+// designId null: one structure with no design (the "+ One-off structure" button).
+function startStructStamp(designId) {
+  var we = getActiveWE(); if (!we) return;
+  var d = designId ? getStructDesign(we, designId) : null;
+  if (designId && !d) return;
+  if (structStamp && structStamp.designId === designId) { stopStructStamp(); return; } // the button toggles
+  cancelAllDrawModes();
+  structStamp = {designId: designId, weId: activeWEId, family: d ? structFamilyOf(d.structType) : 'channel'};
+  document.getElementById('mapwrap').classList.add('drawing');
+  setMapHint(structStampHint(d));
+  renderWizardStep();
+}
+function stopStructStamp() {
+  if (!structStamp) return;
+  structStamp = null;
+  document.getElementById('mapwrap').classList.remove('drawing');
+  setMapHint('');
+  if (wizardMode) renderWizardStep();
+}
+function stampStructAt(latlng) {
+  var we = getWE(structStamp.weId); if (!we) { stopStructStamp(); return; }
+  var oneOff = !structStamp.designId, d = oneOff ? null : getStructDesign(we, structStamp.designId);
+  if (!oneOff && !d) { stopStructStamp(); return; }
+  if (!isPtInsidePerimeter(we, latlng)) { setMapHint('That’s outside your project boundary. ' + structStampHint(d)); return; }
+  var family = structStamp.family, near = null;
+  if (family !== 'fp') {
+    near = nearestReachTo(we, latlng);
+    if (!near) { setMapHint('Draw a reach first. In-channel structures go on a reach.'); return; }
+    if (near.d > structReachLimitM(near.pc)) {
+      setMapHint('That’s ' + Math.round(near.d) + ' m from the nearest reach. Click closer to a channel. ' + structStampHint(d));
+      return;
+    }
+  }
+  var s = addStructAt(we, family, d, latlng, near && near.pc);
+  if (oneOff) { stopStructStamp(); return; }
+  // placeStructPoint ends point mode; stamping carries on.
+  document.getElementById('mapwrap').classList.add('drawing');
+  setMapHint((s && near ? 'Added ' + gisEscSafe(d.name) + ' to <b>' + gisEscSafe(near.pc.name) + '</b>. ' : '') + structStampHint(d));
+}
+
+// Export: the design a structure came from ("—" for none).
+function structDesignCell(we, s) {
+  var d = s.designId ? getStructDesign(we, s.designId) : null;
+  return d ? gisEscSafe(d.name) + (s.custom ? ' (customised)' : '') : '—';
+}
+
+// ── Step panel pieces ──
+var STRUCT_TYPE_OPTIONS = [{label:'Channel margin', value:'cms'}, {label:'Mid channel', value:'mcs'}, {label:'Channel spanning', value:'css'}];
+function wzNumField(label, value, onchange) {
+  return '<esa-text-field class="wz-struct-num" type="number" min="0" inputmode="numeric" size="sm" label="' + label + '" value="' + (+value || 0) + '" onchange="' + onchange + '"></esa-text-field>';
+}
+// The designs list, with its Place buttons. pc: the reach being shown (for counts).
+function wzStructDesignsHtml(we, family, pc) {
+  var ds = structDesigns(we, family), h = '';
+  h += '<div class="wz-struct-section">';
+  h += '<div class="wz-struct-section-title">Structure designs</div>';
+  if (!ds.length) h += '<div class="wz-struct-hint">Add each structure design in your plan once, with how many large and small pieces it uses. Then place it on the map as many times as you need.</div>';
+  ds.forEach(function(d){
+    var all = structsOfDesign(we, d.id);
+    var stamping = structStamp && structStamp.designId === d.id;
+    h += '<div class="wz-struct-card' + (stamping ? ' is-stamping' : '') + '">';
+    h += '<div class="wz-struct-card-head">';
+    h += '<esa-text-field size="sm" label="Design name" value="' + gisEscSafe(d.name) + '" onchange="updateStructDesign(\'' + d.id + '\',\'name\',this.value)"></esa-text-field>';
+    h += '<button class="wz-struct-del" title="Delete design" aria-label="Delete ' + gisEscSafe(d.name) + '" onclick="deleteStructDesign(\'' + d.id + '\')">&#10005;</button>';
+    h += '</div>';
+    if (family !== 'fp') h += '<esa-select class="wz-design-type-sel" size="sm" label="Type" data-design-id="' + d.id + '" onchange="updateStructDesign(\'' + d.id + '\',\'structType\',this.value)"></esa-select>';
+    h += '<div class="wz-struct-nums">';
+    h += wzNumField('Large pieces (&gt;12&quot;)', d.large, 'updateStructDesign(\'' + d.id + '\',\'large\',this.value)');
+    h += wzNumField('Small pieces (&lt;12&quot;)', d.small, 'updateStructDesign(\'' + d.id + '\',\'small\',this.value)');
+    h += '</div>';
+    h += '<div class="wz-struct-place">';
+    h += '<button class="pm-draw-btn' + (stamping ? ' active' : '') + '" onclick="startStructStamp(\'' + d.id + '\')">' + (stamping ? '&#10003; Done placing' : '&#9679; Place on map') + '</button>';
+    h += '<span class="wz-struct-count">' + all.length + ' placed</span>';
+    h += '</div></div>';
+  });
+  h += '<button class="pm-draw-btn secondary" onclick="addStructDesign(\'' + family + '\')">&#43; Add design</button>';
+  h += '</div>';
+  return h;
+}
+// Placed structures whose count fields were opened with "Change counts".
+var wzStructCountsOpen = {};
+var wzStructMoveOpen = {}; // rows whose Reach select was opened with "Move to another reach"
+function openStructCounts(id) { wzStructCountsOpen[id] = true; renderWizardStep(); }
+// One placed structure's row.
+// In-channel row handlers run on the structure's own reach (the step covers all of them).
+function focusStructReach(id) {
+  var we = getActiveWE(), e = we && findStructEntry(we, id);
+  if (e && e.pc) we.activePCId = e.pc.id;
+}
+// Moves an in-channel structure to another reach (the row's Reach select).
+function moveStructToReach(id, pcId) {
+  var we = getActiveWE(), e = we && findStructEntry(we, id); if (!e || !e.pc) return;
+  var to = (we.primaryChannels || []).filter(function(p){ return p.id === pcId; })[0];
+  if (!to || to === e.pc) return;
+  var from = e.pc, s = e.s, t = s.structType || 'cms';
+  from.structs = (from.structs || []).filter(function(x){ return x !== s; });
+  from.structures[t] = (from.structures[t] || []).filter(function(x){ return x !== s; });
+  if (!to.structs) to.structs = [];
+  to.structs.push(s);
+  if (!to.structures[t]) to.structures[t] = [];
+  to.structures[t].push(s);
+  delete wzStructMoveOpen[id];
+  renumberChannelStructs(we);
+  updateLogTotals();
+  wizardRefreshIfActive();
+}
+function wzPlacedStructHtml(we, family, s, num) {
+  var d = s.designId ? getStructDesign(we, s.designId) : null;
+  var on = family === 'fp' ? '' : 'focusStructReach(\'' + s.id + '\');';
+  var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
+  var t = s.structType || (family === 'fp' ? 'fps' : 'cms');
+  var del = family === 'fp' ? 'wizardDelFPStructure(\'' + s.id + '\')' : on + 'wizardDelStructure(\'' + t + '\',\'' + s.id + '\')';
+  var h = '<div class="wz-struct-card">';
+  h += '<div class="wz-struct-card-head">';
+  h += '<span class="wz-struct-num-badge" style="background:' + STRUCT_COLOR[t] + '">' + num + '</span>';
+  h += '<esa-select class="wz-struct-design-sel" size="sm" label="Design" data-struct-id="' + s.id + '" data-family="' + family + '" onchange="setStructDesign(\'' + s.id + '\',this.value)"></esa-select>';
+  h += '<button class="wz-struct-del" title="Delete structure" aria-label="Delete structure ' + num + '" onclick="' + del + '">&#10005;</button>';
+  h += '</div>';
+  if (!d) {
+    if (family !== 'fp') h += '<esa-select class="wz-struct-type-sel" size="sm" label="Type" data-struct-id="' + s.id + '" onchange="' + on + 'changeStructType(null,\'' + s.id + '\',this.value)"></esa-select>';
+    h += '<esa-text-field size="sm" label="Description" placeholder="e.g. Single-key LWD jam" value="' + gisEscSafe(s.desc || '') + '" onchange="' + on + (family === 'fp' ? 'updateFPStructure' : 'updateStructFlat') + '(\'' + s.id + '\',\'desc\',this.value)"></esa-text-field>';
+  }
+  // A structure that matches its design is one line; its counts open on request.
+  if (d && !s.custom && !wzStructCountsOpen[s.id]) {
+    h += '<div class="wz-struct-place"><span class="wz-struct-count">' + s.large + ' large, ' + s.small + ' small</span>'
+       + '<a href="#" class="wz-struct-link" onclick="event.preventDefault();openStructCounts(\'' + s.id + '\')">Change counts</a></div>';
+  } else {
+    h += '<div class="wz-struct-nums">';
+    h += wzNumField('Large pieces (&gt;12&quot;)', s.large, 'setStructCount(\'' + s.id + '\',\'large\',this.value)');
+    h += wzNumField('Small pieces (&lt;12&quot;)', s.small, 'setStructCount(\'' + s.id + '\',\'small\',this.value)');
+    h += '</div>';
+  }
+  if (d && s.custom) h += '<div class="wz-struct-hint">Counts changed from ' + gisEscSafe(d.name) + ' (' + d.large + ' large, ' + d.small + ' small). <a href="#" onclick="event.preventDefault();resetStructToDesign(\'' + s.id + '\')">Reset to design</a></div>';
+  // Wrong reach (two reaches close together)? Move it; the select opens on request.
+  if (family !== 'fp' && drawnReaches(we).length > 1) {
+    if (wzStructMoveOpen[s.id]) h += '<esa-select class="wz-struct-reach-sel" size="sm" label="Reach" data-struct-id="' + s.id + '" onchange="moveStructToReach(\'' + s.id + '\',this.value)"></esa-select>';
+    else h += '<a href="#" class="wz-struct-link" onclick="event.preventDefault();wzStructMoveOpen[\'' + s.id + '\']=true;renderWizardStep()">Move to another reach</a>';
+  }
+  if (!s.latlng) h += '<button class="pm-draw-btn' + (isWaiting ? ' active' : '') + '" onclick="' + on + 'startStructPoint(\'' + t + '\',\'' + s.id + '\')">&#9679; ' + (isWaiting ? 'Click map to place…' : 'Place on map') + '</button>';
+  h += '</div>';
+  return h;
+}
+// Totals, with a line per design.
+function wzStructTotalsHtml(we, structs) {
+  if (!structs.length) return '';
+  var tL = 0, tS = 0, by = {}, order = [];
+  structs.forEach(function(s){
+    tL += (+s.large || 0); tS += (+s.small || 0);
+    var d = s.designId ? getStructDesign(we, s.designId) : null, k = d ? d.id : '';
+    if (!by[k]) { by[k] = {name: d ? d.name : 'No design', n:0, l:0, sm:0}; order.push(k); }
+    by[k].n++; by[k].l += (+s.large || 0); by[k].sm += (+s.small || 0);
+  });
+  var h = '<div class="wz-struct-totals">';
+  order.sort(function(a, b){ return (a === '') - (b === ''); }).forEach(function(k){
+    var g = by[k];
+    h += '<div class="wz-metric-row"><span class="wz-metric-label">' + gisEscSafe(g.name) + ' × ' + g.n + '</span><span class="wz-metric-val">' + g.l + ' large, ' + g.sm + ' small</span></div>';
+  });
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span class="wz-metric-val">' + tL + '</span></div>';
+  h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span class="wz-metric-val">' + tS + '</span></div>';
+  h += '</div>';
+  return h;
+}
+// After the step renders: options for the type and design dropdowns.
+function wireStructSelects(we, bodyPanel) {
+  bodyPanel.querySelectorAll('esa-select.wz-design-type-sel').forEach(function(sel){
+    var d = getStructDesign(we, sel.dataset.designId);
+    sel.options = STRUCT_TYPE_OPTIONS; sel.value = (d && d.structType) || 'cms';
+  });
+  bodyPanel.querySelectorAll('esa-select.wz-struct-design-sel').forEach(function(sel){
+    var e = findStructEntry(we, sel.dataset.structId);
+    sel.options = structDesigns(we, sel.dataset.family).map(function(d){ return {label: d.name + (e && e.s.designId === d.id && e.s.custom ? ' (customised)' : ''), value: d.id}; })
+      .concat([{label: 'No design', value: ''}]);
+    sel.value = (e && e.s.designId) || '';
+  });
+  bodyPanel.querySelectorAll('esa-select.wz-struct-reach-sel').forEach(function(sel){
+    var e = findStructEntry(we, sel.dataset.structId);
+    sel.options = drawnReaches(we).map(function(p){ return {label: p.name, value: p.id}; });
+    sel.value = (e && e.pc && e.pc.id) || '';
+  });
 }
 
 // ── Structures ────────────────────────────────────────────────────────────
@@ -4448,7 +4989,7 @@ function updateStructFlat(id, field, val) {
   var s = pc.structs.filter(function(x){return x.id===id;})[0]; if (!s) return;
   s[field] = val;
   if (s.marker) {
-    var num = pc.structs.indexOf(s) + 1;
+    var num = channelStructList(we).indexOf(s) + 1;
     if (field === 'desc') {
       s.marker.setTooltipContent(STRUCT_LABEL[s.structType||'cms']+' '+num+(val?' – '+val:''));
     }
@@ -4488,7 +5029,7 @@ function changeStructType(oldType, id, newType) {
   // Update marker color and tooltip with new desc
   if (s.marker) {
     var col = STRUCT_COLOR[newType];
-    var num = pc.structs ? pc.structs.indexOf(s) + 1 : 1;
+    var num = channelStructList(we).indexOf(s) + 1 || 1;
     s.marker.setIcon(buildStructIcon(num, col, s.large));
     s.marker.setTooltipContent(STRUCT_LABEL[newType]+' '+num+(s.desc?' – '+s.desc:''));
   }
@@ -4543,7 +5084,7 @@ function updateStructure(type,id,field,val) {
   s[field]=val;
   if(s.marker){
     var t2=s.structType||type;
-    var num2=(pc.structs&&pc.structs.indexOf(s)>=0)?pc.structs.indexOf(s)+1:globalStructNum(we,t2,id);
+    var num2=channelStructList(we).indexOf(s)+1||globalStructNum(we,t2,id);
     if(field==='desc'){
       s.marker.setTooltipContent(STRUCT_LABEL[t2]+' '+num2+(val?' – '+val:''));
     }
@@ -4584,9 +5125,6 @@ function updateLogTotals() {
   ['fps','scs'].forEach(function(t){we.structures[t].forEach(function(s){tL+=+s.large||0;tS+=+s.small||0;});});
   var cl=document.getElementById('calc-large-logs');if(cl)cl.textContent=tL||'—';
   var cs=document.getElementById('calc-small-logs');if(cs)cs.textContent=tS||'—';
-  // Also update wizard totals if visible
-  var wl=document.getElementById('wz-struct-total-l');if(wl)wl.textContent=tL;
-  var ws=document.getElementById('wz-struct-total-s');if(ws)ws.textContent=tS;
 }
 
 // Client-requested: scale each wood-structure dot by its own # large pieces
@@ -4642,7 +5180,7 @@ function placeStructPoint(latlng) {
     num = we.fpStructs.indexOf(s) + 1;
     if (num <= 0) num = owner.structures[type].indexOf(s) + 1;
   } else {
-    num = (owner.structs && owner.structs.indexOf(s) >= 0) ? owner.structs.indexOf(s) + 1 : globalStructNum(we,type,id);
+    num = channelStructList(we).indexOf(s) + 1 || globalStructNum(we,type,id);
   }
   var icon=buildStructIcon(num, col, s.large);
   s.marker=L.marker(latlng,{icon:icon}).bindTooltip(STRUCT_LABEL[type]+' '+num+(s.desc?' – '+s.desc:'')).addTo(map);
@@ -5747,6 +6285,45 @@ function cancelPPChuSplit() {
 // chuPerpendicularLine() there's no "prefer the primary channel" branch — pools
 // identified here are always pre-project, so they always cut against the
 // pre-project reach/width/area.
+// Where a pool/riffle cut meets the reach, and the direction across it. The cut is
+// perpendicular to the reach, but near a bend the "nearest segment" flips between
+// the two sides of the corner, and a cut square to one side runs lengthways down
+// the other (a pool sliced diagonally along the channel). So within blendM of a
+// vertex the direction turns smoothly towards the next segment, reaching the
+// corner's bisector (inner corner to outer corner) at the vertex itself.
+// Distances are in metres, so longitude isn't overweighted when picking the segment.
+function reachCutFrame(reachPts, latlng, blendM) {
+  if (!reachPts || reachPts.length < 2) return null;
+  var R = 111320, cosLat = Math.cos(latlng.lat * Math.PI / 180);
+  function xy(p) { return {x: p.lng * cosLat * R, y: p.lat * R}; }
+  var P = xy(latlng), pts = reachPts.map(xy);
+  var best = null;
+  for (var i = 0; i < pts.length - 1; i++) {
+    var a = pts[i], b = pts[i+1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy;
+    if (l2 < 1e-9) continue;
+    var t = Math.max(0, Math.min(1, ((P.x - a.x) * dx + (P.y - a.y) * dy) / l2));
+    var qx = a.x + t * dx, qy = a.y + t * dy, d = Math.hypot(P.x - qx, P.y - qy);
+    if (!best || d < best.d) best = {d: d, i: i, t: t, x: qx, y: qy, len: Math.sqrt(l2)};
+  }
+  if (!best) return null;
+  function dir(k) {
+    var a = pts[k], b = pts[k+1], l = Math.hypot(b.x - a.x, b.y - a.y);
+    return l < 1e-9 ? null : {x: (b.x - a.x) / l, y: (b.y - a.y) / l};
+  }
+  var u = dir(best.i), ds = best.t * best.len, de = (1 - best.t) * best.len, nb = null, w = 0;
+  if (blendM > 0 && ds < blendM && best.i > 0) { nb = dir(best.i - 1); w = 0.5 * (1 - ds / blendM); }
+  else if (blendM > 0 && de < blendM && best.i < pts.length - 2) { nb = dir(best.i + 1); w = 0.5 * (1 - de / blendM); }
+  if (nb) {
+    var bx = (1 - w) * u.x + w * nb.x, by = (1 - w) * u.y + w * nb.y, bl = Math.hypot(bx, by);
+    if (bl > 1e-6) u = {x: bx / bl, y: by / bl}; // a full U-turn has no bisector: keep the segment's own
+  }
+  return {
+    snapped: L.latLng(best.y / R, best.x / (cosLat * R)),
+    // unit perpendicular, as degrees per metre-ish step (same convention as before)
+    perpLat: u.x, perpLng: -u.y / cosLat
+  };
+}
+
 function ppChuPerpendicularLine(latlng, we) {
   var reachLayer = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
   if (!reachLayer) return null;
@@ -5754,26 +6331,9 @@ function ppChuPerpendicularLine(latlng, we) {
   if (reachPts.length && Array.isArray(reachPts[0])) reachPts = reachPts[0];
   if (reachPts.length < 2) return null;
 
-  var bestDist = Infinity, bestA = null, bestB = null;
-  for (var i = 0; i < reachPts.length - 1; i++) {
-    var a = reachPts[i], b = reachPts[i+1];
-    var near = nearestOnSegment(latlng, a, b);
-    var d = Math.sqrt(Math.pow(latlng.lat-near.lat,2)+Math.pow(latlng.lng-near.lng,2));
-    if (d < bestDist) { bestDist = d; bestA = a; bestB = b; }
-  }
-  if (!bestA) return null;
-
-  var snapped = nearestOnSegment(latlng, bestA, bestB);
-
-  var toRad = function(x){return x*Math.PI/180;};
-  var midLat = (bestA.lat + bestB.lat) / 2;
-  var cosLat = Math.cos(toRad(midLat));
-  var dLat = bestB.lat - bestA.lat;
-  var dLng = (bestB.lng - bestA.lng) * cosLat;
-  var len = Math.sqrt(dLat*dLat + dLng*dLng);
-  if (len < 1e-10) return null;
-  var perpLat = -dLng / len;
-  var perpLng =  dLat / len / cosLat;
+  var frame = reachCutFrame(reachPts, latlng, ppMultiAvgM(we, 'ch_width') || 15);
+  if (!frame) return null;
+  var snapped = frame.snapped, perpLat = frame.perpLat, perpLng = frame.perpLng;
 
   var chAvgWidthM = ppMultiAvgM(we, 'ch_width');
   var chD2 = we.ppData['area_ch'];
@@ -5818,6 +6378,23 @@ function ppChuMapDbl(latlng) {
   // No-op for single-click mode — dblclick handled by click
 }
 
+// Pool mode: the first cut's points — the vertices its two pieces share.
+function sharedCutPts(a, b) {
+  var key = function(p){ return p.lat.toFixed(10) + ',' + p.lng.toFixed(10); };
+  var inB = {}; b.forEach(function(p){ inB[key(p)] = 1; });
+  return a.filter(function(p){ return inB[key(p)]; });
+}
+// The pool is the piece between the two cuts: of the two pieces the second cut
+// made, the one still touching the first cut. (It used to be picked by which piece
+// sat higher or further west, which flipped on a bending reach — on a V-shaped
+// reach the rest of the channel became the pool.) Null if neither touches it.
+function poolPieceAfterSecondCut(newUnits, cut1) {
+  if (!cut1 || !cut1.length) return null;
+  var counts = newUnits.map(function(u){ return sharedCutPts(u.pts, cut1).length; });
+  if (counts[0] === counts[1]) return null;
+  return counts[0] > counts[1] ? newUnits[0] : newUnits[1];
+}
+
 function commitPPChuSplit(we, line) {
   cancelPPChuSplit();
   if (!line || line.length < 2) return;
@@ -5851,11 +6428,10 @@ function commitPPChuSplit(we, line) {
   }
 
   var extLine = extendLine(line);
-  var splitIdx = -1, splitResult = null;
-  for (var i = 0; i < we.ppChuUnits.length; i++) {
-    var res = splitPolyWithLine(we.ppChuUnits[i].pts, extLine);
-    if (res) { splitIdx = i; splitResult = res; break; }
-  }
+  // The cut's middle is where it meets the reach: the unit to split is the one there.
+  var center = L.latLng((line[0].lat + line[line.length-1].lat) / 2, (line[0].lng + line[line.length-1].lng) / 2);
+  var pick = pickUnitSplit(we.ppChuUnits, extLine, center);
+  var splitIdx = pick ? pick.idx : -1, splitResult = pick ? pick.res : null;
   if (splitIdx === -1) {
     setMapHint('Split line did not cross any channel unit — try extending it further.');
     setTimeout(function(){setMapHint('');}, 3000);
@@ -5890,6 +6466,7 @@ function commitPPChuSplit(we, line) {
     if (ppChuPoolPhase === 1) {
       ppChuPendingPoolUpId   = newUnits[0].id;
       ppChuPendingPoolDownId = newUnits[1].id;
+      ppChuPoolCut1 = sharedCutPts(newUnits[0].pts, newUnits[1].pts);
       ppChuPoolPhase = 2;
       ppChuDrawing = true; ppChuDrawPts = [];
       document.getElementById('mapwrap').classList.add('drawing');
@@ -5897,12 +6474,12 @@ function commitPPChuSplit(we, line) {
       renderPPChuUnits(we); wizardRefreshIfActive();
       return;
     } else if (ppChuPoolPhase === 2) {
-      if (splitUnitId === ppChuPendingPoolDownId) {
-        newUnits[0].type = 'pool';
-      } else if (splitUnitId === ppChuPendingPoolUpId) {
-        newUnits[1].type = 'pool';
-      }
-      ppChuPoolMode = false; ppChuPoolPhase = 0; ppChuPendingPoolUpId = null; ppChuPendingPoolDownId = null;
+      var ppPool = (splitUnitId === ppChuPendingPoolDownId || splitUnitId === ppChuPendingPoolUpId)
+        ? poolPieceAfterSecondCut(newUnits, ppChuPoolCut1) : null;
+      if (ppPool) ppPool.type = 'pool';
+      else if (splitUnitId === ppChuPendingPoolDownId) newUnits[0].type = 'pool';
+      else if (splitUnitId === ppChuPendingPoolUpId) newUnits[1].type = 'pool';
+      ppChuPoolMode = false; ppChuPoolPhase = 0; ppChuPendingPoolUpId = null; ppChuPendingPoolDownId = null; ppChuPoolCut1 = null;
     }
   }
   renderPPChuUnits(we);
@@ -5951,25 +6528,111 @@ function renderPPChuUnits(we) {
       if (labelsVisible && ppLayersVisible) u.labelMarker.addTo(map);
     }
   });
+  enforceCHULabels(we);
 }
 
 // ── Secondary Channels ────────────────────────────────────────────────────
+var GRAVEL_COLOR = '#525252'; // overwritten by rebuildMapPalettes() (MAP_COLOR_ROLES.gravel)
 var SC_COLOR = '#2a6a9c'; // overwritten by rebuildMapPalettes() (see MAP_COLOR_ROLES.secondaryChannel)
 
-function startSCReachDraw() {
-  var we = getActiveWE(); if (!we) return;
-  if (!we.scReaches) we.scReaches = [];
-  startSOWDraw('sc-reach-new', 'line', 'Secondary channel '+(we.scReaches.length+1));
-}
+// ── Designed reaches (the Draw reaches step) ──────────────────────────────
+// Every reach is an entry in we.primaryChannels with kind 'primary' or
+// 'secondary'. Drawing goes through the normal 'pc-reach' SOW draw on whichever
+// reach is active, so each reach keeps its own line, width, pools and the rest.
 
-function deleteSCReach(id) {
+// Adds an empty reach of `kind` and makes it active. Doesn't start drawing.
+function addReachSlot(kind) {
+  var we = getActiveWE(); if (!we) return null;
+  var pc = newPrimaryChannel((we.primaryChannels || []).length + 1, kind);
+  we.primaryChannels.push(pc);
+  renumberChannels(we);
+  we.activePCId = pc.id;
+  return pc;
+}
+function addReach(kind) {
+  var pc = addReachSlot(kind); if (!pc) return;
+  startReachDraw(pc.id);
+}
+function startReachDraw(pcId) {
   var we = getActiveWE(); if (!we) return;
-  if (!we.scReaches) return;
-  var r = we.scReaches.filter(function(r){return r.id===id;})[0];
-  if (r) { if(r.layer) map.removeLayer(r.layer); if(r.bufferLayer) map.removeLayer(r.bufferLayer); }
-  we.scReaches = we.scReaches.filter(function(r){return r.id!==id;});
-  updateSCBuffers(we);
+  we.activePCId = pcId;
+  var pc = getActivePC(we); if (!pc) return;
+  startSOWDraw('pc-reach', 'line', pc.name);
+  if (wizardMode) renderWizardStep();
+}
+function selectReach(pcId, noZoom) {
+  var we = getActiveWE(); if (!we) return;
+  we.activePCId = pcId;
+  var pc = getActivePC(we);
+  if (!noZoom && channelDrawn(pc)) map.fitBounds(pc.sowLayers['pc-reach'].layer.getBounds(), {padding:[60,60], maxZoom:map.getZoom()});
+  if (wizardMode) renderWizardStep();
+}
+function setReachKind(pcId, kind) {
+  var we = getActiveWE(); if (!we) return;
+  var pc = (we.primaryChannels || []).filter(function(c){ return c.id === pcId; })[0];
+  if (!pc || channelKind(pc) === kind) return;
+  pc.kind = kind === 'secondary' ? 'secondary' : 'primary';
+  renumberChannels(we);
+  repaintAllMapColors(); // colors are per kind, and renumbering can shift every reach's slot
+}
+// Same choices as the pre-project Substrate step.
+var SUBSTRATE_OPTIONS = ['Silt', 'Sand', 'Gravel', 'Cobble', 'Boulders', 'Bedrock'];
+function setReachSubstrate(pcId, val) {
+  var we = getActiveWE(); if (!we) return;
+  var pc = (we.primaryChannels || []).filter(function(c){ return c.id === pcId; })[0];
+  if (!pc) return;
+  pc.substrate = val || null;
   if (wizardMode) wizardRefreshIfActive();
+}
+function setReachFlowType(pcId, val) {
+  var we = getActiveWE(); if (!we) return;
+  var pc = (we.primaryChannels || []).filter(function(c){ return c.id === pcId; })[0];
+  if (!pc) return;
+  pc.flowType = val || null;
+  if (wizardMode) wizardRefreshIfActive();
+}
+// Every map layer a reach owns: its line, area, width lines, pools, gravel,
+// structures and designed floodplain.
+function reachLayers(pc) {
+  var out = [];
+  function add(l){ if (l) out.push(l); }
+  Object.keys(pc.sowLayers || {}).forEach(function(k){
+    var sl = pc.sowLayers[k]; if (!sl) return;
+    add(sl.layer); add(sl._labelMarker); (sl._arrowMarkers || []).forEach(add);
+  });
+  Object.keys(pc.ppData || {}).forEach(function(k){
+    var d = pc.ppData[k]; if (!d) return;
+    add(d.layer); add(d.labelMarker);
+    (d.lines || []).forEach(function(l){ if (l) add(l.layer); });
+  });
+  (pc.chuUnits || []).forEach(function(u){ add(u.layer); add(u.labelMarker); });
+  (pc.gravelPlacements || []).forEach(function(p){ add(p.marker); });
+  Object.keys(pc.structures || {}).forEach(function(t){ (pc.structures[t] || []).forEach(function(s){ add(s.marker); }); });
+  (pc.structs || []).forEach(function(s){ add(s.marker); });
+  return out;
+}
+function removeReach(pcId) {
+  var we = getActiveWE(); if (!we) return;
+  var pc = (we.primaryChannels || []).filter(function(c){ return c.id === pcId; })[0];
+  if (!pc) return;
+  if (channelDrawn(pc) && !confirm('Remove ' + pc.name + '? Its width, pools, gravel, structures and designed floodplain are removed too.')) return;
+  if (sowDrawing && we.activePCId === pcId) cancelSOWDraw();
+  reachLayers(pc).forEach(function(l){ if (map.hasLayer(l)) map.removeLayer(l); });
+  we.primaryChannels = we.primaryChannels.filter(function(c){ return c.id !== pcId; });
+  // Always keep one reach slot, so the step has something to draw into.
+  if (!we.primaryChannels.length) we.primaryChannels.push(newPrimaryChannel(1, 'primary'));
+  renumberChannels(we);
+  we.activePCId = we.primaryChannels[0].id;
+  repaintAllMapColors();
+  renderLegend();
+  if (wizardMode) renderWizardStep();
+}
+// Valley length (m) between a reach's ends, for sinuosity.
+function reachValleyM(pc) {
+  if (!channelDrawn(pc)) return 0;
+  var pts = pc.sowLayers['pc-reach'].layer.getLatLngs();
+  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
+  return (pts && pts.length >= 2) ? pts[0].distanceTo(pts[pts.length - 1]) : 0;
 }
 
 function setPCBankHeight(val) {
@@ -6036,7 +6699,7 @@ function wizardDelGravelPlacement(placementId) {
 
 // Deleting a placement shifts the rest down one — keep map badges matching the list.
 function renumberGravelPlacements(we) {
-  var col = pcChannelColor(we, we.activePCId);
+  var col = GRAVEL_COLOR;
   getActivePC(we).gravelPlacements.forEach(function(p, i) {
     if (p.marker) p.marker.setIcon(fpMultiLabelIcon(i+1, col));
   });
@@ -6087,56 +6750,10 @@ function placeGravelPoint(latlng) {
   if (p.marker) map.removeLayer(p.marker);
   var num = getActivePC(we).gravelPlacements.indexOf(p) + 1;
   var gravelTip = we.primaryChannels.length > 1 ? 'Gravel placement ' + num + ' (' + getActivePC(we).name + ')' : 'Gravel placement ' + num;
-  p.marker = L.marker(latlng, {icon: fpMultiLabelIcon(num, pcChannelColor(we, we.activePCId)), interactive:false})
+  p.marker = L.marker(latlng, {icon: fpMultiLabelIcon(num, GRAVEL_COLOR), interactive:false})
     .bindTooltip(gravelTip).addTo(map);
   p.latlng = latlng;
   if (wizardMode) wizardRefreshIfActive();
-}
-
-function setSCReachFlowType(id, val) {
-  var we = getActiveWE(); if (!we) return;
-  var r = we.scReaches && we.scReaches.filter(function(r){return r.id===id;})[0];
-  if (!r) return;
-  r.flowType = val || null;
-  if (wizardMode) wizardRefreshIfActive();
-}
-
-function setSCReachWidth(id, val) {
-  var we = getActiveWE(); if (!we) return;
-  var r = we.scReaches && we.scReaches.filter(function(r){return r.id===id;})[0];
-  if (!r) return;
-  var n = parseFloat(val);
-  r.width = (n > 0) ? n : null;
-  updateSCBuffer(we, r);
-  if (wizardMode) wizardRefreshIfActive();
-}
-
-function setSCWood(field, val) {
-  var we = getActiveWE(); if (!we) return;
-  if (!we.inputVals) we.inputVals = {};
-  var n = parseInt(val) || 0;
-  we.inputVals[field] = n;
-  if (wizardMode) wizardRefreshIfActive();
-}
-
-function updateSCBuffer(we, r) {
-  if (!r || !r.layer) return;
-  if (r.bufferLayer) { map.removeLayer(r.bufferLayer); r.bufferLayer = null; }
-  if (!r.width) return;
-  var halfWM = (r.width / 3.28084) / 2;
-  var pts = r.layer.getLatLngs();
-  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
-  pts = extendReachPts(pts);
-  var ring = buildBufferPoly(pts, halfWM);
-  if (!ring) return;
-  r.bufferLayer = L.polygon(ring, {
-    color:SC_COLOR, fillColor:SC_COLOR, fillOpacity:0.15, weight:1.5, dashArray:'6,4', interactive:true
-  }).bindTooltip('Secondary channel (estimated)').addTo(map);
-}
-
-function updateSCBuffers(we) {
-  if (!we || !we.scReaches) return;
-  we.scReaches.forEach(function(r){ updateSCBuffer(we, r); });
 }
 
 function startCHUPoolDraw() {
@@ -6187,29 +6804,10 @@ function chuPerpendicularLine(latlng, we) {
   if (reachPts.length && Array.isArray(reachPts[0])) reachPts = reachPts[0];
   if (reachPts.length < 2) return null;
 
-  // Find nearest reach segment
-  var bestDist = Infinity, bestA = null, bestB = null;
-  for (var i = 0; i < reachPts.length - 1; i++) {
-    var a = reachPts[i], b = reachPts[i+1];
-    var near = nearestOnSegment(latlng, a, b);
-    var d = Math.sqrt(Math.pow(latlng.lat-near.lat,2)+Math.pow(latlng.lng-near.lng,2));
-    if (d < bestDist) { bestDist = d; bestA = a; bestB = b; }
-  }
-  if (!bestA) return null;
-
-  // Snap to the nearest point on the reach segment
-  var snapped = nearestOnSegment(latlng, bestA, bestB);
-
-  // Perpendicular direction in lat/lng space (corrected for longitude scaling)
-  var toRad = function(x){return x*Math.PI/180;};
-  var midLat = (bestA.lat + bestB.lat) / 2;
-  var cosLat = Math.cos(toRad(midLat));
-  var dLat = bestB.lat - bestA.lat;
-  var dLng = (bestB.lng - bestA.lng) * cosLat;
-  var len = Math.sqrt(dLat*dLat + dLng*dLng);
-  if (len < 1e-10) return null;
-  var perpLat = -dLng / len;
-  var perpLng =  dLat / len / cosLat;
+  var blendW = (getActivePC(we).inputVals['pc-width'] > 0) ? getActivePC(we).inputVals['pc-width'] / 3.28084 : ppMultiAvgM(we, 'ch_width');
+  var frame = reachCutFrame(reachPts, latlng, blendW || 15);
+  if (!frame) return null;
+  var snapped = frame.snapped, perpLat = frame.perpLat, perpLng = frame.perpLng;
 
   // Extension: use primary channel width if available, else pre-project ch_width
   var chAvgWidthM = (getActivePC(we).inputVals['pc-width'] > 0)
@@ -6287,7 +6885,12 @@ function nearestOnSegment(p, a, b) {
 }
 
 // Core polygon split algorithm
-function splitPolyWithLine(poly, line) {
+// Splits poly in two along line. With center (a point on the line), the cut uses
+// the two boundary crossings nearest to it, one on each side — on a winding
+// channel a long cut line also crosses the channel at other bends, and pairing the
+// outermost crossings cut lengthways along the channel (thin strips, huge
+// leftovers). Without center, the first and last crossings around the ring.
+function splitPolyWithLine(poly, line, center) {
   function segIntersect(p1, p2, p3, p4) {
     var d1 = {lat: p2.lat-p1.lat, lng: p2.lng-p1.lng};
     var d2 = {lat: p4.lat-p3.lat, lng: p4.lng-p3.lng};
@@ -6310,6 +6913,26 @@ function splitPolyWithLine(poly, line) {
   if (ixs.length < 2) return null;
   ixs.sort(function(a,b){ return a.edgeIdx !== b.edgeIdx ? a.edgeIdx - b.edgeIdx : a.t - b.t; });
   var A = ixs[0], B = ixs[ixs.length-1];
+  if (center) {
+    // Position of each crossing along the (straight) line, relative to center.
+    var dir = {lat: line[line.length-1].lat - line[0].lat, lng: line[line.length-1].lng - line[0].lng};
+    var before = null, after = null;
+    ixs.forEach(function(ix){
+      ix.s = (ix.lat - center.lat) * dir.lat + (ix.lng - center.lng) * dir.lng;
+      if (ix.s < 0 && (!before || ix.s > before.s)) before = ix;
+      if (ix.s > 0 && (!after || ix.s < after.s)) after = ix;
+    });
+    if (!before || !after) return null;
+    A = before; B = after;
+    // The ring walk below goes A -> B forward; keep A first in ring order.
+    if (A.edgeIdx > B.edgeIdx || (A.edgeIdx === B.edgeIdx && A.t > B.t)) { var tmp = A; A = B; B = tmp; }
+    if (A.lineSegIdx > B.lineSegIdx) {
+      // Chord vertices are taken from A's segment forward; the line runs the other
+      // way here, so cut straight between the two crossings.
+      var chordAB = [L.latLng(A.lat, A.lng), L.latLng(B.lat, B.lng)];
+      return splitRingAt(poly, A, B, chordAB);
+    }
+  }
   // chord from A to B (including interior line vertices)
   var chord = [L.latLng(A.lat, A.lng)];
   for (var ls2 = A.lineSegIdx+1; ls2 <= B.lineSegIdx; ls2++) chord.push(L.latLng(line[ls2].lat, line[ls2].lng));
@@ -6332,6 +6955,54 @@ function splitPolyWithLine(poly, line) {
   p2.push(L.latLng(A.lat, A.lng));
   chord.slice(1).forEach(function(p){ p2.push(p); });
   return [p1, p2];
+}
+
+// The two pieces of poly cut by chord (from crossing A to crossing B, A first in
+// ring order): A -> ring -> B -> back along the chord, and B -> ring -> A -> chord.
+function splitRingAt(poly, A, B, chord) {
+  var chordRev = chord.slice().reverse();
+  var p1 = [L.latLng(A.lat, A.lng)];
+  var idx = (A.edgeIdx+1) % poly.length, safety = 0;
+  while (idx !== (B.edgeIdx+1) % poly.length && safety++ < poly.length+2) {
+    p1.push(L.latLng(poly[idx].lat, poly[idx].lng)); idx = (idx+1) % poly.length;
+  }
+  p1.push(L.latLng(B.lat, B.lng));
+  chordRev.slice(1).forEach(function(p){ p1.push(p); });
+  var p2 = [L.latLng(B.lat, B.lng)];
+  idx = (B.edgeIdx+1) % poly.length; safety = 0;
+  while (idx !== (A.edgeIdx+1) % poly.length && safety++ < poly.length+2) {
+    p2.push(L.latLng(poly[idx].lat, poly[idx].lng)); idx = (idx+1) % poly.length;
+  }
+  p2.push(L.latLng(A.lat, A.lng));
+  chord.slice(1).forEach(function(p){ p2.push(p); });
+  return [p1, p2];
+}
+
+function latLngInRing(pt, ring) {
+  var inside = false;
+  for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    var a = ring[i], b = ring[j];
+    if ((a.lat > pt.lat) !== (b.lat > pt.lat) &&
+        pt.lng < (b.lng - a.lng) * (pt.lat - a.lat) / (b.lat - a.lat) + a.lng) inside = !inside;
+  }
+  return inside;
+}
+
+// Which pool/riffle unit a click splits: the one the click (center, where the cut
+// meets the reach) is inside, cut at the crossings nearest the click. Falls back to
+// the first unit the line crosses, for a click just outside every unit.
+function pickUnitSplit(units, extLine, center) {
+  var i, res;
+  for (i = 0; i < units.length; i++) {
+    if (!latLngInRing(center, units[i].pts)) continue;
+    res = splitPolyWithLine(units[i].pts, extLine, center);
+    if (res) return {idx: i, res: res};
+  }
+  for (i = 0; i < units.length; i++) {
+    res = splitPolyWithLine(units[i].pts, extLine);
+    if (res) return {idx: i, res: res};
+  }
+  return null;
 }
 
 function commitCHUSplit(we, line) {
@@ -6368,12 +7039,10 @@ function commitCHUSplit(we, line) {
   }
 
   var extLine = extendLine(line);
-  // find unit whose polygon the line intersects
-  var splitIdx = -1, splitResult = null;
-  for (var i = 0; i < getActivePC(we).chuUnits.length; i++) {
-    var res = splitPolyWithLine(getActivePC(we).chuUnits[i].pts, extLine);
-    if (res) { splitIdx = i; splitResult = res; break; }
-  }
+  // The cut's middle is where it meets the reach: the unit to split is the one there.
+  var center = L.latLng((line[0].lat + line[line.length-1].lat) / 2, (line[0].lng + line[line.length-1].lng) / 2);
+  var pick = pickUnitSplit(getActivePC(we).chuUnits, extLine, center);
+  var splitIdx = pick ? pick.idx : -1, splitResult = pick ? pick.res : null;
   if (splitIdx === -1) {
     setMapHint('Split line did not cross any channel unit — try extending it further.'); 
     setTimeout(function(){setMapHint('');}, 3000);
@@ -6414,6 +7083,7 @@ function commitCHUSplit(we, line) {
       // First boundary drawn — store both piece IDs; user may draw second in either direction
       chuPendingPoolUpId   = newUnits[0].id;
       chuPendingPoolDownId = newUnits[1].id;
+      chuPoolCut1 = sharedCutPts(newUnits[0].pts, newUnits[1].pts);
       chuPoolPhase = 2;
       // Stay in drawing mode for second boundary
       chuDrawing = true; chuDrawPts = [];
@@ -6422,16 +7092,14 @@ function commitCHUSplit(we, line) {
       renderCHUUnits(we); wizardRefreshIfActive();
       return;
     } else if (chuPoolPhase === 2) {
-      // Second boundary splits one of the two candidates.
-      // The pool is the piece between the two split lines:
-      //   • if the downstream candidate was split → pool = upstream piece of that split (newUnits[0])
-      //   • if the upstream candidate was split   → pool = downstream piece of that split (newUnits[1])
-      if (splitUnitId === chuPendingPoolDownId) {
-        newUnits[0].type = 'pool';
-      } else if (splitUnitId === chuPendingPoolUpId) {
-        newUnits[1].type = 'pool';
-      }
-      chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null;
+      // Second boundary splits one of the two candidates. The pool is the piece
+      // between the two split lines: the one still touching the first cut.
+      var dPool = (splitUnitId === chuPendingPoolDownId || splitUnitId === chuPendingPoolUpId)
+        ? poolPieceAfterSecondCut(newUnits, chuPoolCut1) : null;
+      if (dPool) dPool.type = 'pool';
+      else if (splitUnitId === chuPendingPoolDownId) newUnits[0].type = 'pool';
+      else if (splitUnitId === chuPendingPoolUpId) newUnits[1].type = 'pool';
+      chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null; chuPoolCut1 = null;
     }
   }
   renderCHUUnits(we);
@@ -6530,6 +7198,29 @@ function chuCentroid(pts) {
   return L.latLng(bestLat, bestLng);
 }
 
+// The Pool/Riffle chips are re-added by anything that redraws them (renderCHUUnits,
+// the Labels toggle), so this re-applies their rules afterwards:
+//   - off their pool steps they stay hidden unless turned on in the legend
+//     (the 'pp-pool-labels' / 'd-pool-labels' rows);
+//   - on the design pool steps they show for the reach being worked on only —
+//     other reaches keep their shading but lose their chips, which crowd the map.
+function chuLabelsWanted(kindId, steps, stepId) {
+  if (steps.indexOf(stepId) >= 0) return true;
+  return shapeVisOverride.hasOwnProperty(kindId) ? !!shapeVisOverride[kindId] : false;
+}
+function enforceCHULabels(we) {
+  if (!we || !map || !wizardMode) return;
+  var step = currentWizardStep(); if (!step) return;
+  function hide(u) { if (u.labelMarker && map.hasLayer(u.labelMarker)) map.removeLayer(u.labelMarker); }
+  var dWant = chuLabelsWanted('d-pool-labels', ['chu_split', 'chu_details'], step.id);
+  var onPoolStep = step.id === 'chu_split' || step.id === 'chu_details';
+  (we.primaryChannels || []).forEach(function(pc){
+    if (dWant && !(onPoolStep && pc.id !== we.activePCId)) return;
+    (pc.chuUnits || []).forEach(hide);
+  });
+  if (!chuLabelsWanted('pp-pool-labels', ['pp_pools', 'pp_pool_details'], step.id)) (we.ppChuUnits || []).forEach(hide);
+}
+
 function renderCHUUnits(we) {
   var poolNum = 0, riffleNum = 0;
   getActivePC(we).chuUnits.forEach(function(u) {
@@ -6560,6 +7251,7 @@ function renderCHUUnits(we) {
       if (labelsVisible) u.labelMarker.addTo(map);
     }
   });
+  enforceCHULabels(we);
   var el = document.getElementById('chu-units-list'); if (!el) return;
   if (getActivePC(we).chuUnits.length === 0) { el.innerHTML = '<div style="font-size:11px;color:#556;font-style:italic">No splits yet — draw a split line to begin.</div>'; updateCHUSummary(we); return; }
   el.innerHTML = '';
@@ -9928,6 +10620,7 @@ function clipLineToPolygon(linePts, polyPts) {
 // Escape (and focus restore) internally — no manual check needed here for them.
 document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
+    if (structStamp) { stopStructStamp(); return; }
     if (lineEditing) { cancelLineEdit(); return; }
     if (reachTrimming) { cancelReachTrimMode(); return; }
     if (preReachExtend) { cancelPreTrimExtend(); return; }
@@ -9950,6 +10643,7 @@ document.addEventListener('keydown', function(e) {
 });
 // ── Map events ────────────────────────────────────────────────────────────
 function mapClick(e) {
+  if(structStamp){stampStructAt(e.latlng);return;}
   if(pendingStructPoint){placeStructPoint(e.latlng);return;}
   if(pendingGravelPoint){placeGravelPoint(e.latlng);return;}
   if(reachTrimming){reachTrimClick(e.latlng);return;}
@@ -9991,6 +10685,7 @@ function mapClick(e) {
   }
   if(ppDrawing){
     var m=PP_DEFS.filter(function(x){return x.id===ppDrawing.metricId;})[0];
+    if (WIDTH_PERP_METRICS[ppDrawing.metricId] && widthPerpClick(getActiveWE(), e.latlng)) return;
     var clickPt = (m&&(m.id==='fp_poly'||m.id==='pc_fp')) ? snapToPerimeter(getActiveWE(), e.latlng) : e.latlng;
     drawPts.push(clickPt);redraw();
     if((m.multi>0||m.segment)&&drawPts.length===2)finishPPDraw();
@@ -10029,6 +10724,7 @@ function mapMove(e) {
     }
     return;
   }
+  if (ppDrawing && WIDTH_PERP_METRICS[ppDrawing.metricId] && widthPerpMove(getActiveWE(), e.latlng)) return;
   var geo=ppDrawing?PP_DEFS.filter(function(x){return x.id===ppDrawing.metricId;})[0].geo:sowDrawing?sowDrawing.geo:crDrawing?crDrawing.geo:null;
   if(!geo||geo==='point'||drawPts.length===0)return;redraw(e.latlng);
 }
@@ -10171,6 +10867,14 @@ function shapeKinds() {
   function poly(role, dashed) { var c = mapColor(role); return {cls:'leg-poly', style: dashed ? dash.replace('{c}', c) : 'background:' + c}; }
   function line(c) { return {cls:'leg-line', style:'background:' + c}; }
   function point(c) { return {cls:'leg-point', style:'background:' + c}; }
+  // Translucent fill + solid edge, like the polygon on the map (fillOpacity ~0.15–0.25).
+  function area(c) { return {cls:'leg-poly', style:'opacity:1;background:color-mix(in srgb, ' + c + ' 30%, transparent);box-shadow:inset 0 0 0 1.5px ' + c}; }
+  // One dot per color, for a kind whose pins come in several (structure types).
+  function points(list) { return {html:'<span class="leg-points" title="' + list.map(function(x){ return x[0]; }).join(', ') + '">' + list.map(function(x){ return '<span class="leg-point" style="background:' + x[1] + '"></span>'; }).join('') + '</span>'}; }
+  // The Pool/Riffle chips: two little pills in the chip colors.
+  function chips() { return {html:'<span class="leg-chips" title="Pool, riffle"><span class="leg-chip" style="background:' + mapColor('chuPool') + '"></span><span class="leg-chip" style="background:' + mapColor('chuRiffle') + '"></span></span>'}; }
+  // Two colors side by side, for a kind drawn in two (pools vs riffles).
+  function pair(a, b, dashed) { return {cls:'leg-poly', style:'background:linear-gradient(90deg,' + a + ' 50%,' + b + ' 50%)' + (dashed ? ';outline:1px dashed #fff;outline-offset:-2px' : '')}; }
   function pcs(we, fn) { (we.primaryChannels || []).forEach(fn); }
   var kinds = [
     // ── Pre-project ──
@@ -10181,7 +10885,7 @@ function shapeKinds() {
         var d = we.ppData['reach_len']; if (d) { shapeKindPush(o.shapes, d.layer); (d._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }
         var v = we.ppData['valley_len']; shapeKindPush(o.shapes, v && v.layer);
       }},
-    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], swatch:line(mapColor('widthSegments')),
+    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
       get:function(we, o){ var d = we.ppData['ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) { shapeKindPush(o.shapes, l.layer); shapeKindPush(o.labels, l.labelMarker); } }); }},
     {id:'pp-channel', group:'pp', label:'Channel area', steps:['ch_width'], swatch:poly('channel', true),
       get:function(we, o){ var d = we.ppData['area_ch']; if (d) { shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); } }},
@@ -10194,29 +10898,35 @@ function shapeKinds() {
       }},
     {id:'pp-wetlands', group:'pp', label:'Existing wetlands', steps:['pp_wetland'], swatch:poly('wetlandExisting', true),
       get:function(we, o){ fpMultiLayers(we, 'pp_wetland', o); }},
-    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:poly('chuPool', true),
-      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }},
+    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle'), true),
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); }); }},
+    {id:'pp-pool-labels', group:'pp', label:'Existing pool & riffle labels', steps:['pp_pools', 'pp_pool_details'], onlyOnSteps:true, swatch:chips(),
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.labels, u.labelMarker); }); }},
     // ── Design ──
-    {id:'d-channel', group:'design', label:'Primary channel', steps:['pc_reach', 'pc_metrics'], swatch:line(mapColor('reach')),
+    {id:'d-channel', group:'design', label:'Designed reaches', steps:['reaches', 'pc_metrics'], swatch:line(mapColor('reach')),
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
         shapeKindPush(o.shapes, sl.layer); (sl._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); shapeKindPush(o.labels, sl._labelMarker); }); }},
-    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:poly('channel'),
+    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:area(mapColor('reach')), // drawn in its reach's color, like the reach line
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-area']; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } }); }},
+    {id:'d-width', group:'design', label:'Channel width lines', steps:['pc_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
+      get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) shapeKindPush(o.shapes, l.layer); }); }); }},
     {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplain'),
       get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_fp']; shapeKindPush(o.shapes, d && d.layer); }); }},
-    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('structMcs')),
+    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('gravel')),
       get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
-    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:poly('chuPool'),
-      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }); }},
+    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle')),
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); }); }); }},
+    // The Pool/Riffle chips: a row of their own so they can go once the pool steps
+    // are done (they crowd later steps), like the width lines.
+    {id:'d-pool-labels', group:'design', label:'Pool & riffle labels', steps:['chu_split', 'chu_details'], onlyOnSteps:true, swatch:chips(),
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.labels, u.labelMarker); }); }); }},
     // Structure pins already hide with "Hide labels" (setLabelsVisible), so they
     // count as labels here: shown only when both this box and labels are on.
-    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:point(mapColor('structCms')),
+    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:points([['Channel margin', mapColor('structCms')], ['Mid channel', mapColor('structMcs')], ['Channel spanning', mapColor('structCss')], ['Floodplain', mapColor('structFps')]]),
       get:function(we, o){
         Object.keys(we.structures || {}).forEach(function(t){ (we.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); });
         pcs(we, function(pc){ Object.keys(pc.structures || {}).forEach(function(t){ (pc.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); }); });
-      }},
-    {id:'d-secondary', group:'design', label:'Secondary channels', steps:['sc_draw', 'sc_width', 'sc_wood'], swatch:line(mapColor('secondaryChannel')),
-      get:function(we, o){ (we.scReaches || []).forEach(function(r){ shapeKindPush(o.shapes, r.layer); shapeKindPush(o.shapes, r.bufferLayer); (r._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }); }}
+      }}
   ];
   FP_WORK_KINDS.forEach(function(k){
     kinds.push({id:'d-fp-' + k.key, group:'design', label:k.label, steps:k.steps, swatch:poly('floodplain'),
@@ -10224,7 +10934,7 @@ function shapeKinds() {
   });
   kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland enhancement', steps:['fp_wetland_enhance'], swatch:poly('wetlandEnhance'),
     get:function(we, o){ fpMultiLayers(we, 'fp_wetland_enhance', o); }});
-  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('reach')),
+  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('channel')), // SOW_COLOR.line
     get:function(we, o){ Object.keys(we.sowLayers).forEach(function(k){ if (k.indexOf('rr-') === 0) { var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } } }); }});
   // Catch-all: any design sowLayers entry no kind above claims.
   kinds.push({id:'d-other', group:'design', label:'Other design shapes', steps:[], swatch:poly('floodplain'),
@@ -10266,9 +10976,13 @@ function applyStepDefaultVisibility(we, step) {
   if (step.phase === 'pp') setPPLayersVisible(true);
   else if (step.phase === 'work') setPPLayersVisible(false);
   updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
-  setGravelMarkersVisible(we, !!(step.types && step.types.indexOf('pc') >= 0));
+  // Kinds flagged onlyOnSteps (the width cross-sections) are working lines: shown
+  // on their own step, hidden elsewhere unless turned on in the legend. After
+  // setPPLayersVisible(true), which re-adds every pre-project layer.
+  shapeKinds().forEach(function(k){ if (k.onlyOnSteps && k.steps.indexOf(step.id) < 0) setShapeKindShown(we, k, false); });
+  setGravelMarkersVisible(we, !!step.perReach);
   // Pre-project shapes a design step draws against, shown for reference.
-  var REFERENCE = {pc_reach:['pp-reach'], pc_fp:['pp-floodplain']};
+  var REFERENCE = {reaches:['pp-reach'], pc_fp:['pp-floodplain']};
   (REFERENCE[step.id] || []).forEach(function(id){
     var k = shapeKinds().filter(function(x){ return x.id === id; })[0];
     if (k) setShapeKindShown(we, k, true);
@@ -10288,6 +11002,7 @@ function applyShapeVisibility() {
     if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
     else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
   });
+  enforceCHULabels(we);
   renderLegend();
 }
 
@@ -10326,7 +11041,7 @@ function shapePickerHtml() {
     var shown = all.some(function(l){ return map.hasLayer(l); });
     // Label-only kinds (structure pins) read as shown when their box is on but
     // "Hide labels" has them off — the box is about this kind, not labels.
-    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : true;
+    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : (!k.onlyOnSteps || k.steps.indexOf(stepId) >= 0);
     groups[k.group].rows.push({k:k, shown:shown, locked:k.steps.indexOf(stepId) >= 0});
   });
   var h = '';
@@ -10339,7 +11054,7 @@ function shapePickerHtml() {
     rows.forEach(function(r){
       h += '<div class="leg-row msow-shape-row"' + (r.locked ? ' title="Shown while you work on this step"' : '') + '>'
          + '<esa-checkbox size="xs" data-kind="' + r.k.id + '" label="' + r.k.label + '"' + (r.shown ? ' checked' : '') + (r.locked ? ' disabled' : '') + '></esa-checkbox>'
-         + '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span></div>';
+         + (r.k.swatch.html || '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span>') + '</div>';
     });
     h += '</div>';
   });
@@ -10371,10 +11086,10 @@ function renderLegend() {
   var h = shapePickerHtml();
   if (!h) h = '<div class="leg-section"><div class="leg-row msow-shape-empty">Shapes you draw are listed here, so you can show or hide them.</div></div>';
   var activeWEForLeg = getActiveWE();
-  if (activeWEForLeg && activeWEForLeg.primaryChannels && activeWEForLeg.primaryChannels.length > 1) {
-    h+='<div class="leg-section"><div class="leg-sec-title">Primary channels</div>';
-    activeWEForLeg.primaryChannels.forEach(function(pc,i){
-      h+='<div class="leg-row"><span class="leg-line" style="background:'+PC_CHANNEL_COLORS[i % PC_CHANNEL_COLORS.length]+'"></span>'+pc.name+'</div>';
+  if (activeWEForLeg && activeWEForLeg.primaryChannels && activeWEForLeg.primaryChannels.filter(channelDrawn).length > 1) {
+    h+='<div class="leg-section"><div class="leg-sec-title">Reaches</div>';
+    activeWEForLeg.primaryChannels.filter(channelDrawn).forEach(function(pc){
+      h+='<div class="leg-row"><span class="leg-line" style="background:'+pcChannelColor(activeWEForLeg, pc.id)+'"></span>'+pc.name+'</div>';
     });
     h+='</div>';
   }
@@ -10409,7 +11124,7 @@ var MAP_COLOR_ROLE_LABELS = {
   wetlandExisting: 'Existing wetland', chuRiffle: 'CHU: Riffle', chuPool: 'CHU: Pool',
   widthSegments: 'Width segments', secondaryChannel: 'Secondary channel', structCms: 'Structure: channel margin',
   structMcs: 'Structure: mid-channel', structFps: 'Structure: floodplain', structScs: 'Structure: secondary channel',
-  structCss: 'Structure: channel-spanning'
+  structCss: 'Structure: channel-spanning', gravel: 'Gravel placement'
   // No separate "Primary Channel" role — see the comment on MAP_COLOR_ROLES
   // (the block above 'reach' was removed): it used to be its own role pointed
   // at the exact same token as 'reach', so the two could silently diverge if
@@ -10555,17 +11270,19 @@ var WIZARD_STEPS = [
   { id:'pp_pools',        label:'Existing pools', title:'Identify pre-project pools',       phase:'pp' },
   { id:'pp_pool_details', label:'Pool & riffle details', title:'Pre-project pool & riffle details', phase:'pp' },
   { id:'pp_done',    label:'Pre-project done',  title:'Pre-project complete!',          phase:'pp' },
-  { id:'pc_reach',   label:'Primary channel',  title:'Draw primary channel',           phase:'work', types:['pc'], repeat:'pc' },
-  { id:'pc_width',   label:'Channel width',    title:'Enter primary channel width',    phase:'work', types:['pc'], repeat:'pc' },
-  { id:'pc_metrics', label:'Metrics', title:'Primary channel metrics',    phase:'work', types:['pc'], repeat:'pc' },
-  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', types:['pc'], repeat:'pc' },
-  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',            phase:'work', types:['pc'], repeat:'pc' },
-  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', types:['pc'], repeat:'pc' },
-  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', types:['pc'], repeat:'pc' },
-  { id:'structures', label:'Structures',      title:'Wood structures',                phase:'work', types:['pc'], repeat:'pc' },
-  { id:'pc_channel_done', label:'Channel complete', title:'Primary channel complete!', phase:'work', types:['pc'], repeat:'pc' },
-  { id:'sc_draw',  label:'Secondary channels', title:'Draw secondary channels',   phase:'work', types:['fp'], section:'sc' },
-  { id:'sc_wood',  label:'Wood counts',         title:'Secondary channel wood',    phase:'work', types:['fp'], section:'sc' },
+  // Design starts by drawing every reach (primary and secondary, as many of each
+  // as needed). Each perReach step after it covers ALL the reaches: a Reach picker
+  // at the top chooses which one you're on, and Next walks through the reaches
+  // before moving to the next step — width for every reach, then pools, and so on.
+  { id:'reaches',    label:'Draw reaches',     title:'Draw designed reaches',          phase:'work', section:'reaches' },
+  { id:'pc_width',   label:'Channel width',    title:'Measure channel width',          phase:'work', section:'reaches', perReach:true },
+  { id:'chu_split',  label:'Identify pools',   title:'Identify pool locations',        phase:'work', section:'reaches', perReach:true },
+  { id:'chu_details', label:'Pool & riffle details', title:'Pool and riffle details', phase:'work', section:'reaches', perReach:true },
+  { id:'pc_metrics', label:'Metrics',          title:'Channel metrics',                phase:'work', section:'reaches', perReach:true },
+  { id:'pc_gravel',  label:'Gravel placement', title:'Gravel placement',               phase:'work', section:'reaches', perReach:true },
+  { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',    phase:'work', section:'reaches', perReach:true },
+  { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', section:'reaches' }, // whole project: each structure goes on its nearest reach
+  { id:'pc_channel_done', label:'Reaches complete', title:'Reaches complete!',         phase:'work', section:'reaches' },
   { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'] },
   { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'] },
   { id:'fp_grading',     label:'Grading',         title:'Floodplain grading',           phase:'work', types:['fp'] },
@@ -10610,8 +11327,20 @@ function toggleWizardMode() {
   }
 }
 
-function wizardStepStatus(we, stepId) {
+// Steps that cover every reach (see WIZARD_STEPS). Their status is "done" only
+// when it's done for every drawn reach; pass oneReach to check just the active one.
+var PER_REACH_STEPS = {pc_width:1, chu_split:1, chu_details:1, pc_metrics:1, pc_gravel:1, pc_fp:1};
+function drawnReaches(we) { return ((we && we.primaryChannels) || []).filter(channelDrawn); }
+function wizardStepStatus(we, stepId, oneReach) {
   if (!we) return 'pending';
+  if (PER_REACH_STEPS[stepId] && !oneReach) {
+    var rs = drawnReaches(we);
+    if (!rs.length) return 'pending';
+    var savedPC = we.activePCId, allDone = true;
+    rs.forEach(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, stepId, true) !== 'done') allDone = false; });
+    we.activePCId = savedPC;
+    return allDone ? 'done' : 'pending';
+  }
   switch(stepId) {
     case 'setup':     return activeWEId ? 'done' : 'pending';
     case 'perimeter': return (we.ppData['perimeter'] && we.ppData['perimeter'].layer) ? 'done' : 'pending';
@@ -10657,8 +11386,13 @@ function wizardStepStatus(we, stepId) {
       return anyGravelPlaced ? 'done' : 'pending';
     }
     case 'pc_fp':      return (getActivePC(we).ppData['pc_fp'] && getActivePC(we).ppData['pc_fp'].layer) ? 'done' : 'pending';
-    case 'pc_reach':   return (getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer) ? 'done' : 'pending';
-    case 'pc_width':   { var pcw=getActivePC(we).inputVals['pc-width']; return (pcw&&pcw>0)?'done':'pending'; }
+    case 'reaches': {
+      // Every reach slot drawn (an undrawn one would leave its section empty), and
+      // every secondary given a flow type.
+      var rList = we.primaryChannels || [];
+      return (rList.length && rList.every(function(pc){ return channelDrawn(pc) && (channelKind(pc) !== 'secondary' || pc.flowType); })) ? 'done' : 'pending';
+    }
+    case 'pc_width':   return pcWidthLines(getActivePC(we)).length >= 3 ? 'done' : 'pending';
     case 'chu_split':  return (getActivePC(we).chuUnits && getActivePC(we).chuUnits.length >= 1) ? 'done' : 'pending';
     case 'chu_details': {
       if (!getActivePC(we).chuUnits || getActivePC(we).chuUnits.length < 1) return 'pending';
@@ -10668,20 +11402,14 @@ function wizardStepStatus(we, stepId) {
       });
       return allMeasured ? 'done' : 'pending';
     }
-    case 'structures':{
-      var hasSt = false;
-      var pcSt = getActivePC(we);
-      ['cms','mcs','css'].forEach(function(t){ if(pcSt.structures&&pcSt.structures[t]&&pcSt.structures[t].length) hasSt=true; });
-      return hasSt ? 'done' : 'pending';
-    }
+    case 'structures':
+      return (we.primaryChannels || []).some(function(p){ return p.structs && p.structs.length; }) ? 'done' : 'pending';
     case 'pc_channel_done': {
-      // Done when every non-skippable step in this primary channel is complete
-      // (chu_split, structures, and pc_gravel are legitimately skippable)
-      var corePC = ['pc_reach','pc_width','pc_metrics','pc_fp'];
+      // Done when every reach is drawn and every non-skippable step is done for all
+      // of them (chu_split, structures, and pc_gravel are legitimately skippable)
+      var corePC = ['reaches','pc_width','pc_metrics','pc_fp'];
       return corePC.every(function(id){ return wizardStepStatus(we, id) === 'done'; }) ? 'done' : 'pending';
     }
-    case 'sc_draw':  return (we.scReaches && we.scReaches.length > 0 && we.scReaches.every(function(r){return r.width>0 && r.flowType;})) ? 'done' : 'pending';
-    case 'sc_wood':  { var scL=we.inputVals&&we.inputVals['sc-large-wood'], scS=we.inputVals&&we.inputVals['sc-small-wood']; return (scL>=0&&scS>=0&&(scL>0||scS>0))?'done':'pending'; }
     case 'fp_structures': {
       var logsDrawn = we.sowLayers['fp-logs-area'] && we.sowLayers['fp-logs-area'].valueM;
       var logsCount = we.sowLayers['fp-large-logs'] && we.sowLayers['fp-large-logs'].value;
@@ -10729,9 +11457,8 @@ function wizardStepStatus(we, stepId) {
   return 'pending';
 }
 
-// Steps flagged repeat:'pc' appear once per we.primaryChannels entry — each virtual
-// step instance is tagged with pcId/pcIndex so status/body/autoActivate can resolve
-// the right channel (via we.activePCId, synced by the nav functions below).
+// Steps that cover every reach (perReach) appear once; the reach being worked on
+// is we.activePCId, chosen with the step's Reach picker or by Next/Back.
 function getVisibleSteps() {
   var we = getActiveWE();
   var types = we ? we.types : [];
@@ -10739,31 +11466,7 @@ function getVisibleSteps() {
     if (!s.types) return true; // no type restriction
     return s.types.some(function(t){ return types.indexOf(t) >= 0; });
   });
-  if (!we) return filtered;
-  // Repeat steps are a contiguous run in WIZARD_STEPS — expand the WHOLE run per
-  // channel (channel 1's full run, then channel 2's, ...), not step-by-step across
-  // channels, so each channel's steps stay grouped together in the stepper.
-  var expanded = [];
-  var i = 0;
-  while (i < filtered.length) {
-    var s = filtered[i];
-    if (s.repeat === 'pc') {
-      var runStart = i;
-      while (i < filtered.length && filtered[i].repeat === 'pc') i++;
-      var run = filtered.slice(runStart, i);
-      (we.primaryChannels||[]).forEach(function(pc, ci) {
-        run.forEach(function(rs) {
-          var copy = {}; for (var k in rs) copy[k] = rs[k];
-          copy.pcId = pc.id; copy.pcIndex = ci;
-          expanded.push(copy);
-        });
-      });
-    } else {
-      expanded.push(s);
-      i++;
-    }
-  }
-  return expanded;
+  return filtered;
 }
 
 // Collapsible per-step help box — placeholder for now (generic text); will eventually
@@ -10822,7 +11525,7 @@ function renderWizardStep() {
   updateFpPolyVisibilityForStep(we, step);
 
   // ── Vertical stepper (vendor-invoice pattern), grouped into collapsible sections ──
-  var workSectionLabels = {pc: 'Primary channel', sc: 'Secondary channels', fp: 'Floodplain', rr: 'Riparian restoration'};
+  var workSectionLabels = {reaches: 'Reaches', fp: 'Floodplain', rr: 'Riparian restoration'};
   var savedActivePCId = we ? we.activePCId : null;
 
   // Group steps into sections first (Pre-Project, each Primary Channel, Secondary
@@ -10832,9 +11535,7 @@ function renderWizardStep() {
   visSteps.forEach(function(s, i) {
     // Steps repeated per primary channel must resolve status against THEIR channel,
     // not whichever one the user currently has active — swap it in for this check only.
-    if (we && s.pcId) we.activePCId = s.pcId;
     var st = wizardStepStatus(we, s.id);
-    if (we && s.pcId) we.activePCId = savedActivePCId;
     var isActive = (i === wizardStep);
     var isDone = st === 'done';
     var isLast = (i === visSteps.length - 1);
@@ -10842,9 +11543,9 @@ function renderWizardStep() {
     var sectionKey = null, sectionLabel = null, sectionPhase = (s.phase === 'pp') ? 'pp' : 'work';
     if (s.phase === 'pp') {
       sectionKey = 'pp'; sectionLabel = 'Pre-project';
-    } else if (s.types && s.types.length) {
-      sectionKey = s.repeat === 'pc' ? ('pc-' + s.pcIndex) : (s.section || s.types[0]);
-      sectionLabel = s.repeat === 'pc' ? 'Primary channel' : (workSectionLabels[sectionKey] || sectionKey); // no number — only ever one channel
+    } else if (s.section || (s.types && s.types.length)) {
+      sectionKey = s.section || s.types[0];
+      sectionLabel = workSectionLabels[sectionKey] || sectionKey;
     }
     // Steps with no section info of their own (e.g. the final 'done' step) tack onto
     // whichever section came last, same as the old flat rendering did.
@@ -10922,9 +11623,23 @@ function renderWizardStep() {
   // Sidebar area: step body + footer (covers the expert panel)
   var bodyPanel = document.getElementById('wizard-body-panel');
   if (bodyPanel) {
+    // Re-rendering the same step (after a dropdown change, a draw, etc.) keeps the
+    // panel where it was scrolled; a new step or another reach starts at the top.
+    var prevBody = bodyPanel.querySelector('.wz-body');
+    var viewKey = step.id + '|' + (step.perReach && we ? we.activePCId : '');
+    var keepScroll = (prevBody && bodyPanel._wzViewKey === viewKey) ? prevBody.scrollTop : 0;
+    bodyPanel._wzViewKey = viewKey;
     bodyPanel.innerHTML = '<div class="wz-body">' + bodyHtml + '</div><div class="wz-footer">' + footerHtml + '</div>';
+    if (keepScroll) {
+      var newBody = bodyPanel.querySelector('.wz-body');
+      newBody.scrollTop = keepScroll;
+      // esa-* controls finish rendering a frame later and can change the height; restore again then.
+      requestAnimationFrame(function(){ newBody.scrollTop = keepScroll; });
+    }
     // esa-select instances above are inserted with no options/value (Lit properties,
     // not attributes) — wire them up now that they're in the DOM.
+    if (step.perReach && we) wireReachPicker(we);
+    if (we) applyMissingHighlights(we, step, bodyPanel.querySelector('.wz-body'));
     if ((step.id === 'pp_done' || step.id === 'perimeter' || step.id === 'reach') && we) fillFishPresence(we);
     if (step.id === 'substrate' && we) {
       var subSel = bodyPanel.querySelector('esa-select.wz-substrate-sel');
@@ -10938,18 +11653,30 @@ function renderWizardStep() {
         var subD = we.ppData['substrate'];
         subSel.value = (subD && subD.value) || '';
       }
-    } else if (step.id === 'structures' && we) {
+    } else if ((step.id === 'structures' || step.id === 'fp_structures') && we) {
       var pcForSel = getActivePC(we);
       var structsForSel = (pcForSel && pcForSel.structs) || [];
       bodyPanel.querySelectorAll('esa-select.wz-struct-type-sel').forEach(function(sel){
         var s = structsForSel.filter(function(x){ return x.id === sel.dataset.structId; })[0];
-        sel.options = [{label:'Channel margin', value:'cms'}, {label:'Mid channel', value:'mcs'}, {label:'Channel spanning', value:'css'}];
+        sel.options = STRUCT_TYPE_OPTIONS;
         sel.value = (s && s.structType) || 'cms';
       });
-    } else if (step.id === 'sc_draw' && we) {
-      var scReachesForSel = we.scReaches || [];
+      wireStructSelects(we, bodyPanel);
+    } else if (step.id === 'reaches' && we) {
+      var reachById = function(id){ return (we.primaryChannels || []).filter(function(x){ return x.id === id; })[0]; };
+      bodyPanel.querySelectorAll('esa-select.wz-reach-kind-sel').forEach(function(sel){
+        var r = reachById(sel.dataset.pcId);
+        sel.options = [{label:'Primary', value:'primary'}, {label:'Secondary', value:'secondary'}];
+        sel.value = channelKind(r);
+      });
+      bodyPanel.querySelectorAll('esa-select.wz-reach-sub-sel').forEach(function(sel){
+        var r = reachById(sel.dataset.pcId);
+        sel.placeholder = 'Select'; // placeholder, not a "— Select —" option (see substrate above)
+        sel.options = SUBSTRATE_OPTIONS.map(function(o){ return {label: o, value: o}; });
+        sel.value = (r && r.substrate) || '';
+      });
       bodyPanel.querySelectorAll('esa-select.wz-sc-flow-sel').forEach(function(sel){
-        var r = scReachesForSel.filter(function(x){ return x.id === sel.dataset.reachId; })[0];
+        var r = reachById(sel.dataset.pcId);
         sel.placeholder = 'Select'; // placeholder, not a "— Select —" option (see substrate above)
         sel.options = [{label:'Perennial', value:'Perennial'}, {label:'Seasonal', value:'Seasonal'}];
         sel.value = (r && r.flowType) || '';
@@ -10962,8 +11689,8 @@ function renderWizardStep() {
         setTimeout(function(){ drawElevChart('elev-chart-' + we.id, _sd._elevProfile); }, 0);
       }
     }
-    // Draw SOW elevation chart canvas for primary channel step
-    if (step.id === 'pc_reach' && we) {
+    // Draw the active reach's elevation chart on the Draw reaches step
+    if (step.id === 'reaches' && we && getActivePC(we)) {
       var _sowSd = getActivePC(we).sowElev || {};
       if (_sowSd._profile) {
         setTimeout(function(){ drawElevChart('sow-elev-chart-wz-' + we.id, _sowSd._profile); }, 0);
@@ -10978,6 +11705,7 @@ function renderWizardStep() {
 function wizardStepBody(we, step, idx) {
   var h = '<div class="wz-step-num">Step '+(idx+1)+' of '+getVisibleSteps().length+'</div>';
   h += '<div class="wz-step-title">'+step.title+'</div>';
+  if (step.perReach) h += wzReachPickerHtml(we, step);
 
   switch(step.id) {
     case 'setup':
@@ -11140,14 +11868,13 @@ function wizardStepBody(we, step, idx) {
     case 'fp_poly': {
       var dFp = we && we.ppData['fp_poly'];
       var fpPolyDone = dFp && dFp.layer;
-      h += '<div class="wz-step-desc">Draw a polygon covering the active floodplain on both sides of the channel. The channel area will be automatically subtracted to give net floodplain area.</div>';
+      h += '<div class="wz-step-desc">Draw a polygon covering the active floodplain. It can be on one or both sides of the channel; any channel area inside it is subtracted automatically to give the net floodplain area.</div>';
       var isEditingFpPoly = lineEditing && lineEditing.type==='pp-poly' && lineEditing.id==='fp_poly';
       if (fpPolyDone) {
         h += '<div class="wz-status done">&#10003; Existing floodplain: <b>'+((dFp.valueM||0)*0.000247105).toFixed(2)+' ac (net)</b></div>';
         if (dFp._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
-        h += fpChannelWarningHtml(dFp);
         // Cross-sectional widths at start, middle, end of reach
         var fpWS = calcFpCrossWidthFt(we, 0.05);
         var fpWM = calcFpCrossWidthFt(we, 0.5);
@@ -11165,7 +11892,7 @@ function wizardStepBody(we, step, idx) {
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Draw existing floodplain boundary</button>';
         h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
-        h += '<div class="wz-tip">Draw the outer boundary of the active floodplain — include both banks in one polygon. Clicks outside the project boundary snap to the nearest boundary point.</div>';
+        h += '<div class="wz-tip">Draw the outer boundary of the active floodplain. Clicks outside the project boundary snap to the nearest boundary point.</div>';
       }
       break;
     }
@@ -11361,10 +12088,10 @@ function wizardStepBody(we, step, idx) {
 
     case 'pc_metrics': {
       var pcmEV = pcExcavationCY(we); // client-entered value — see setPCExcavationVol()
-      h += '<div class="wz-step-desc">Additional complexity metrics for the primary channel.</div>';
+      h += '<div class="wz-step-desc">Additional complexity metrics for this reach.</div>';
       var pcmReachSL = getActivePC(we).sowLayers['pc-reach'];
       var pcmStreamMi = pcmReachSL && pcmReachSL.valueM ? (pcmReachSL.valueM * 0.000621371).toFixed(3)+' mi' : null;
-      h += '<div class="wz-metric-row"><span class="wz-metric-label">Stream miles with improved floodplain connectivity</span><span class="wz-metric-val '+(pcmStreamMi?'':'missing')+'">'+(pcmStreamMi||'draw the primary channel to calculate')+'</span></div>';
+      h += '<div class="wz-metric-row"><span class="wz-metric-label">Stream miles with improved floodplain connectivity</span><span class="wz-metric-val '+(pcmStreamMi?'':'missing')+'">'+(pcmStreamMi||'draw this reach to calculate')+'</span></div>';
       h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
       h += '<label style="font-size:12px;color:var(--color-text-secondary);white-space:nowrap">Excavation volume (CY):</label>';
       h += '<input id="wz-pc-excav-input" type="number" min="0" step="1" placeholder="e.g. 500" value="'+(pcmEV||'')+'"';
@@ -11429,13 +12156,12 @@ function wizardStepBody(we, step, idx) {
       var dPCFP = we && getActivePC(we).ppData['pc_fp'];
       var pcFPDone = dPCFP && dPCFP.layer;
       var isEditingPCFP = lineEditing && lineEditing.type==='pp-poly' && lineEditing.id==='pc_fp';
-      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain on both sides of the primary channel. The channel area will be automatically subtracted to give the net designed floodplain area. Your pre-project floodplain is shown on the map for reference.</div>';
+      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain for this reach. It can be on one or both sides of the reach; any channel area inside it is subtracted automatically to give the net designed floodplain area. Your pre-project floodplain is shown on the map for reference.</div>';
       if (pcFPDone) {
         h += '<div class="wz-status done">&#10003; Designed floodplain: <b>'+((dPCFP.valueM||0)*0.000247105).toFixed(2)+' ac (net)</b></div>';
         if (dPCFP._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
-        h += fpChannelWarningHtml(dPCFP);
         var pcfpWS = calcPCFPCrossWidthFt(we, 0.05);
         var pcfpWM = calcPCFPCrossWidthFt(we, 0.5);
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
@@ -11456,84 +12182,134 @@ function wizardStepBody(we, step, idx) {
         if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
           h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
         }
-        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
+        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
       }
       break;
     }
 
-    case 'pc_reach': {
-      var pcSL = we && getActivePC(we).sowLayers['pc-reach'];
-      var pcDone = pcSL && pcSL.layer;
-      h += '<div class="wz-step-desc">Draw the centerline of the proposed (designed) primary channel. This represents the planned channel alignment after habitat work, and will be used to delineate channel units in the next step. Your pre-project reach is shown on the map for reference.</div>';
-      if (pcDone) {
-        // Calculate valley length and sinuosity from pc-reach endpoints
-        var pcRL = pcSL.valueM;
-        var pcVlM = 0;
-        var pcPts = pcSL.layer.getLatLngs();
-        if (pcPts.length && Array.isArray(pcPts[0])) pcPts = pcPts[0];
-        if (pcPts && pcPts.length >= 2) {
-          var _toRad=function(d){return d*Math.PI/180;}, _R=6378137;
-          var _p1=pcPts[0], _p2=pcPts[pcPts.length-1];
-          var _dLat=_toRad(_p2.lat-_p1.lat), _dLng=_toRad(_p2.lng-_p1.lng);
-          var _a=Math.sin(_dLat/2)*Math.sin(_dLat/2)+Math.cos(_toRad(_p1.lat))*Math.cos(_toRad(_p2.lat))*Math.sin(_dLng/2)*Math.sin(_dLng/2);
-          pcVlM = _R*2*Math.atan2(Math.sqrt(_a),Math.sqrt(1-_a));
+    case 'reaches': {
+      var rList = we.primaryChannels || [];
+      var rActive = getActivePC(we);
+      var rHasPP = !!(we.ppData['reach_len'] && we.ppData['reach_len'].layer);
+      var rBtn = 'style="margin:0"';
+      h += '<div class="wz-step-desc">Draw every reach in the design and mark each one as primary or secondary. You can add as many of each as you need. Next, you\'ll measure the width of each reach and identify its pools. Your pre-project reach is shown on the map for reference.</div>';
+      rList.forEach(function(pc) {
+        var isAct = rActive && pc.id === rActive.id;
+        var drawn = channelDrawn(pc);
+        var sec = channelKind(pc) === 'secondary';
+        var col = pcChannelColor(we, pc.id);
+        var drawingThis = isAct && sowDrawing && sowDrawing.id === 'pc-reach';
+        var editingThis = isAct && lineEditing && lineEditing.type === 'sow' && lineEditing.id === 'pc-reach';
+        var lenTxt = drawn ? Math.round(pc.sowLayers['pc-reach'].valueM * 3.28084).toLocaleString() + ' ft' : 'Not drawn';
+        h += '<div style="background:#fff;border:' + (isAct ? '2px solid ' + col : '1px solid #dcdcdc') + ';border-radius:6px;padding:8px 10px;margin-bottom:8px">';
+        h += '<div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="selectReach(\'' + pc.id + '\')" title="Select ' + pc.name + '">';
+        h += '<span aria-hidden="true" style="width:16px;height:4px;border-radius:2px;background:' + col + ';flex-shrink:0"></span>';
+        h += '<span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600">' + pc.name + '</span>';
+        h += '<span style="display:block;font-size:12px;color:var(--color-text-muted)">' + lenTxt + '</span></span>';
+        h += '<button onclick="event.stopPropagation();removeReach(\'' + pc.id + '\')" title="Remove ' + pc.name + '" aria-label="Remove ' + pc.name + '" style="background:transparent;border:none;color:#c44a4a;font-size:14px;cursor:pointer;padding:0 4px;line-height:1">&#10005;</button>';
+        h += '</div>';
+        h += '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">';
+        h += '<label style="font-size:12px;color:var(--color-text-secondary);min-width:72px">Reach type</label>';
+        h += '<esa-select class="wz-reach-kind-sel" size="sm" data-pc-id="' + pc.id + '" onchange="setReachKind(\'' + pc.id + '\',this.value)"></esa-select>';
+        h += '</div>';
+        if (sec) {
+          h += '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">';
+          h += '<label style="font-size:12px;color:var(--color-text-secondary);min-width:72px">Flow type</label>';
+          h += '<esa-select class="wz-sc-flow-sel" size="sm" data-pc-id="' + pc.id + '" onchange="setReachFlowType(\'' + pc.id + '\',this.value)"></esa-select>';
+          h += '</div>';
         }
-        var pcValleyFt = pcVlM ? Math.round(pcVlM*3.28084).toLocaleString()+' ft' : null;
-        var pcSinuosity = (pcRL && pcVlM) ? (pcRL/pcVlM).toFixed(2) : null;
-        h += '<div class="wz-status done">&#10003; Primary channel: <b>'+Math.round(pcRL*3.28084).toLocaleString()+' ft</b></div>';
-        // Only while this line is the copied one — a redraw replaces sowLayers['pc-reach'].
-        var pcCopied = (pcSL._copiedFromPP && getActivePC(we)._copiedFromPP) || {};
-        var pcFilled = [];
-        if (pcCopied.width !== undefined) pcFilled.push('channel width (' + pcCopied.width + ' ft)');
-        if (pcCopied.bankHt !== undefined) pcFilled.push('bank height (' + pcCopied.bankHt + ' ft)');
-        if (pcFilled.length) {
-          var pcFilledTxt = pcFilled.join(' and ');
-          h += '<div class="wz-tip">Copied ' + pcFilledTxt + ' from pre-project too. You can change ' + (pcFilled.length > 1 ? 'them' : 'it') + ' in the next step.</div>';
+        h += '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">';
+        h += '<label style="font-size:12px;color:var(--color-text-secondary);min-width:72px">Substrate</label>';
+        h += '<esa-select class="wz-substrate-sel wz-reach-sub-sel" size="sm" data-pc-id="' + pc.id + '" onchange="setReachSubstrate(\'' + pc.id + '\',this.value)"></esa-select>';
+        h += '</div>';
+        h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">';
+        if (drawingThis) {
+          h += '<div class="wz-status pending" style="margin:0;width:100%">&#9654; Click along the reach on the map. Double-click to finish.</div>';
+        } else if (drawn) {
+          h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="startReachDraw(\'' + pc.id + '\')">&#128207; Redraw</button>';
+          h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);startLineEdit(\'sow\',\'pc-reach\');renderWizardStep()">&#9998; ' + (editingThis ? 'Editing…' : 'Edit vertices') + '</button>';
+          h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);flipPCReachDirection()">&#8646; Flip flow direction</button>';
+          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc, rBtn) : '');
+        } else {
+          h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="startReachDraw(\'' + pc.id + '\')">&#128207; Draw ' + pc.name.charAt(0).toLowerCase() + pc.name.slice(1) + '</button>';
+          if (rHasPP && !sec) h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);copyPPReachToPrimaryChannel()">&#8942; Copy pre-project reach</button>';
+          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc, rBtn) : '');
         }
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Valley length</span><span class="wz-metric-val '+(pcValleyFt?'':'missing')+'">'+(pcValleyFt||'calculating…')+'</span></div>';
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val '+(pcSinuosity?'':'missing')+'">'+(pcSinuosity||'calculating…')+'</span></div>';
-        h += buildSOWElevChartHTML(we);
-        h += '<button class="wz-action-btn secondary" style="margin-top:8px" onclick="startSOWDraw(\'pc-reach\',\'line\',\'Primary Channel\');renderWizardStep()">&#128207; Redraw</button>';
-        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc-reach'):'');
-        h += '<button class="wz-action-btn secondary" onclick="startLineEdit(\'sow\',\'pc-reach\');renderWizardStep()">&#9998; Edit vertices</button>';
-        h += '<button class="wz-action-btn secondary" onclick="flipPCReachDirection();renderWizardStep()">&#8646; Flip flow direction</button>';
-        h += '<div class="wz-tip">Flow direction is normally set from elevation data — flip it manually if that\'s unavailable or looks wrong.</div>';
-      } else {
-        h += '<button class="wz-action-btn" onclick="startSOWDraw(\'pc-reach\',\'line\',\'Primary Channel\');renderWizardStep()">&#128207; Draw primary channel</button>';
-        h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('pc-reach'):'');
-        if (we && we.ppData['reach_len'] && we.ppData['reach_len'].layer) {
-          h += '<button class="wz-action-btn secondary" onclick="copyPPReachToPrimaryChannel()">&#8942; Copy pre-project reach</button>';
+        h += '</div>';
+        if (drawn && isAct) {
+          var rVm = reachValleyM(pc), rLm = pc.sowLayers['pc-reach'].valueM;
+          h += '<div style="margin-top:8px">';
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">Valley length</span><span class="wz-metric-val">' + (rVm ? Math.round(rVm * 3.28084).toLocaleString() + ' ft' : '—') + '</span></div>';
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">Sinuosity</span><span class="wz-metric-val">' + (rVm && rLm ? (rLm / rVm).toFixed(2) : '—') + '</span></div>';
+          if (pc.sowLayers['pc-reach']._copiedFromPP && pc._copiedFromPP && pc._copiedFromPP.widthLines) {
+            h += '<div class="wz-tip">Copied the pre-project width measurements too. You can redo them in this reach\'s Channel width step.</div>';
+          }
+          if (pc.sowLayers['pc-reach']._copiedFromPP && pc._copiedFromPP && pc._copiedFromPP.substrate && pc.substrate) {
+            h += '<div class="wz-tip">Substrate filled in from pre-project. Change it if the design differs.</div>';
+          }
+          h += buildSOWElevChartHTML(we);
+          h += '</div>';
         }
-        h += '<div class="wz-tip">Draw the designed channel centerline — this is different from the existing reach and represents where the channel will be after restoration. If the design follows the existing alignment, copy it as a starting point instead.</div>';
+        h += '</div>';
+      });
+      // Draw one of either kind, or import any number of both from one GIS file
+      // (each feature fills an empty reach of its kind first, then adds new ones).
+      h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px">';
+      h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="addReach(\'primary\')">&#43; Add primary channel</button>';
+      h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="addReach(\'secondary\')">&#43; Add secondary channel</button>';
+      if (typeof gisImportButtonHtml === 'function') h += gisImportButtonHtml('reaches', 'add').replace('class="pm-draw-btn secondary"', 'class="pm-draw-btn secondary" ' + rBtn).replace('Import from file', 'Import reaches from file');
+      h += '</div>';
+      var rDrawn = rList.filter(channelDrawn);
+      var rMissingFlow = rList.filter(function(pc){ return channelKind(pc) === 'secondary' && channelDrawn(pc) && !pc.flowType; });
+      if (rDrawn.length && wizardStepStatus(we, 'reaches') === 'done') {
+        h += '<div class="wz-status done">&#10003; ' + (rDrawn.length === 1 ? '1 reach' : 'All ' + rDrawn.length + ' reaches') + ' drawn.</div>';
+      } else if (rMissingFlow.length) {
+        h += '<div class="wz-tip">Choose a flow type for each secondary channel.</div>';
+      } else if (rDrawn.length) {
+        h += '<div class="wz-tip">Draw or remove the reaches marked "Not drawn" to continue.</div>';
       }
+      h += '<div class="wz-tip">Flow direction is normally set from elevation data. Flip it if that\'s unavailable or looks wrong.</div>';
       break;
     }
 
     case 'pc_width': {
-      var pcwVal = we && getActivePC(we).inputVals['pc-width'];
-      h += '<div class="wz-step-desc">Enter the designed width of the primary channel. This value will be used to estimate the area of restored channel.</div>';
-      h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
-      h += '<label style="font-size:12px;color:var(--color-text-secondary);white-space:nowrap">Channel width (ft):</label>';
-      h += '<input id="wz-pc-width-input" type="number" min="0" step="1" placeholder="e.g. 30" value="'+(pcwVal||'')+'"';
-      h += ' style="width:90px;border:1px solid var(--color-border);border-radius:4px;padding:4px 8px;font-size:13px;font-family:var(--font-sans)"';
-      h += ' onchange="setPCWidth(this.value)">';
-      h += '<span style="font-size:12px;color:var(--color-text-muted)">ft</span>';
-      h += '</div>';
-      if (pcwVal > 0) {
-        h += '<div class="wz-status done">&#10003; Primary channel width: <b>'+Math.round(pcwVal)+' ft</b></div>';
-        h += pcCopiedNoteHtml(getActivePC(we), 'width', 'pc-width');
+      var wPc = getActivePC(we);
+      var wDrawn = channelDrawn(wPc);
+      var wLinesAll = (wPc.ppData['pc_ch_width'] && wPc.ppData['pc_ch_width'].lines) || [];
+      var wLines = pcWidthLines(wPc);
+      h += '<div class="wz-step-desc">Draw 3 width cross-sections at representative riffles along this reach, the same way as the pre-project channel width. Each line stays perpendicular to the reach: click one bank, then the other. The average width sets the channel area used for pools and gravel volume.</div>';
+      if (!wDrawn) {
+        h += '<div class="wz-status warning">&#9888; Draw this reach first, in the Draw reaches step.</div>';
+        break;
       }
-      var pcBH = we && getActivePC(we).inputVals['pc-bank-height'];
-      h += '<div style="display:flex;align-items:center;gap:8px;margin:8px 0">';
-      h += '<label style="font-size:12px;color:var(--color-text-secondary);white-space:nowrap">Bank height (ft):</label>';
-      h += '<input id="wz-pc-bh-input" type="number" min="0" step="0.1" placeholder="e.g. 3.5" value="'+(pcBH||'')+'"';
-      h += ' style="width:90px;border:1px solid var(--color-border);border-radius:4px;padding:4px 8px;font-size:13px;font-family:var(--font-sans)"';
-      h += ' onchange="setPCBankHeight(this.value)">';
-      h += '<span style="font-size:12px;color:var(--color-text-muted)">ft</span>';
+      h += '<div class="wz-status ' + (wLines.length >= 3 ? 'done' : wLines.length > 0 ? 'warning' : 'pending') + '">';
+      h += wLines.length >= 3 ? '&#10003; 3 measurements recorded.' : '&#9654; ' + wLines.length + ' of 3 measurements drawn.';
       h += '</div>';
-      if (pcBH > 0) {
-        h += '<div class="wz-status done" style="margin-top:4px">&#10003; Bank height: <b>'+pcBH+' ft</b></div>';
-        h += pcCopiedNoteHtml(getActivePC(we), 'bankHt', 'pc-bank-height');
+      var wDrawingIdx = (ppDrawing && ppDrawing.metricId === 'pc_ch_width') ? ppDrawing.idx : -1;
+      for (var wi = 0; wi < 3; wi++) {
+        var wl = wLinesAll[wi] && wLinesAll[wi].lengthM ? wLinesAll[wi] : null;
+        h += '<div class="wz-metric-row">';
+        h += '<span class="wz-metric-label">Measurement ' + (wi + 1) + '</span>';
+        h += '<span class="wz-metric-val ' + (wl ? '' : 'missing') + '">' + (wDrawingIdx === wi ? 'drawing…' : wl ? Math.round(wl.lengthM * 3.28084) + ' ft' : 'not drawn') + '</span>';
+        h += '<button class="pm-draw-btn' + (wl ? ' secondary' : '') + (wDrawingIdx === wi ? ' active' : '') + '" style="margin-left:8px" onclick="wizardDrawLine(\'pc_ch_width\',' + wi + ');renderWizardStep()">' + (wl ? 'Redo' : 'Draw') + '</button>';
+        h += '</div>';
+        if (wl) {
+          h += '<div style="display:flex;align-items:center;gap:6px;padding:2px 0 4px 0">';
+          h += '<span style="font-size:11px;color:var(--color-text-muted);white-space:nowrap">Bank height (ft):</span>';
+          h += '<input type="number" min="0" step="0.1" value="' + (wl.bankHt || '') + '" placeholder="0.0" ';
+          h += 'style="width:80px;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px;font-family:var(--font-sans)" ';
+          h += 'onchange="pcSetBankHt(' + wi + ',this.value)">';
+          h += '</div>';
+        }
+      }
+      h += (typeof gisImportButtonHtml === 'function' ? gisImportButtonHtml('pc_ch_width') : '');
+      if (wLines.length) {
+        var wAvg = wPc.inputVals['pc-width'], wBh = pcAvgBankHt(wPc);
+        h += '<div class="wz-metric-row"><span class="wz-metric-label">Average channel width</span><span class="wz-metric-val">' + Math.round(wAvg) + ' ft</span></div>';
+        h += '<div class="wz-metric-row"><span class="wz-metric-label">Average bank height</span><span id="wz-pc-avg-bh" class="wz-metric-val' + (wBh ? '' : ' missing') + '">' + (wBh ? wBh + ' ft' : 'not entered') + '</span></div>';
+      }
+      if (wPc._copiedFromPP && wPc._copiedFromPP.widthLines && wLines.length) {
+        h += '<div class="wz-tip">These started as the pre-project measurements. Redo any that differ in the design.</div>';
       }
       break;
     }
@@ -11542,7 +12318,7 @@ function wizardStepBody(we, step, idx) {
       h += '<div class="wz-step-desc">Draw two boundaries for each pool — in either order, wherever the pool starts and ends. Everything outside a pool boundary is treated as riffle.</div>';
       var chuSplitReady = we && getCHUChannelPts(we);
       if (!chuSplitReady) {
-        h += '<div class="wz-status warning">&#9888; Draw the primary channel and enter a width first (Primary channel and Channel width steps) to generate the channel area.</div>';
+        h += '<div class="wz-status warning">&#9888; Measure this reach\'s width first (Channel width step) to generate the channel area.</div>';
       } else {
         var units = getActivePC(we).chuUnits || [];
         var pools = units.filter(function(u){return u.type==='pool';});
@@ -11615,154 +12391,61 @@ function wizardStepBody(we, step, idx) {
       break;
     }
 
-    case 'structures':
-      h += '<div class="wz-step-desc">Add wood structure placements — channel margin, mid-channel, and channel spanning. Click a structure type to add it, then place it on the map.</div>';
-      var structCount = 0;
-      var structTypes = [
-        {key:'cms', label:'Channel margin'},
-        {key:'mcs', label:'Mid channel'},
-        {key:'css', label:'Channel spanning'}
-      ];
-      var pcForStructs = we && getActivePC(we);
-      structTypes.forEach(function(st){
-        var list = (pcForStructs && pcForStructs.structures && pcForStructs.structures[st.key]) || [];
-        structCount += list.length;
-      });
+    case 'structures': {
+      h += '<div class="wz-step-desc">Set up each wood structure design in your plan, then place it on the map wherever it goes, on any reach. Each structure goes on the reach nearest where you click. Changing a design updates every structure placed from it.</div>';
+      h += wzStructDesignsHtml(we, 'channel', null);
 
-      // Single add button — type is set after adding via the per-structure dropdown
-      h += '<div style="margin-bottom:14px">';
-      h += '<button class="pm-draw-btn" style="height:var(--form-height-sm,32px);padding:0 12px" ';
-      h += 'onclick="wizardAddStructure(\'cms\',\'Channel Margin\')">&#43; Add structure</button>';
+      var reachList = drawnReaches(we), allStructs = [];
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Placed structures</div>';
+      h += '<div class="wz-struct-actions">';
+      h += '<button class="pm-draw-btn secondary' + (structStamp && !structStamp.designId ? ' active' : '') + '" onclick="startStructStamp(null)">&#43; One-off structure</button>';
       h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('structures','add'):'');
       h += '</div>';
-
-      // Flat structure list — same source as expert mode renderAllStructures()
-      var structs = (pcForStructs && pcForStructs.structs) || [];
-      if (!structs.length) {
-        h += '<div class="wz-status pending">&#9654; No structures added yet.</div>';
-      }
-      structs.forEach(function(s, i) {
-        var t = s.structType || 'cms';
-        var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
-        h += '<div style="background:#fff;border:1px solid #dcdcdc;border-radius:5px;padding:8px;margin-bottom:6px">';
-        h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
-        h += '<esa-select class="wz-struct-type-sel" size="xs" data-struct-id="'+s.id+'" onchange="changeStructType(null,\''+s.id+'\',this.value)"></esa-select>';
-        h += '<span style="cursor:pointer;color:#ef4444;font-size:12px" onclick="wizardDelStructure(\''+t+'\',\''+s.id+'\')">&#10005;</span>';
-        h += '</div>';
-        if (s.latlng) {
-          h += '<div style="font-size:11px;color:#0f6849;margin-bottom:4px">&#10003; Placed on map</div>';
-        } else {
-          h += '<button class="pm-draw-btn'+(isWaiting?' active':'')+'" style="width:100%;height:auto;padding:5px;margin-bottom:4px" ';
-          h += 'onclick="startStructPoint(\''+t+'\',\''+s.id+'\')">&#9679; '+(isWaiting?'Click map to place…':'Place on map')+'</button>';
-        }
-        h += '<esa-text-field placeholder="Description (e.g. Single-key LWD jam)" style="display:block;margin-bottom:4px" ';
-        h += 'value="'+(s.desc||'')+'" size="sm" ';
-        h += 'onchange="updateStructure(\''+t+'\',\''+s.id+'\',\'desc\',this.value)"></esa-text-field>';
-        h += '<div style="display:flex;gap:8px">';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Large pieces (&gt;12")</div>';
-        h += '<input type="number" min="0" placeholder="0" value="'+(s.large||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" ';
-        h += 'oninput="updateStructure(\''+t+'\',\''+s.id+'\',\'large\',+this.value)"></div>';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Small pieces (&lt;12")</div>';
-        h += '<input type="number" min="0" placeholder="0" value="'+(s.small||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" ';
-        h += 'oninput="updateStructure(\''+t+'\',\''+s.id+'\',\'small\',+this.value)"></div>';
-        h += '</div></div>';
+      reachList.forEach(function(pcS){
+        var list = pcS.structs || [];
+        allStructs = allStructs.concat(list);
+        var tl = 0, ts = 0; list.forEach(function(x){ tl += (+x.large || 0); ts += (+x.small || 0); });
+        h += '<div class="wz-struct-reach-head"><span class="wz-struct-reach-swatch" style="background:' + pcChannelColor(we, pcS.id) + '"></span>'
+           + '<span class="wz-struct-reach-name">' + gisEscSafe(pcS.name) + '</span>'
+           + '<span class="wz-struct-count">' + (list.length ? list.length + (list.length === 1 ? ' structure' : ' structures') + ' · ' + tl + ' large, ' + ts + ' small' : 'None yet') + '</span></div>';
+        list.forEach(function(st){ h += wzPlacedStructHtml(we, 'channel', st, channelStructList(we).indexOf(st) + 1); });
       });
-      if (structs.length) {
-        var tL=0, tS=0;
-        structs.forEach(function(s){ tL+=(+s.large||0); tS+=(+s.small||0); });
-        h += '<div style="background:#f3f7fc;border-radius:4px;padding:8px;margin-top:8px">';
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Total large pieces (&gt;12")</span><span id="wz-struct-total-l" class="wz-metric-val">'+tL+'</span></div>';
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">Total small pieces (&lt;12")</span><span id="wz-struct-total-s" class="wz-metric-val">'+tS+'</span></div>';
-        h += '</div>';
+      if (allStructs.length) {
+        h += '<div class="wz-struct-section-title">Project totals</div>';
+        h += wzStructTotalsHtml(we, allStructs);
       }
-
-
+      h += '</div>';
       break;
+    }
 
     case 'pc_channel_done': {
-      var pcDone = getActivePC(we);
-      var pcDoneReachDrawn = !!(pcDone.sowLayers['pc-reach'] && pcDone.sowLayers['pc-reach'].layer);
-      h += '<div class="wz-step-desc">This primary channel is complete.</div>';
-      if (pcDoneReachDrawn) {
-        h += '<div class="wz-status done" style="font-size:13px;padding:14px">&#10003; <b>'+pcDone.name+' complete!</b></div>';
+      var doneList = drawnReaches(we);
+      h += '<div class="wz-step-desc">That\'s everything for the reaches. Here\'s a summary of each one.</div>';
+      if (wizardStepStatus(we, 'pc_channel_done') === 'done') {
+        h += '<div class="wz-status done" style="font-size:13px;padding:14px">&#10003; <b>All ' + (doneList.length === 1 ? 'reach' : doneList.length + ' reaches') + ' complete!</b></div>';
       } else {
-        h += '<div class="wz-status warning" style="font-size:13px;padding:14px">&#9888; <b>'+pcDone.name+'</b> has no reach drawn yet — go back and draw it before continuing.</div>';
+        h += '<div class="wz-status warning" style="font-size:13px;padding:14px">&#9888; Some reaches are missing a width, metrics or a designed floodplain. They\'re marked "not entered" below.</div>';
       }
-      var pcDoneMetrics = [
-        ['Reach length', (pcDone.sowLayers['pc-reach']&&pcDone.sowLayers['pc-reach'].valueM) ? Math.round(pcDone.sowLayers['pc-reach'].valueM*3.28084).toLocaleString()+' ft' : null],
-        ['Channel width', pcDone.inputVals['pc-width'] ? Math.round(pcDone.inputVals['pc-width'])+' ft' : null],
-        ['CHUs', pcDone.chuUnits && pcDone.chuUnits.length > 0 ? pcDone.chuUnits.length+' units' : null],
-        ['Gravel placements', pcDone.gravelPlacements && pcDone.gravelPlacements.length > 0 ? pcDone.gravelPlacements.length : null]
-      ];
-      pcDoneMetrics.forEach(function(m) {
-        h += '<div class="wz-metric-row"><span class="wz-metric-label">'+m[0]+'</span>';
-        h += '<span class="wz-metric-val '+(m[1]?'':'missing')+'">'+( m[1] || 'not entered')+'</span></div>';
-      });
-      break;
-    }
-
-    case 'sc_draw': {
-      var scReaches = we.scReaches || [];
-      h += '<div class="wz-step-desc">Draw each secondary channel and enter its width. The area buffer will appear automatically once a width is entered.</div>';
-      h += '<button class="wz-action-btn'+(scReaches.length>0?' secondary':'')+'" onclick="showInnerTab(\'work\');startSCReachDraw()">&#128207; '+(scReaches.length>0?'Add another':'Draw secondary channel')+'</button>';
-      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('sc'):'');
-      if (scReaches.length > 0) {
-        scReaches.forEach(function(r, i) {
-          var ft = r.valueM ? Math.round(r.valueM*3.28084).toLocaleString()+' ft' : '—';
-          var areaAc = (r.width && r.valueM) ? ((r.valueM * (r.width/3.28084)) * 0.000247105).toFixed(3)+' ac' : null;
-          h += '<div style="background:#2a6a9c0d;border:2px solid #2a6a9c55;border-radius:6px;padding:8px 10px;margin-top:8px">';
-          h += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">';
-          h += '<span style="font-size:12px;font-weight:600;color:#2a6a9c">Channel '+(i+1)+'</span>';
-          h += '<span style="font-size:11px;color:#555">'+ft+'</span>';
-          h += '<button onclick="deleteSCReach(\''+r.id+'\');renderWizardStep()" title="Remove" style="background:transparent;border:none;color:#c44a4a;font-size:14px;cursor:pointer;padding:0 4px;line-height:1">&#10005;</button>';
-          h += '</div>';
-          h += '<div style="display:flex;flex-direction:column;gap:6px">';
-          h += '<div style="display:flex;align-items:center;gap:8px">';
-          h += '<label style="font-size:11px;color:var(--color-text-secondary);white-space:nowrap;min-width:70px">Width (ft):</label>';
-          h += '<input type="number" min="0" step="1" placeholder="e.g. 15" value="'+(r.width||'')+'"';
-          h += ' style="width:80px;border:1px solid var(--color-border);border-radius:4px;padding:3px 7px;font-size:12px;font-family:var(--font-sans)"';
-          h += ' onchange="setSCReachWidth(\''+r.id+'\',this.value)">';
-          if (areaAc) h += '<span style="font-size:11px;color:var(--color-text-muted)">~ '+areaAc+'</span>';
-          h += '</div>';
-          h += '<div style="display:flex;align-items:center;gap:8px">';
-          h += '<label style="font-size:11px;color:var(--color-text-secondary);white-space:nowrap;min-width:70px">Flow type:</label>';
-          h += '<esa-select class="wz-sc-flow-sel" size="sm" data-reach-id="'+r.id+'" onchange="setSCReachFlowType(\''+r.id+'\',this.value)"></esa-select>';
-          h += '</div>';
-          h += '</div>';
-          h += '</div>';
+      doneList.forEach(function(pcDone) {
+        h += '<div class="wz-group-head divided" style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:3px;border-radius:2px;background:' + pcChannelColor(we, pcDone.id) + '"></span>' + pcDone.name + '</div>';
+        var savedDone = we.activePCId; we.activePCId = pcDone.id;
+        var fpDone = wizardStepStatus(we, 'pc_fp', true) === 'done';
+        we.activePCId = savedDone;
+        var pcDoneMetrics = [
+          ['Flow type', channelKind(pcDone) === 'secondary' ? (pcDone.flowType || null) : 'n/a'],
+          ['Substrate', pcDone.substrate || null],
+          ['Reach length', (pcDone.sowLayers['pc-reach']&&pcDone.sowLayers['pc-reach'].valueM) ? Math.round(pcDone.sowLayers['pc-reach'].valueM*3.28084).toLocaleString()+' ft' : null],
+          ['Channel width', pcDone.inputVals['pc-width'] ? Math.round(pcDone.inputVals['pc-width'])+' ft' : null],
+          ['Habitat units', pcDone.chuUnits && pcDone.chuUnits.length > 0 ? pcDone.chuUnits.length+' units' : null],
+          ['Designed floodplain', fpDone ? 'Drawn' : null],
+          ['Gravel placements', pcDone.gravelPlacements && pcDone.gravelPlacements.length > 0 ? pcDone.gravelPlacements.length : null]
+        ];
+        pcDoneMetrics.forEach(function(m) {
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">'+m[0]+'</span>';
+          h += '<span class="wz-metric-val '+(m[1]?'':'missing')+'">'+( m[1] || 'not entered')+'</span></div>';
         });
-        var allComplete = scReaches.every(function(r){return r.width>0 && r.flowType;});
-        if (allComplete && scReaches.length > 0) {
-          var totalAc = scReaches.reduce(function(a,r){return a+(r.valueM*(r.width/3.28084)*0.000247105);},0).toFixed(3);
-          h += '<div class="wz-status done" style="margin-top:8px">&#10003; '+scReaches.length+' channel'+(scReaches.length>1?'s':'')+' · '+totalAc+' ac total</div>';
-        } else if (scReaches.length > 0) {
-          h += '<div class="wz-tip" style="margin-top:8px">Enter a width and flow type for each channel.</div>';
-        }
-      }
-      break;
-    }
-
-    case 'sc_wood': {
-      var scLarge = (we && we.inputVals && we.inputVals['sc-large-wood'] !== undefined) ? we.inputVals['sc-large-wood'] : '';
-      var scSmall = (we && we.inputVals && we.inputVals['sc-small-wood'] !== undefined) ? we.inputVals['sc-small-wood'] : '';
-      h += '<div class="wz-step-desc">Enter the total number of wood pieces placed across all secondary channels.</div>';
-      h += '<div style="display:flex;flex-direction:column;gap:8px;margin:8px 0">';
-      h += '<div style="display:flex;align-items:center;gap:8px">';
-      h += '<label style="font-size:12px;color:var(--color-text-secondary);min-width:110px">Large wood (≥12&quot;):</label>';
-      h += '<input type="number" min="0" step="1" placeholder="0" value="'+scLarge+'"';
-      h += ' style="width:80px;border:1px solid var(--color-border);border-radius:4px;padding:4px 8px;font-size:13px;font-family:var(--font-sans)"';
-      h += ' onchange="setSCWood(\'sc-large-wood\',this.value)">';
-      h += '</div>';
-      h += '<div style="display:flex;align-items:center;gap:8px">';
-      h += '<label style="font-size:12px;color:var(--color-text-secondary);min-width:110px">Small wood (&lt;12&quot;):</label>';
-      h += '<input type="number" min="0" step="1" placeholder="0" value="'+scSmall+'"';
-      h += ' style="width:80px;border:1px solid var(--color-border);border-radius:4px;padding:4px 8px;font-size:13px;font-family:var(--font-sans)"';
-      h += ' onchange="setSCWood(\'sc-small-wood\',this.value)">';
-      h += '</div>';
-      h += '</div>';
-      if (scLarge > 0 || scSmall > 0) {
-        h += '<div class="wz-status done">&#10003; Large: <b>'+(scLarge||0)+'</b> · Small: <b>'+(scSmall||0)+'</b></div>';
-      }
+      });
       break;
     }
 
@@ -11771,33 +12454,18 @@ function wizardStepBody(we, step, idx) {
       h += wzFPDrawRow(we, 'fp-logs-area', 'polygon', 'Large-log placement area');
       h += wzFPInputRow(we, 'fp-large-logs', '# Large logs placed');
 
-      h += '<div style="margin:2px 0 10px">';
-      h += '<button class="pm-draw-btn" onclick="wizardAddFPStructure()">&#43; Add structure</button>';
+      h += wzStructDesignsHtml(we, 'fp', null);
+      var fpStructs = (we && we.fpStructs) || [];
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Placed floodplain structures</div>';
+      h += '<div class="wz-struct-actions">';
+      h += '<button class="pm-draw-btn secondary" onclick="wizardAddFPStructure()">&#43; One-off structure</button>';
       h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_structs','add'):'');
       h += '</div>';
-      var fpStructs = (we && we.fpStructs) || [];
-      if (!fpStructs.length) {
-        h += '<div class="wz-status pending">&#9654; No floodplain structures added yet.</div>';
-      }
-      fpStructs.forEach(function(s) {
-        var t = s.structType || 'fps';
-        var isWaiting = pendingStructPoint && pendingStructPoint.id === s.id;
-        h += '<div style="background:#fff;border:1px solid #dcdcdc;border-radius:5px;padding:8px;margin-bottom:6px">';
-        h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
-        h += '<span style="font-size:11px;font-weight:600;color:#7c7c7c">Floodplain structure</span>';
-        h += '<span style="cursor:pointer;color:#ef4444;font-size:12px" onclick="wizardDelFPStructure(\''+s.id+'\')">&#10005;</span>';
-        h += '</div>';
-        if (s.latlng) {
-          h += '<div style="font-size:11px;color:#0f6849;margin-bottom:4px">&#10003; Placed on map</div>';
-        } else {
-          h += '<button class="pm-draw-btn'+(isWaiting?' active':'')+'" style="width:100%;height:auto;padding:5px;margin-bottom:4px" onclick="startStructPoint(\''+t+'\',\''+s.id+'\')">&#9679; '+(isWaiting?'Click map to place…':'Place on map')+'</button>';
-        }
-        h += '<esa-text-field placeholder="Description (e.g. Engineered log jam)" value="'+(s.desc||'')+'" style="display:block;margin-bottom:4px" size="sm" onchange="updateFPStructure(\''+s.id+'\',\'desc\',this.value)"></esa-text-field>';
-        h += '<div style="display:flex;gap:8px">';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Large pieces (&gt;12")</div><input type="number" min="0" placeholder="0" value="'+(s.large||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" oninput="updateFPStructure(\''+s.id+'\',\'large\',+this.value)"></div>';
-        h += '<div style="flex:1"><div style="font-size:11px;color:#7c7c7c;margin-bottom:2px">Small pieces (&lt;12")</div><input type="number" min="0" placeholder="0" value="'+(s.small||'')+'" style="width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdcdc;color:#3d3d3d;padding:3px 6px;border-radius:3px;font-size:11px" oninput="updateFPStructure(\''+s.id+'\',\'small\',+this.value)"></div>';
-        h += '</div></div>';
-      });
+      if (!fpStructs.length) h += '<div class="wz-status pending">&#9654; No floodplain structures placed yet.</div>';
+      fpStructs.forEach(function(st, i){ h += wzPlacedStructHtml(we, 'fp', st, i + 1); });
+      h += wzStructTotalsHtml(we, fpStructs);
+      h += '</div>';
       break;
     }
 
@@ -11888,13 +12556,111 @@ function wizardStepBody(we, step, idx) {
   return h;
 }
 
+// Steps that must be completed before advancing.
+var WZ_REQUIRED_STEPS = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right', 'reaches', 'pc_width'];
+
+// What a required step still needs, as [{sel, message}]: sel finds the field or
+// button in the rendered step body. For a step that covers every reach, only the
+// reach being shown (Next then walks to any other incomplete reach).
+function wizardMissingItems(we, step) {
+  if (!we || !step) return [];
+  var out = [];
+  function drawBtn(onclick, msg) { out.push({sel: 'button[onclick^="' + onclick + '"]', message: msg}); }
+  switch (step.id) {
+    case 'perimeter':
+      if (wizardStepStatus(we, 'perimeter') !== 'done') drawBtn("wizardDraw('perimeter')", 'Draw the project boundary');
+      break;
+    case 'reach':
+      if (wizardStepStatus(we, 'reach') !== 'done') drawBtn('startReachAutoDetect()', 'Draw or auto-detect the stream reach');
+      break;
+    case 'ch_width': {
+      var lines = (we.ppData['ch_width'] && we.ppData['ch_width'].lines) || [];
+      for (var i = 0; i < 3; i++) if (!(lines[i] && lines[i].lengthM)) drawBtn("wizardDrawLine('ch_width'," + i + ")", 'Draw width measurement ' + (i + 1));
+      break;
+    }
+    case 'fp_left': case 'fp_right':
+      if (wizardStepStatus(we, step.id) !== 'done') drawBtn("startPPDraw('" + step.id + "'", 'Draw the ' + (step.id === 'fp_left' ? 'left' : 'right') + ' floodplain edge');
+      break;
+    case 'reaches':
+      (we.primaryChannels || []).forEach(function(pc){
+        if (!channelDrawn(pc)) drawBtn("startReachDraw('" + pc.id + "')", 'Draw ' + gisLcFirstSafe(pc.name) + ', or remove it');
+        else if (channelKind(pc) === 'secondary' && !pc.flowType) out.push({sel: 'esa-select.wz-sc-flow-sel[data-pc-id="' + pc.id + '"]', message: 'Choose a flow type for ' + gisLcFirstSafe(pc.name), select: true});
+      });
+      break;
+    case 'pc_width': {
+      var pc = getActivePC(we); if (!pc) break;
+      var wl = ((pc.ppData['pc_ch_width'] && pc.ppData['pc_ch_width'].lines) || []);
+      for (var j = 0; j < 3; j++) if (!(wl[j] && wl[j].lengthM)) drawBtn("wizardDrawLine('pc_ch_width'," + j + ")", 'Draw width measurement ' + (j + 1) + ' for ' + gisLcFirstSafe(pc.name));
+      break;
+    }
+  }
+  return out;
+}
+function gisLcFirstSafe(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+
+// Set by a Next click that a missing field blocked: the step (and reach) whose
+// missing fields are shown, until you move to another step or reach.
+var wzMissingFor = null;
+function wizardShowMissing() {
+  var we = getActiveWE(), step = currentWizardStep(); if (!we || !step) return;
+  wzMissingFor = step.id + '|' + (step.perReach ? we.activePCId : '');
+  renderWizardStep();
+  var sum = document.getElementById('wz-error-summary');
+  if (sum) { sum.scrollIntoView({block: 'start'}); sum.focus(); }
+}
+// After the step body renders: the summary at the top, and each missing field
+// marked (select error state; draw buttons outlined), with an id for its link.
+function applyMissingHighlights(we, step, bodyEl) {
+  var key = step.id + '|' + (step.perReach && we ? we.activePCId : '');
+  if (wzMissingFor !== key) return;
+  var items = wizardMissingItems(we, step);
+  if (!items.length) { wzMissingFor = null; return; }
+  var errors = [];
+  items.forEach(function(it, n){
+    var el = bodyEl.querySelector(it.sel);
+    if (!el) { errors.push({message: it.message}); return; }
+    if (!el.id) el.id = 'wz-missing-' + n;
+    if (it.select) el.errorText = 'Required'; else el.classList.add('wz-missing');
+    errors.push({field: el.id, message: it.message});
+  });
+  var sum = document.createElement('esa-error-summary');
+  sum.id = 'wz-error-summary';
+  sum.setAttribute('heading', 'Before you continue');
+  sum.style.display = 'block';
+  sum.style.marginBottom = '12px';
+  sum.errors = errors;
+  var title = bodyEl.querySelector('.wz-step-title');
+  var anchor = bodyEl.querySelector('.wz-reach-progress') || title;
+  if (anchor && anchor.nextSibling) anchor.parentNode.insertBefore(sum, anchor.nextSibling); else bodyEl.prepend(sum);
+}
+
+// After an edit that doesn't re-render the step (a dropdown change keeps focus
+// and scroll), drop the marks and summary entries for what's now filled in.
+function refreshMissingInPlace() {
+  if (!wzMissingFor) return;
+  var we = getActiveWE(), step = currentWizardStep();
+  var body = document.querySelector('#wizard-body-panel .wz-body');
+  var sum = document.getElementById('wz-error-summary');
+  if (!we || !step || !body || !sum) return;
+  var still = wizardMissingItems(we, step).map(function(it){ return it.message; });
+  sum.errors = (sum.errors || []).filter(function(e){
+    if (still.indexOf(e.message) >= 0) return true;
+    var el = e.field && document.getElementById(e.field);
+    if (el) { el.classList.remove('wz-missing'); if ('errorText' in el) el.errorText = ''; }
+    return false;
+  });
+  if (!sum.errors.length) { sum.remove(); wzMissingFor = null; }
+}
+
 function wizardStepFooter(we, step, idx) {
   var vis = getVisibleSteps();
   var backDisabled = idx === 0 ? 'disabled' : '';
-  var status = wizardStepStatus(we, step.id);
+  // On a step that covers every reach, Next first walks through the reaches, so
+  // the button reflects the reach you're on until the last one.
+  var nextReach = step.perReach ? reachAfter(we, 1) : null;
+  var status = wizardStepStatus(we, step.id, !!nextReach);
   var isLast = idx === vis.length - 1;
-  // Steps that must be completed before advancing
-  var required  = ['perimeter', 'reach', 'ch_width', 'fp_left', 'fp_right'];
+  var required  = WZ_REQUIRED_STEPS;
   // Steps where "Skip ›" shows when empty, "Next ›" when something is entered
   var skippable = ['bank_ht', 'substrate', 'pp_wetland', 'pp_pools', 'chu_split', 'structures', 'pc_gravel',
     'fp_structures', 'fp_reach_width', 'fp_grading', 'fp_road', 'fp_berm', 'fp_revetment', 'fp_tailings', 'fp_wetland_enhance',
@@ -11904,9 +12670,11 @@ function wizardStepFooter(we, step, idx) {
   if (isLast) {
     nextLabel = '&#10003; Finish'; nextCls = 'success'; nextDisabled = '';
   } else if (required.indexOf(step.id) >= 0) {
+    // Never disabled: on a step with something missing, Next lists and highlights
+    // it instead (wizardShowMissing) — a dead button gave no clue what was needed.
     nextLabel = 'Next ›';
     nextCls = status === 'done' ? 'success' : '';
-    nextDisabled = status !== 'done' ? 'disabled' : '';
+    nextDisabled = '';
   } else if (skippable.indexOf(step.id) >= 0 && status !== 'done') {
     // Nothing entered yet — show Skip in the same position
     nextLabel = 'Skip ›'; nextCls = 'skip'; nextDisabled = '';
@@ -11915,16 +12683,75 @@ function wizardStepFooter(we, step, idx) {
     nextCls = status === 'done' ? 'success' : '';
     nextDisabled = '';
   }
+  if (nextReach && !nextDisabled) nextLabel = (nextLabel.indexOf('Skip') === 0 ? 'Skip' : 'Next') + ' reach ›';
+  if (step.perReach && !nextReach && required.indexOf(step.id) >= 0 && status !== 'done' && firstIncompleteReach(we, step.id)) {
+    // Last reach is done but an earlier one isn't: Next takes you back to it.
+    if (wizardStepStatus(we, step.id, true) === 'done') { nextLabel = 'Next reach ›'; nextDisabled = ''; nextCls = ''; }
+  }
   return '<button class="wz-btn-back" '+backDisabled+' onclick="wizardBack()">‹ Back</button>' +
          '<button class="wz-btn-next '+nextCls+'" '+nextDisabled+' onclick="wizardNext()">'+nextLabel+'</button>';
 }
 
+// ── Reach picker for steps that cover every reach ──
+// The reach before (dir -1) or after (dir 1) the active one, among drawn reaches.
+function reachAfter(we, dir) {
+  var rs = drawnReaches(we); if (!rs.length) return null;
+  var at = rs.map(function(c){ return c.id; }).indexOf(we.activePCId);
+  if (at < 0) return null;
+  return rs[at + dir] || null;
+}
+function firstIncompleteReach(we, stepId) {
+  var saved = we.activePCId, found = null;
+  drawnReaches(we).some(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, stepId, true) !== 'done') { found = pc; return true; } return false; });
+  we.activePCId = saved;
+  return found;
+}
+function wzReachPickerHtml(we, step) {
+  var rs = drawnReaches(we);
+  if (!rs.length) return '<div class="wz-status warning">&#9888; No reaches drawn yet. Go back to Draw reaches first.</div>';
+  var saved = we.activePCId, nDone = 0;
+  rs.forEach(function(pc){ we.activePCId = pc.id; if (wizardStepStatus(we, step.id, true) === 'done') nDone++; });
+  we.activePCId = saved;
+  var cur = getActivePC(we);
+  var h = '<div class="wz-reach-picker">';
+  h += '<esa-select class="wz-reach-pick-sel" size="sm" label="Reach" data-step-id="' + step.id + '" onchange="wizardSwitchReach(this.value)"></esa-select>';
+  h += '</div>';
+  h += '<div class="wz-reach-progress"><span class="wz-reach-swatch" style="background:' + pcChannelColor(we, cur.id) + '" title="Map color of ' + cur.name + '"></span>';
+  h += nDone + ' of ' + rs.length + ' reach' + (rs.length === 1 ? '' : 'es') + ' done</div>';
+  return h;
+}
+function wireReachPicker(we) {
+  var sel = document.querySelector('esa-select.wz-reach-pick-sel'); if (!sel) return;
+  var stepId = sel.dataset.stepId, saved = we.activePCId;
+  sel.options = drawnReaches(we).map(function(pc){
+    we.activePCId = pc.id;
+    var ok = wizardStepStatus(we, stepId, true) === 'done';
+    return { label: pc.name + (ok ? ' \u2713' : ''), value: pc.id };
+  });
+  we.activePCId = saved;
+  sel.value = saved;
+}
+// Show another reach on the current step (re-runs the step's map setup, e.g. zoom).
+function wizardSwitchReach(pcId) {
+  var we = getActiveWE(); if (!we || !pcId || we.activePCId === pcId) return;
+  if (!confirmLeaveDrawInProgress()) { renderWizardStep(); return; }
+  we.activePCId = pcId;
+  renderWizardStep();
+  wizardAutoActivate();
+}
+
 // Steps repeated per primary channel carry a pcId — landing on one makes that
 // channel the active one so status/body/draw functions resolve it via getActivePC().
-function syncActivePCForStep(idx) {
+function syncActivePCForStep(idx, dir) {
   var we = getActiveWE(); if (!we) return;
   var step = getVisibleSteps()[idx];
-  if (step && step.pcId) we.activePCId = step.pcId;
+  if (!step || !step.perReach) return;
+  var rs = drawnReaches(we); if (!rs.length) return;
+  // Moving forward starts at the first reach, back lands on the last; a jump from
+  // the stepper keeps the reach you were on.
+  if (dir === 1) we.activePCId = rs[0].id;
+  else if (dir === -1) we.activePCId = rs[rs.length - 1].id;
+  else if (!rs.some(function(c){ return c.id === we.activePCId; })) we.activePCId = rs[0].id;
 }
 
 // Any real navigation snaps the stepper accordion back to auto-following wherever
@@ -11980,13 +12807,35 @@ function confirmLeaveDrawInProgress() {
   return confirm('You have an unfinished drawing on this step. Leaving now will discard it — continue?');
 }
 
+// On a step that covers every reach, move to the next/previous reach if there is one.
+// Returns true when it did (so the caller stays on this step).
+function wizardStepReach(dir) {
+  var we = getActiveWE(), step = getVisibleSteps()[wizardStep];
+  if (!we || !step || !step.perReach) return false;
+  var r = reachAfter(we, dir);
+  if (!r && dir === 1) {
+    // Last reach: if a required step is still incomplete on an earlier reach, go there.
+    var REQ = {pc_width:1};
+    if (REQ[step.id] && wizardStepStatus(we, step.id, true) === 'done') r = firstIncompleteReach(we, step.id);
+  }
+  if (!r) return false;
+  we.activePCId = r.id;
+  renderWizardStep();
+  wizardAutoActivate();
+  return true;
+}
+
 function wizardNext() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
+  var curStep = currentWizardStep(), curWE = getActiveWE();
+  if (curStep && curWE && WZ_REQUIRED_STEPS.indexOf(curStep.id) >= 0 &&
+      wizardStepStatus(curWE, curStep.id, !!curStep.perReach) !== 'done') { wizardShowMissing(); return; }
+  if (wizardStepReach(1)) return;
   var vis = getVisibleSteps();
   if (wizardStep < vis.length - 1) {
     wizardStep++;
-    syncActivePCForStep(wizardStep);
+    syncActivePCForStep(wizardStep, 1);
     renderWizardStep();
     wizardAutoActivate();
   }
@@ -11995,7 +12844,8 @@ function wizardNext() {
 function wizardBack() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
-  if (wizardStep > 0) { wizardStep--; syncActivePCForStep(wizardStep); renderWizardStep(); wizardAutoActivate(); }
+  if (wizardStepReach(-1)) return;
+  if (wizardStep > 0) { wizardStep--; syncActivePCForStep(wizardStep, -1); renderWizardStep(); wizardAutoActivate(); }
 }
 
 function wizardGoToStep(idx) {
@@ -12003,8 +12853,10 @@ function wizardGoToStep(idx) {
   wzOpenSection = null;
   var vis = getVisibleSteps();
   if (idx < 0 || idx >= vis.length) return;
+  // Between two reach steps, keep the reach you're on; arriving from elsewhere, start at the first.
+  var fromReachStep = !!(vis[wizardStep] && vis[wizardStep].perReach);
   wizardStep = idx;
-  syncActivePCForStep(wizardStep);
+  syncActivePCForStep(wizardStep, fromReachStep ? 0 : 1);
   renderWizardStep();
   wizardAutoActivate();
 }
@@ -12013,7 +12865,8 @@ function wizardSkip() {
   if (!confirmLeaveDrawInProgress()) return;
   wzOpenSection = null;
   var vis = getVisibleSteps();
-  if (wizardStep < vis.length - 1) { wizardStep++; syncActivePCForStep(wizardStep); renderWizardStep(); wizardAutoActivate(); }
+  if (wizardStepReach(1)) return;
+  if (wizardStep < vis.length - 1) { wizardStep++; syncActivePCForStep(wizardStep, 1); renderWizardStep(); wizardAutoActivate(); }
 }
 
 // Cancels every interactive map mode (manual draws, auto-detects, vertex editing) at
@@ -12029,6 +12882,7 @@ function cancelAllDrawModes(exceptStepId) {
   if (crDrawing) { crDrawing = null; drawPts = []; clearPreview(); }
   pendingStructPoint = null;
   pendingGravelPoint = null;
+  if (structStamp) { structStamp = null; document.getElementById('mapwrap').classList.remove('drawing'); setMapHint(''); }
   if (chuDrawing) cancelCHUSplit();
   if (chuPoolMode) { chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null; }
   // cancelLineEdit() now delegates to commitLineEdit(true) itself, so this keeps the
@@ -12065,6 +12919,34 @@ function wizardAutoActivate() {
   applyShapeVisibility(); // the user's legend choices win over the step's guesses
 }
 
+// Fit the map to the active reach: its channel area when it has one (so the
+// pools/riffles drawn on it are framed), else the reach line itself.
+function fitAllReaches(we, pad) {
+  var b = null;
+  drawnReaches(we).forEach(function(pc){
+    var l = (pc.sowLayers['pc-area'] && pc.sowLayers['pc-area'].layer) || (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer);
+    if (l) { b = b ? b.extend(l.getBounds()) : L.latLngBounds(l.getBounds().getSouthWest(), l.getBounds().getNorthEast()); }
+  });
+  if (!b) return false;
+  try { map.fitBounds(b, {padding:[pad || 40, pad || 40]}); return true; } catch (e) { return false; }
+}
+function fitActiveReach(we, pad) {
+  var pc = we && getActivePC(we); if (!pc) return false;
+  var l = (pc.sowLayers['pc-area'] && pc.sowLayers['pc-area'].layer) || (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer);
+  if (!l) return false;
+  try { map.fitBounds(l.getBounds(), {padding:[pad || 40, pad || 40]}); return true; } catch (e) { return false; }
+}
+
+// Same for the pre-project reach: its channel area, else the reach line.
+function fitPPReach(we, pad) {
+  if (!we) return false;
+  var chPts = getPPChannelPts(we), reachL = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+  var b = chPts && chPts.length ? L.latLngBounds(chPts) : (reachL ? reachL.getBounds() : null);
+  if (!b || !b.isValid()) return false;
+  map.fitBounds(b, {padding:[pad || 40, pad || 40]});
+  return true;
+}
+
 function wizardAutoActivateStep(step, we) {
   switch(step.id) {
     case 'perimeter':
@@ -12079,7 +12961,7 @@ function wizardAutoActivateStep(step, we) {
     case 'chu_details':
       // Re-render units so riffle labels appear (they're suppressed in chu_split step)
       if (we && getActivePC(we).chuUnits) { setLabelsVisible(true); renderCHUUnits(we); }
-      if (we && getActivePC(we).sowLayers['pc-area'] && getActivePC(we).sowLayers['pc-area'].layer) map.fitBounds(getActivePC(we).sowLayers['pc-area'].layer.getBounds(), {padding:[40,40]});
+      fitActiveReach(we, 40);
       break;
     case 'chu_split':
       if (we) { initCHUUnits(we); }
@@ -12088,10 +12970,10 @@ function wizardAutoActivateStep(step, we) {
           // Perimeter must always be visible in this step regardless of toggle state
           if (!map.hasLayer(chuPerim)) map.addLayer(chuPerim);
           chuPerim.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0});
-          map.fitBounds(chuPerim.getBounds(), {padding:[30,30]});
-        } else if (we && getActivePC(we).sowLayers['pc-area'] && getActivePC(we).sowLayers['pc-area'].layer) {
-          map.fitBounds(getActivePC(we).sowLayers['pc-area'].layer.getBounds(), {padding:[40,40]});
         }
+        // Frame the reach whose pools are being identified, not the whole project —
+        // with several reaches, the boundary view makes each one too small to click.
+        if (!fitActiveReach(we, 40) && chuPerim) map.fitBounds(chuPerim.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pc_metrics':
@@ -12103,37 +12985,26 @@ function wizardAutoActivateStep(step, we) {
     case 'pc_fp':
       // Show the pre-project floodplain as a reference while drawing the new one —
       // setPPLayersVisible(false) above already hid it; re-add with its normal style,
-      // same as pc_reach re-adding the pre-project reach line above.
+      // same as the Draw reaches step re-adding the pre-project reach line.
       if (we && we.ppData['fp_poly'] && we.ppData['fp_poly'].layer) {
         var ppFpL = we.ppData['fp_poly'].layer;
         if (!map.hasLayer(ppFpL)) map.addLayer(ppFpL);
       }
       if (we && getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer) map.fitBounds(getActivePC(we).sowLayers['pc-reach'].layer.getBounds(), {padding:[40,40]});
       break;
-    case 'sc_draw': case 'sc_width': case 'sc_wood': {
-      // Hide labels to reduce clutter while drawing secondary channels
-      setLabelsVisible(false);
-      // Ensure primary channel reach + area are visible as reference while drawing secondary channels
-      if (we) {
-        var pcRL = getActivePC(we).sowLayers['pc-reach'];
-        if (pcRL && pcRL.layer && !map.hasLayer(pcRL.layer)) map.addLayer(pcRL.layer);
-        var pcAL = getActivePC(we).sowLayers['pc-area'];
-        if (pcAL && pcAL.layer && !map.hasLayer(pcAL.layer)) map.addLayer(pcAL.layer);
-      }
-      // Zoom to perimeter so the full project boundary is visible while drawing
-      var scPerimL = we && we.ppData['perimeter'] && we.ppData['perimeter'].layer;
-      if (scPerimL) {
-        scPerimL.setStyle({opacity:1, weight:2, dashArray:'8 5'});
-        map.fitBounds(scPerimL.getBounds(), {padding:[30,30]});
-      } else if (we && getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer) {
-        map.fitBounds(getActivePC(we).sowLayers['pc-reach'].layer.getBounds(), {padding:[40,40]});
-      }
+    case 'pc_width': {
+      var pwReach = we && getActivePC(we) && getActivePC(we).sowLayers['pc-reach'];
+      if (pwReach && pwReach.layer) map.fitBounds(pwReach.layer.getBounds(), {padding:[60,60]});
+      showInnerTab('work');
       break;
     }
-    case 'pc_reach':
-      // Show the pre-project reach as a reference while drawing the designed channel —
+    case 'reaches':
+      // Show the pre-project reach as a reference while drawing the designed reaches —
       // setPPLayersVisible(false) above already hid it (not in ALWAYS_VISIBLE_PP), so
-      // re-add it here the same way sc_draw/sc_width/sc_wood re-add the primary channel.
+      // re-add it here. Fit to the whole project boundary when there is one, since
+      // secondary channels can sit well off the pre-project reach.
+      { var rPerim = we && we.ppData['perimeter'] && we.ppData['perimeter'].layer;
+        if (rPerim) map.fitBounds(rPerim.getBounds(), {padding:[30,30]}); }
       if (we && we.ppData['reach_len'] && we.ppData['reach_len'].layer) {
         var ppReachL = we.ppData['reach_len'].layer;
         // fitBounds FIRST: confirmed via stack trace that it can trigger Leaflet's
@@ -12144,7 +13015,7 @@ function wizardAutoActivateStep(step, we) {
         // side effect fires (only reproduced going straight to this step, e.g. via
         // the sidebar's step-jump — stepping through via Next never triggered it,
         // since fitBounds was usually already a no-op by then).
-        map.fitBounds(ppReachL.getBounds(), {padding:[40,40]});
+        if (!(we.ppData['perimeter'] && we.ppData['perimeter'].layer)) map.fitBounds(ppReachL.getBounds(), {padding:[40,40]});
         if (!map.hasLayer(ppReachL)) map.addLayer(ppReachL);
         // setPPLayersVisible(false) also hard-removed the reach's flow-direction arrow
         // markers (its d._arrowMarkers), same as the line — re-add those too, or the
@@ -12178,26 +13049,28 @@ function wizardAutoActivateStep(step, we) {
           // Perimeter must always be visible in this step regardless of toggle state
           if (!map.hasLayer(ppChuPerim)) map.addLayer(ppChuPerim);
           ppChuPerim.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0});
-          map.fitBounds(ppChuPerim.getBounds(), {padding:[30,30]});
-        } else {
-          var ppChPts = we && getPPChannelPts(we);
-          if (ppChPts) map.fitBounds(L.latLngBounds(ppChPts), {padding:[40,40]});
         }
+        // Frame the reach whose pools are being identified, not the whole project.
+        if (!fitPPReach(we, 40) && ppChuPerim) map.fitBounds(ppChuPerim.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pp_pool_details':
       // Re-render units so riffle labels appear (they're suppressed in pp_pools step)
       if (we && we.ppChuUnits) { setLabelsVisible(true); renderPPChuUnits(we); }
       { var ppChuPerim2 = we && we.ppData['perimeter'] && we.ppData['perimeter'].layer;
-        if (ppChuPerim2) map.fitBounds(ppChuPerim2.getBounds(), {padding:[30,30]});
+        if (!fitPPReach(we, 40) && ppChuPerim2) map.fitBounds(ppChuPerim2.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pp_done':
       showInnerTab('pp');
       break;
+    case 'structures':
+      // The step covers every reach: frame them all.
+      showInnerTab('work');
+      fitAllReaches(we, 40);
+      break;
     case 'chu_split':
     case 'chu_details':
-    case 'structures':
     case 'pc_channel_done':
     case 'fp_structures':
     case 'fp_reach_width':
@@ -12260,16 +13133,16 @@ function wizardSetCHUDepth(unitId, val) {
   if (u) { u.avgDepth = parseFloat(val)||0; }
 }
 
+// "No pools in this reach": on to the next reach, or past the pool steps after the last.
 function wizardSkipCHU() {
   wzOpenSection = null;
-  // Skip both chu_split and chu_details for the channel currently being stepped through
-  var vis = getVisibleSteps();
-  var curPcId = vis[wizardStep] && vis[wizardStep].pcId;
-  var detailsIdx = -1;
-  vis.forEach(function(s, i){ if (s.id === 'chu_details' && s.pcId === curPcId) detailsIdx = i; });
-  if (detailsIdx >= 0) wizardStep = detailsIdx + 1;
-  else wizardStep = Math.min(wizardStep + 2, vis.length - 1);
-  syncActivePCForStep(wizardStep);
+  if (wizardStepReach(1)) return;
+  var vis = getVisibleSteps(), we = getActiveWE();
+  // Every reach skipped its pools: Pool & riffle details has nothing to fill in.
+  var anyPools = drawnReaches(we).some(function(pc){ return pc.chuUnits && pc.chuUnits.some(function(u){ return u.type === 'pool'; }); });
+  var detailsIdx = vis.map(function(s){ return s.id; }).indexOf('chu_details');
+  wizardStep = (!anyPools && detailsIdx >= 0) ? Math.min(detailsIdx + 1, vis.length - 1) : Math.min(wizardStep + 1, vis.length - 1);
+  syncActivePCForStep(wizardStep, 1);
   renderWizardStep();
   wizardAutoActivate();
 }
@@ -12288,6 +13161,7 @@ function wizardAddStructure(type, label) {
 
 function wizardDelStructure(type, id) {
   delStructure(type, id);
+  renumberChannelStructs(getActiveWE());
   renderWizardStep();
 }
 
@@ -12315,13 +13189,16 @@ function wzFPDrawRow(we, id, geo, label) {
     else if (geo === 'segment') displayVal = Math.round(d.valueM * 3.28084) + ' ft';
     else displayVal = (d.valueM * 0.000621371).toFixed(3) + ' mi';
   }
-  var h = '<div class="wz-metric-row">';
+  // Label and value on top; Draw/Redraw and Import from file below them, the same
+  // small buttons as the reach cards and lists.
+  var h = '<div class="wz-metric-row wz-draw-row">';
   h += '<span class="wz-metric-label">' + label + '</span>';
   h += '<span class="wz-metric-val' + (displayVal ? '' : ' missing') + '">' + (displayVal || 'not drawn') + '</span>';
-  h += '<button style="background:' + (displayVal ? '#f3f7fc' : '#1e5386') + ';color:' + (displayVal ? '#3d3d3d' : '#fff') + ';border:1px solid ' + (displayVal ? '#dcdcdc' : 'transparent') + ';padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;margin-left:8px" ';
-  h += 'onclick="startSOWDraw(&apos;' + id + '&apos;,&apos;' + geo + '&apos;,&apos;' + label + '&apos;)">' + (displayVal ? 'redo' : 'draw') + '</button>';
+  h += '<div class="wz-draw-row-actions">';
+  h += '<button class="pm-draw-btn' + (displayVal ? ' secondary' : '') + '" ';
+  h += 'onclick="startSOWDraw(&apos;' + id + '&apos;,&apos;' + geo + '&apos;,&apos;' + label + '&apos;)">&#128207; ' + (displayVal ? 'Redraw' : 'Draw') + '</button>';
   if (typeof gisRowImportHtml === 'function') h += gisRowImportHtml(id, geo, label);
-  h += '</div>';
+  h += '</div></div>';
   return h;
 }
 
@@ -12416,6 +13293,7 @@ function wzFPMultiSection(we, key, geo, label, hasVolume) {
 var _wizardRefreshTimer = null;
 function wizardRefreshIfActive() {
   if (!wizardMode) return;
+  refreshMissingInPlace();
   clearTimeout(_wizardRefreshTimer);
   _wizardRefreshTimer = setTimeout(function() {
     // Skip re-render if user is actively focused on an input inside the wizard body
@@ -12460,7 +13338,6 @@ function clearAll() {
     (we.primaryChannels||[]).forEach(function(pc){
       Object.keys(pc.sowLayers).forEach(function(k){ clearFlowArrows(pc.sowLayers[k]); });
     });
-    (we.scReaches||[]).forEach(clearFlowArrows);
     (we.ppChuUnits||[]).forEach(function(u){ rm(u.layer); rm(u.labelMarker); });
   });
   // Backstop: remove anything drawn that's still on the map. The lists above only
@@ -12587,25 +13464,20 @@ function buildSOWMiniMap(containerId, we, mode) {
       extend(fpPts);
     }
   } else {
-    var pc = we.primaryChannels && we.primaryChannels[0];
-    if (pc) {
-      var pcReachD = pc.sowLayers['pc-reach'];
-      if (pcReachD && pcReachD.layer) {
-        var pcReachPts = flat(pcReachD.layer.getLatLngs());
-        L.polyline(pcReachPts, {color: pcChannelColor(we, pc.id), weight: 2.5, interactive: false}).addTo(mm);
-        extend(pcReachPts);
-      }
+    (we.primaryChannels || []).forEach(function(pc) {
       var pcFpD = pc.ppData['pc_fp'];
       if (pcFpD && pcFpD.layer) {
         var pcFpPts = flat(pcFpD.layer.getLatLngs());
         L.polygon(pcFpPts, {color: '#1a7a6c', fillColor: '#1a7a6c', fillOpacity: 0.18, weight: 1.5, interactive: false}).addTo(mm);
         extend(pcFpPts);
       }
-    }
-    (we.scReaches || []).forEach(function(sc) {
-      if (sc.pts && sc.pts.length) {
-        L.polyline(sc.pts, {color: '#c07820', weight: 2, interactive: false}).addTo(mm);
-        extend(sc.pts);
+    });
+    (we.primaryChannels || []).forEach(function(pc) {
+      var pcReachD = pc.sowLayers['pc-reach'];
+      if (pcReachD && pcReachD.layer) {
+        var pcReachPts = flat(pcReachD.layer.getLatLngs());
+        L.polyline(pcReachPts, {color: pcChannelColor(we, pc.id), weight: channelKind(pc) === 'secondary' ? 2 : 2.5, interactive: false}).addTo(mm);
+        extend(pcReachPts);
       }
     });
   }
@@ -12734,13 +13606,14 @@ function openSOW() {
     if(we.types.indexOf('pc')>=0) {
       var savedActivePCIdForExport = we.activePCId;
       we.primaryChannels.forEach(function(pc, pcIdx) {
+        if (!channelDrawn(pc)) return; // an empty reach slot has nothing to report
         we.activePCId = pc.id; // so pcChannelWidthFt()/avgWidths() resolve this channel
-        var pcLabel = we.primaryChannels.length > 1 ? pc.name : 'Primary channel';
-        h+='<h3>'+pcLabel+' — Wood structures</h3>'+'<table><thead><tr><th>Type</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
+        var pcLabel = pc.name;
+        h+='<h3>'+pcLabel+' — Wood structures</h3>'+'<table><thead><tr><th>Type</th><th>Design</th><th>Description</th><th># large</th><th># small</th></tr></thead><tbody>';
         var anyS=false, pcTotalLarge=0, pcTotalSmall=0;
-        ['cms','mcs','css'].forEach(function(t){pc.structures[t].forEach(function(s){anyS=true;pcTotalLarge+=+s.large||0;pcTotalSmall+=+s.small||0;h+='<tr><td>'+STRUCT_LABEL[t]+'</td><td>'+s.desc+'</td><td>'+(s.large||0)+'</td><td>'+(s.small||0)+'</td></tr>';});});
-        if(!anyS)h+='<tr><td colspan="4" style="color:#aab8c8;font-style:italic">None entered</td></tr>';
-        else h+='<tr style="font-weight:700"><td colspan="2">Total individual large/small logs</td><td>'+pcTotalLarge+'</td><td>'+pcTotalSmall+'</td></tr>';
+        ['cms','mcs','css'].forEach(function(t){pc.structures[t].forEach(function(s){anyS=true;pcTotalLarge+=+s.large||0;pcTotalSmall+=+s.small||0;h+='<tr><td>'+STRUCT_LABEL[t]+'</td><td>'+structDesignCell(we,s)+'</td><td>'+(s.designId?'':gisEscSafe(s.desc))+'</td><td>'+(s.large||0)+'</td><td>'+(s.small||0)+'</td></tr>';});});
+        if(!anyS)h+='<tr><td colspan="5" style="color:#aab8c8;font-style:italic">None entered</td></tr>';
+        else h+='<tr style="font-weight:700"><td colspan="3">Total individual large/small logs</td><td>'+pcTotalLarge+'</td><td>'+pcTotalSmall+'</td></tr>';
         h+='</tbody></table>';
         // ── Channel Habitat Units ──────────────────────────────────────────────
         var chuR=pc.chuUnits?pc.chuUnits.filter(function(u){return u.type==='riffle';}):[];
@@ -12829,16 +13702,18 @@ function openSOW() {
           if (pcGravelWFt && p.length && p.depth) pcGravelTotalCY2 += parseFloat(p.length)*parseFloat(p.depth)*pcGravelWFt/27;
         });
         var pcGravelAvgDepth = pcGravelDepths.length ? (pcGravelDepths.reduce(function(a,v){return a+v;},0)/pcGravelDepths.length) : null;
+        if (channelKind(pc) === 'secondary') h += '<tr><td>Flow type</td><td>entered</td><td>'+(pc.flowType||'—')+'</td></tr>';
         h += '<tr><td>Reach length</td><td>measured</td><td>'+pcRchFt2+'</td></tr>';
         h += '<tr><td>Stream miles with improved floodplain connectivity</td><td>calc</td><td>'+(pcRchSL && pcRchSL.valueM ? (pcRchSL.valueM*0.000621371).toFixed(3)+' mi' : '—')+'</td></tr>';
         h += '<tr><td>Valley length</td><td>calc</td><td>'+pcVlFt2+'</td></tr>';
         h += '<tr><td>Sinuosity</td><td>calc</td><td>'+pcSin2+'</td></tr>';
         h += '<tr><td>Average reach slope</td><td>calc</td><td>'+pcSlope2+'</td></tr>';
-        h += '<tr><td>Average channel width (at riffle)</td><td>entered</td><td>'+pcWidFt2+'</td></tr>';
+        h += '<tr><td>Average channel width (at riffle)</td><td>measured</td><td>'+pcWidFt2+'</td></tr>';
         h += '<tr><td>Average bank height (at riffle)</td><td>entered</td><td>'+pcBHFt2+'</td></tr>';
+        h += '<tr><td>Reach-averaged substrate</td><td>entered</td><td>'+(pc.substrate||'—')+'</td></tr>';
         h += '<tr><td>Area of restored channel</td><td>measured</td><td>'+pcAreaAc2+'</td></tr>';
         h += '<tr><td>Designed floodplain area</td><td>measured</td><td>'+pcNewFpAc+'</td></tr>';
-        h += '<tr><td>Primary channel excavation volume</td><td>entered</td><td>'+pcExcav2+'</td></tr>';
+        h += '<tr><td>Channel excavation volume</td><td>entered</td><td>'+pcExcav2+'</td></tr>';
         h += '<tr><td># Gravel placements</td><td>measured</td><td>'+(pcGravelPlaced2.length||'—')+'</td></tr>';
         h += '<tr><td>Length of gravel placement or channel fill</td><td>entered</td><td>'+(pcGravelTotalLenFt>0?Math.round(pcGravelTotalLenFt).toLocaleString()+' ft':'—')+'</td></tr>';
         h += '<tr><td>Average depth of gravel placement</td><td>entered</td><td>'+(pcGravelAvgDepth!==null?pcGravelAvgDepth.toFixed(1)+' ft':'—')+'</td></tr>';
@@ -12868,7 +13743,7 @@ function openSOW() {
       h+='<tr><td># Large logs placed</td><td>entered</td><td>'+wVal2('fp-large-logs')+'</td></tr>';
       ['fps','scs'].forEach(function(t){
         var tLarge=0, tSmall=0;
-        we.structures[t].forEach(function(s,i){ tLarge+=+s.large||0; tSmall+=+s.small||0; h+='<tr><td>'+STRUCT_LABEL[t]+' '+(i+1)+': '+s.desc+'</td><td>entered</td><td>Large: '+(s.large||0)+', Small: '+(s.small||0)+'</td></tr>'; });
+        we.structures[t].forEach(function(s,i){ tLarge+=+s.large||0; tSmall+=+s.small||0; h+='<tr><td>'+STRUCT_LABEL[t]+' '+(i+1)+': '+(s.designId?structDesignCell(we,s):gisEscSafe(s.desc))+'</td><td>entered</td><td>Large: '+(s.large||0)+', Small: '+(s.small||0)+'</td></tr>'; });
         if (we.structures[t].length) h+='<tr style="font-weight:700"><td>Total '+STRUCT_LABEL[t].toLowerCase()+' large/small pieces</td><td>calc</td><td>Large: '+tLarge+', Small: '+tSmall+'</td></tr>';
       });
       var scWidthFt = scAvgWidthFt(we);
@@ -12882,45 +13757,19 @@ function openSOW() {
       h+='<tr><td>Revetment removal volume</td><td>entered</td><td>'+fpMultiVolDisplay('revet','fp-revet-vol')+'</td></tr>';
       h+='<tr><td>Mine tailings removed</td><td>measured</td><td>'+fpMultiDisplay('tailings','polygon','fp-tailings')+'</td></tr>';
       h+='<tr><td>Mine tailings removal volume</td><td>entered</td><td>'+fpMultiVolDisplay('tailings','fp-tailings-vol')+'</td></tr>';
-      // Sum secondary channel lengths by flow type; fall back to SOW layers if no scReaches
-      var scP = (we.scReaches||[]).filter(function(r){return r.flowType==='Perennial';});
-      var scS = (we.scReaches||[]).filter(function(r){return r.flowType==='Seasonal';});
-      var scPMi = scP.length ? (scP.reduce(function(a,r){return a+r.valueM;},0)*0.000621371).toFixed(3)+' mi' : wMi2('fp-perensc');
-      var scSMi = scS.length ? (scS.reduce(function(a,r){return a+r.valueM;},0)*0.000621371).toFixed(3)+' mi' : wMi2('fp-ephsc');
+      // Sum secondary reach lengths by flow type; fall back to SOW layers if none are drawn
+      var scAll = drawnSecondaries(we);
+      var scLenMi = function(list){ return (list.reduce(function(a,pc){return a+(pc.sowLayers['pc-reach'].valueM||0);},0)*0.000621371).toFixed(3)+' mi'; };
+      var scP = scAll.filter(function(pc){return pc.flowType==='Perennial';});
+      var scS = scAll.filter(function(pc){return pc.flowType==='Seasonal';});
+      var scPMi = scP.length ? scLenMi(scP) : wMi2('fp-perensc');
+      var scSMi = scS.length ? scLenMi(scS) : wMi2('fp-ephsc');
       h+='<tr><td>Perennial secondary channel</td><td>measured</td><td>'+scPMi+'</td></tr>';
       h+='<tr><td>Seasonal secondary channel</td><td>measured</td><td>'+scSMi+'</td></tr>';
       h+='<tr><td>Acres of existing wetland habitat constructed/restored/enhanced</td><td>measured</td><td>'+fpMultiDisplay('fp_wetland_enhance','polygon','fp-wetland-enhance')+'</td></tr>';
       h+='</tbody></table>';
-      // ── Secondary Channels ─────────────────────────────────────────────────
-      if (we.scReaches && we.scReaches.length > 0) {
-        h += '<h3>Secondary channels</h3>';
-        h += '<table class="sow-table"><thead><tr><th>Channel</th><th>Length</th><th>Width</th><th>Flow type</th><th>Area (ac)</th></tr></thead><tbody>';
-        var totalScAc = 0;
-        we.scReaches.forEach(function(r, i) {
-          var lenFt = r.valueM ? Math.round(r.valueM*3.28084).toLocaleString()+' ft' : '—';
-          var widFt = r.width ? Math.round(r.width)+' ft' : '—';
-          var flow  = r.flowType || '—';
-          var acStr = '—';
-          if (r.valueM && r.width) {
-            var ac = r.valueM * (r.width/3.28084) * 0.000247105;
-            acStr = ac.toFixed(3);
-            totalScAc += ac;
-          }
-          h += '<tr><td>Channel '+(i+1)+'</td><td>'+lenFt+'</td><td>'+widFt+'</td><td>'+flow+'</td><td>'+acStr+'</td></tr>';
-        });
-        if (totalScAc > 0) {
-          h += '<tr style="font-weight:700"><td>Total</td><td colspan="3"></td><td>'+totalScAc.toFixed(3)+' ac</td></tr>';
-        }
-        var scLarge = we.inputVals && we.inputVals['sc-large-wood'];
-        var scSmall = we.inputVals && we.inputVals['sc-small-wood'];
-        if (scLarge || scSmall) {
-          h += '</tbody></table>';
-          h += '<table class="sow-table" style="margin-top:8px"><thead><tr><th>Wood</th><th>Count</th></tr></thead><tbody>';
-          h += '<tr><td>Large wood (≥12")</td><td>'+(scLarge||0)+'</td></tr>';
-          h += '<tr><td>Small wood (&lt;12")</td><td>'+(scSmall||0)+'</td></tr>';
-        }
-        h += '</tbody></table>';
-      }
+      // Each secondary reach's own width, pools, wood and metrics are reported in
+      // its section above, alongside the primary reaches.
     }
 
     if(we.types.indexOf('rr')>=0) {
