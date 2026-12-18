@@ -11704,11 +11704,11 @@ function wizardStepBody(we, step, idx) {
           h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="startReachDraw(\'' + pc.id + '\')">&#128207; Redraw</button>';
           h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);startLineEdit(\'sow\',\'pc-reach\');renderWizardStep()">&#9998; ' + (editingThis ? 'Editing…' : 'Edit vertices') + '</button>';
           h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);flipPCReachDirection()">&#8646; Flip flow direction</button>';
-          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc) : '');
+          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc, rBtn) : '');
         } else {
           h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="startReachDraw(\'' + pc.id + '\')">&#128207; Draw ' + pc.name.charAt(0).toLowerCase() + pc.name.slice(1) + '</button>';
           if (rHasPP && !sec) h += '<button class="pm-draw-btn secondary" ' + rBtn + ' onclick="selectReach(\'' + pc.id + '\',true);copyPPReachToPrimaryChannel()">&#8942; Copy pre-project reach</button>';
-          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc) : '');
+          h += (typeof gisReachImportHtml === 'function' ? gisReachImportHtml(pc, rBtn) : '');
         }
         h += '</div>';
         if (drawn && isAct) {
@@ -11727,16 +11727,12 @@ function wizardStepBody(we, step, idx) {
         }
         h += '</div>';
       });
-      // Each kind: draw one, or import any number from a GIS file (each feature
-      // fills an empty reach of that kind first, then adds new ones).
-      var rImport = function(key){ return typeof gisImportButtonHtml === 'function' ? gisImportButtonHtml(key, 'add').replace('class="pm-draw-btn secondary"', 'class="pm-draw-btn secondary" ' + rBtn) : ''; };
-      h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px">';
+      // Draw one of either kind, or import any number of both from one GIS file
+      // (each feature fills an empty reach of its kind first, then adds new ones).
+      h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px">';
       h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="addReach(\'primary\')">&#43; Add primary channel</button>';
-      h += rImport('pc_reaches');
-      h += '</div>';
-      h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px">';
       h += '<button class="pm-draw-btn" ' + rBtn + ' onclick="addReach(\'secondary\')">&#43; Add secondary channel</button>';
-      h += rImport('sc');
+      if (typeof gisImportButtonHtml === 'function') h += gisImportButtonHtml('reaches', 'add').replace('class="pm-draw-btn secondary"', 'class="pm-draw-btn secondary" ' + rBtn).replace('Import from file', 'Import reaches from file');
       h += '</div>';
       var rDrawn = rList.filter(channelDrawn);
       var rMissingFlow = rList.filter(function(pc){ return channelKind(pc) === 'secondary' && channelDrawn(pc) && !pc.flowType; });
@@ -12257,6 +12253,25 @@ function wizardAutoActivate() {
   applyShapeVisibility(); // the user's legend choices win over the step's guesses
 }
 
+// Fit the map to the active reach: its channel area when it has one (so the
+// pools/riffles drawn on it are framed), else the reach line itself.
+function fitActiveReach(we, pad) {
+  var pc = we && getActivePC(we); if (!pc) return false;
+  var l = (pc.sowLayers['pc-area'] && pc.sowLayers['pc-area'].layer) || (pc.sowLayers['pc-reach'] && pc.sowLayers['pc-reach'].layer);
+  if (!l) return false;
+  try { map.fitBounds(l.getBounds(), {padding:[pad || 40, pad || 40]}); return true; } catch (e) { return false; }
+}
+
+// Same for the pre-project reach: its channel area, else the reach line.
+function fitPPReach(we, pad) {
+  if (!we) return false;
+  var chPts = getPPChannelPts(we), reachL = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
+  var b = chPts && chPts.length ? L.latLngBounds(chPts) : (reachL ? reachL.getBounds() : null);
+  if (!b || !b.isValid()) return false;
+  map.fitBounds(b, {padding:[pad || 40, pad || 40]});
+  return true;
+}
+
 function wizardAutoActivateStep(step, we) {
   switch(step.id) {
     case 'perimeter':
@@ -12271,7 +12286,7 @@ function wizardAutoActivateStep(step, we) {
     case 'chu_details':
       // Re-render units so riffle labels appear (they're suppressed in chu_split step)
       if (we && getActivePC(we).chuUnits) { setLabelsVisible(true); renderCHUUnits(we); }
-      if (we && getActivePC(we).sowLayers['pc-area'] && getActivePC(we).sowLayers['pc-area'].layer) map.fitBounds(getActivePC(we).sowLayers['pc-area'].layer.getBounds(), {padding:[40,40]});
+      fitActiveReach(we, 40);
       break;
     case 'chu_split':
       if (we) { initCHUUnits(we); }
@@ -12280,10 +12295,10 @@ function wizardAutoActivateStep(step, we) {
           // Perimeter must always be visible in this step regardless of toggle state
           if (!map.hasLayer(chuPerim)) map.addLayer(chuPerim);
           chuPerim.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0});
-          map.fitBounds(chuPerim.getBounds(), {padding:[30,30]});
-        } else if (we && getActivePC(we).sowLayers['pc-area'] && getActivePC(we).sowLayers['pc-area'].layer) {
-          map.fitBounds(getActivePC(we).sowLayers['pc-area'].layer.getBounds(), {padding:[40,40]});
         }
+        // Frame the reach whose pools are being identified, not the whole project —
+        // with several reaches, the boundary view makes each one too small to click.
+        if (!fitActiveReach(we, 40) && chuPerim) map.fitBounds(chuPerim.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pc_metrics':
@@ -12359,18 +12374,16 @@ function wizardAutoActivateStep(step, we) {
           // Perimeter must always be visible in this step regardless of toggle state
           if (!map.hasLayer(ppChuPerim)) map.addLayer(ppChuPerim);
           ppChuPerim.setStyle({opacity:1, weight:2, dashArray:'8 5', fillOpacity:0});
-          map.fitBounds(ppChuPerim.getBounds(), {padding:[30,30]});
-        } else {
-          var ppChPts = we && getPPChannelPts(we);
-          if (ppChPts) map.fitBounds(L.latLngBounds(ppChPts), {padding:[40,40]});
         }
+        // Frame the reach whose pools are being identified, not the whole project.
+        if (!fitPPReach(we, 40) && ppChuPerim) map.fitBounds(ppChuPerim.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pp_pool_details':
       // Re-render units so riffle labels appear (they're suppressed in pp_pools step)
       if (we && we.ppChuUnits) { setLabelsVisible(true); renderPPChuUnits(we); }
       { var ppChuPerim2 = we && we.ppData['perimeter'] && we.ppData['perimeter'].layer;
-        if (ppChuPerim2) map.fitBounds(ppChuPerim2.getBounds(), {padding:[30,30]});
+        if (!fitPPReach(we, 40) && ppChuPerim2) map.fitBounds(ppChuPerim2.getBounds(), {padding:[30,30]});
       }
       break;
     case 'pp_done':

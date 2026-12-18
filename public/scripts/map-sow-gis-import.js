@@ -48,9 +48,10 @@ var GIS_TARGETS = {
                help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
   pc_ch_width: { kind: 'chw', id: 'pc_ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
                help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
-  // Each feature becomes a new reach of that kind (filling an empty one first).
-  pc_reaches:{ kind: 'reachadd', reachKind: 'primary', geo: 'line', many: true, label: 'primary channels', role: 'reach' },
-  sc:        { kind: 'reachadd', reachKind: 'secondary', geo: 'line', many: true, label: 'secondary channels', role: 'secondaryChannel' },
+  // Each feature becomes a new reach (filling an empty one of its kind first).
+  // Its kind comes from the dialog's "Import as" choice: read from the file, or all one kind.
+  reaches:   { kind: 'reachadd', geo: 'line', many: true, label: 'reaches', role: 'reach',
+               help: 'By default, lines named or tagged as secondary or side channels come in as secondary channels and the rest as primary. Use Import as to change that, or change any reach’s type on its card afterward.' },
   structures:{ kind: 'struct', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
                help: 'Each point becomes a channel margin structure. Change its type afterward if it’s mid channel or channel spanning.' },
   fp_structs:{ kind: 'fpstruct', geo: 'point', many: true, label: 'floodplain structures', role: 'structFps' },
@@ -58,7 +59,16 @@ var GIS_TARGETS = {
                help: 'Each point becomes a gravel placement. Enter its length and depth afterward.' }
 };
 
-var gisImport = { key: null, features: [], selected: [], map: null, shapes: {}, chooser: null, all: null };
+var gisImport = { key: null, features: [], selected: [], map: null, shapes: {}, chooser: null, all: null, reachAs: 'auto' };
+
+// Reach imports: primary or secondary for one feature. 'auto' reads the file —
+// any attribute that says secondary / side channel makes it secondary.
+function gisReachKindOf(f, as) {
+  if (as === 'primary' || as === 'secondary') return as;
+  var props = (f && f.props) || {}, text = [f && f.name];
+  Object.keys(props).forEach(function(k){ var v = props[k]; if (typeof v === 'string' || typeof v === 'number') text.push(v); });
+  return /\bsecondary\b|\bside[ _-]?channel|\bside\b/i.test(text.join(' | ')) ? 'secondary' : 'primary';
+}
 // The last file read, so a later step can import from the same file without
 // choosing it again (people often have all their layers in one file).
 var gisLastFile = null; // {name, features}
@@ -100,9 +110,10 @@ function gisRowImportHtml(id, geo, label) {
 }
 
 // One designed reach's line, from its card on the Draw reaches step.
-function gisReachImportHtml(pc) {
+// Styled like the card's other action buttons (attrs carries their shared inline style).
+function gisReachImportHtml(pc, attrs) {
   GIS_TARGETS['reach:' + pc.id] = { kind: 'reachinto', pcId: pc.id, geo: 'line', label: gisLcFirst(pc.name), role: 'reach' };
-  return gisImportButtonHtml('reach:' + pc.id, 'row');
+  return '<button class="pm-draw-btn secondary" ' + (attrs || '') + ' title="Import from a GIS file" onclick="event.stopPropagation();openGisImport(\'reach:' + pc.id + '\')">&#8682; Import from file</button>';
 }
 
 // A wzFPMultiSection list (one SOW shape per item, e.g. wetland areas).
@@ -392,6 +403,7 @@ function openGisImport(key) {
   var t = gisTarget(key); if (!t) return;
   if (typeof cancelAllDrawModes === 'function') cancelAllDrawModes();
   gisImport.key = key;
+  gisImport.reachAs = 'auto';
   gisImport.selected = [];
   gisImport.features = [];
   var dlg = document.getElementById('gis-import-modal');
@@ -492,6 +504,8 @@ function gisFileStatus() {
 function gisOptionLabel(x) {
   var f = x.a.asPolygon || x.f, bits = [f.name];
   if (x.a.usable) {
+    var t = gisTarget(gisImport.key);
+    if (t && t.kind === 'reachadd') bits.push(gisReachKindOf(x.f, gisImport.reachAs));
     if (x.a.summary) bits.push(x.a.summary);
     if (f.note) bits.push(f.note);
     if (x.a.warn) bits.push(x.a.warn);
@@ -518,6 +532,28 @@ function gisShowList(items) {
   var ordered = items.filter(function(x){ return x.a.usable; }).concat(items.filter(function(x){ return !x.a.usable; }));
   var opts = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
   var chooser;
+  if (t.kind === 'reachadd') {
+    var as = document.createElement('esa-select');
+    as.setAttribute('label', 'Import as');
+    as.setAttribute('size', 'sm');
+    as.style.display = 'block';
+    as.style.marginBottom = '10px';
+    as.options = [
+      { label: 'Primary or secondary, from the file', value: 'auto' },
+      { label: 'All primary channels', value: 'primary' },
+      { label: 'All secondary channels', value: 'secondary' }
+    ];
+    as.value = gisImport.reachAs;
+    as.addEventListener('change', function(){
+      gisImport.reachAs = as.value || 'auto';
+      if (gisImport.chooser) {
+        var keep = gisImport.selected.slice();
+        gisImport.chooser.options = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
+        gisImport.chooser.value = keep.map(String);
+      }
+    });
+    list.appendChild(as);
+  }
   if (t.many) {
     if (gisImport.usableCount > 1 && t.many === true) {
       var all = document.createElement('esa-checkbox');
@@ -698,9 +734,10 @@ var GIS_SAVE = {
     startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
     return channelDrawn(pc);
   },
-  reachadd: function(t, pts) {
+  reachadd: function(t, pts, x) {
     var we = getActiveWE();
-    var pc = channelsOfKind(we, t.reachKind).filter(function(c){ return !channelDrawn(c); })[0] || addReachSlot(t.reachKind);
+    var kind = gisReachKindOf(x.f, gisImport.reachAs);
+    var pc = channelsOfKind(we, kind).filter(function(c){ return !channelDrawn(c); })[0] || addReachSlot(kind);
     if (!pc) return false;
     we.activePCId = pc.id;
     startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
