@@ -584,6 +584,9 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 /* Several pin colors in one legend row (structure types): a tight run of dots. */
 .leg-points { display: inline-flex; gap: 2px; flex-shrink: 0; margin-left: auto; }
 .msow-shape-row .leg-points .leg-point { margin-left: 0; width: 8px; height: 8px; }
+/* The Pool/Riffle map chips: two small pills in the chip colors. */
+.leg-chips { display: inline-flex; gap: 2px; flex-shrink: 0; margin-left: auto; }
+.leg-chip { width: 9px; height: 6px; border-radius: 3px; }
 
 /* ── WE setup modal ──────────────────────────────────────────────────────── */
 /* Shell (backdrop/head/foot) is now esa-dialog — only the slotted content is styled here. */

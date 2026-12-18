@@ -1178,7 +1178,7 @@ function setLabelsVisible(show) {
     // primary-channel CHU labels above; also gated by ppLayersVisible, so
     // re-derive both together rather than toggling just this one flag's effect.
     updatePPChuVisibility(we);
-    hideOtherReachCHULabels(we);
+    enforceCHULabels(we);
   });
   applyShapeVisibility(); // labels of kinds hidden in the legend stay hidden
 }
@@ -6088,6 +6088,7 @@ function renderPPChuUnits(we) {
       if (labelsVisible && ppLayersVisible) u.labelMarker.addTo(map);
     }
   });
+  enforceCHULabels(we);
 }
 
 // ── Secondary Channels ────────────────────────────────────────────────────
@@ -6706,18 +6707,27 @@ function chuCentroid(pts) {
   return L.latLng(bestLat, bestLng);
 }
 
-// On the pool steps (Identify pools, Pool & riffle details), the Pool/Riffle chips
-// show for the reach being worked on only — other reaches keep their shading but
-// lose their chips, which otherwise crowd the map. Run after anything that re-adds
-// labels (renderCHUUnits, the legend, the Labels toggle).
-function hideOtherReachCHULabels(we) {
-  if (!we || !map) return;
-  var step = wizardMode && currentWizardStep();
-  if (!step || (step.id !== 'chu_split' && step.id !== 'chu_details')) return;
+// The Pool/Riffle chips are re-added by anything that redraws them (renderCHUUnits,
+// the Labels toggle), so this re-applies their rules afterwards:
+//   - off their pool steps they stay hidden unless turned on in the legend
+//     (the 'pp-pool-labels' / 'd-pool-labels' rows);
+//   - on the design pool steps they show for the reach being worked on only —
+//     other reaches keep their shading but lose their chips, which crowd the map.
+function chuLabelsWanted(kindId, steps, stepId) {
+  if (steps.indexOf(stepId) >= 0) return true;
+  return shapeVisOverride.hasOwnProperty(kindId) ? !!shapeVisOverride[kindId] : false;
+}
+function enforceCHULabels(we) {
+  if (!we || !map || !wizardMode) return;
+  var step = currentWizardStep(); if (!step) return;
+  function hide(u) { if (u.labelMarker && map.hasLayer(u.labelMarker)) map.removeLayer(u.labelMarker); }
+  var dWant = chuLabelsWanted('d-pool-labels', ['chu_split', 'chu_details'], step.id);
+  var onPoolStep = step.id === 'chu_split' || step.id === 'chu_details';
   (we.primaryChannels || []).forEach(function(pc){
-    if (pc.id === we.activePCId) return;
-    (pc.chuUnits || []).forEach(function(u){ if (u.labelMarker && map.hasLayer(u.labelMarker)) map.removeLayer(u.labelMarker); });
+    if (dWant && !(onPoolStep && pc.id !== we.activePCId)) return;
+    (pc.chuUnits || []).forEach(hide);
   });
+  if (!chuLabelsWanted('pp-pool-labels', ['pp_pools', 'pp_pool_details'], step.id)) (we.ppChuUnits || []).forEach(hide);
 }
 
 function renderCHUUnits(we) {
@@ -6750,7 +6760,7 @@ function renderCHUUnits(we) {
       if (labelsVisible) u.labelMarker.addTo(map);
     }
   });
-  hideOtherReachCHULabels(we);
+  enforceCHULabels(we);
   var el = document.getElementById('chu-units-list'); if (!el) return;
   if (getActivePC(we).chuUnits.length === 0) { el.innerHTML = '<div style="font-size:11px;color:#556;font-style:italic">No splits yet — draw a split line to begin.</div>'; updateCHUSummary(we); return; }
   el.innerHTML = '';
@@ -10368,6 +10378,8 @@ function shapeKinds() {
   function area(c) { return {cls:'leg-poly', style:'opacity:1;background:color-mix(in srgb, ' + c + ' 30%, transparent);box-shadow:inset 0 0 0 1.5px ' + c}; }
   // One dot per color, for a kind whose pins come in several (structure types).
   function points(list) { return {html:'<span class="leg-points" title="' + list.map(function(x){ return x[0]; }).join(', ') + '">' + list.map(function(x){ return '<span class="leg-point" style="background:' + x[1] + '"></span>'; }).join('') + '</span>'}; }
+  // The Pool/Riffle chips: two little pills in the chip colors.
+  function chips() { return {html:'<span class="leg-chips" title="Pool, riffle"><span class="leg-chip" style="background:' + mapColor('chuPool') + '"></span><span class="leg-chip" style="background:' + mapColor('chuRiffle') + '"></span></span>'}; }
   // Two colors side by side, for a kind drawn in two (pools vs riffles).
   function pair(a, b, dashed) { return {cls:'leg-poly', style:'background:linear-gradient(90deg,' + a + ' 50%,' + b + ' 50%)' + (dashed ? ';outline:1px dashed #fff;outline-offset:-2px' : '')}; }
   function pcs(we, fn) { (we.primaryChannels || []).forEach(fn); }
@@ -10394,7 +10406,9 @@ function shapeKinds() {
     {id:'pp-wetlands', group:'pp', label:'Existing wetlands', steps:['pp_wetland'], swatch:poly('wetlandExisting', true),
       get:function(we, o){ fpMultiLayers(we, 'pp_wetland', o); }},
     {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle'), true),
-      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }},
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); }); }},
+    {id:'pp-pool-labels', group:'pp', label:'Existing pool & riffle labels', steps:['pp_pools', 'pp_pool_details'], onlyOnSteps:true, swatch:chips(),
+      get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.labels, u.labelMarker); }); }},
     // ── Design ──
     {id:'d-channel', group:'design', label:'Designed reaches', steps:['reaches', 'pc_metrics'], swatch:line(mapColor('reach')),
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
@@ -10408,7 +10422,11 @@ function shapeKinds() {
     {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('gravel')),
       get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
     {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle')),
-      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }); }},
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); }); }); }},
+    // The Pool/Riffle chips: a row of their own so they can go once the pool steps
+    // are done (they crowd later steps), like the width lines.
+    {id:'d-pool-labels', group:'design', label:'Pool & riffle labels', steps:['chu_split', 'chu_details'], onlyOnSteps:true, swatch:chips(),
+      get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.labels, u.labelMarker); }); }); }},
     // Structure pins already hide with "Hide labels" (setLabelsVisible), so they
     // count as labels here: shown only when both this box and labels are on.
     {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:points([['Channel margin', mapColor('structCms')], ['Mid channel', mapColor('structMcs')], ['Channel spanning', mapColor('structCss')], ['Floodplain', mapColor('structFps')]]),
@@ -10491,7 +10509,7 @@ function applyShapeVisibility() {
     if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
     else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
   });
-  hideOtherReachCHULabels(we);
+  enforceCHULabels(we);
   renderLegend();
 }
 
@@ -10530,7 +10548,7 @@ function shapePickerHtml() {
     var shown = all.some(function(l){ return map.hasLayer(l); });
     // Label-only kinds (structure pins) read as shown when their box is on but
     // "Hide labels" has them off — the box is about this kind, not labels.
-    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : true;
+    if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : (!k.onlyOnSteps || k.steps.indexOf(stepId) >= 0);
     groups[k.group].rows.push({k:k, shown:shown, locked:k.steps.indexOf(stepId) >= 0});
   });
   var h = '';
