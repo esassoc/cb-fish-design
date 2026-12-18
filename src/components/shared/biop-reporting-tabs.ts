@@ -25,7 +25,7 @@ import { withBase } from '../../lib/base';
 
 export type BiopReportTabKey =
   | 'summary' | 'grid' | 'dashboard' | 'documents'
-  | 'review-dashboard' | 'review-metrics' | 'review-nearby' | 'review-measures' | 'review-noaa';
+  | 'review-dashboard' | 'review-metrics' | 'review-map' | 'review-nearby' | 'review-measures' | 'review-noaa';
 
 export function biopReportingTabs(active: BiopReportTabKey) {
   return [
@@ -59,6 +59,7 @@ export function biopReportingTabs(active: BiopReportTabKey) {
       items: [
         { label: 'Review dashboard', href: withBase('/biop-annual-review'), active: active === 'review-dashboard' },
         { label: 'Review metrics', href: withBase('/biop-annual-review/metrics'), active: active === 'review-metrics' },
+        { label: 'Review map', href: withBase('/biop-annual-review/map'), active: active === 'review-map' },
         { label: 'Nearby work', href: withBase('/biop-annual-review/nearby'), active: active === 'review-nearby' },
         { label: 'Measures and targets', href: withBase('/biop-annual-review/measures'), active: active === 'review-measures' },
         { label: 'NOAA report', href: withBase('/biop-annual-review/noaa-report'), active: active === 'review-noaa' },

@@ -6,10 +6,10 @@ Links are relative to https://esassoc.github.io/cb-fish-design/handoff/
 
 [README](biop-annual-review/README.md) · [prototype](https://esassoc.github.io/cb-fish-design/biop-annual-review/) · 4 sections
 
-- [Report switch](biop-annual-review/claude/report-switch.md): Which submission of this cycle’s annual report is being reviewed: the FY2026 draft or the FY2025 final. (8.1 KB)
+- [Report switch](biop-annual-review/claude/report-switch.md): Which submission of this cycle’s annual report is being reviewed: the FY2026 draft or the FY2025 final. (8.6 KB)
 - [Status summary](biop-annual-review/claude/status-summary.md): How much is left, and of what kind, for whoever is reviewing: not reviewed, missing actuals, far from planned, outside expected range, then changed since draft… (23 KB)
 - [Sign-off by MPG](biop-annual-review/claude/sign-off-by-mpg.md): The spine of the workflow. (37 KB)
-- [Needs attention](biop-annual-review/claude/needs-attention.md): The open queue: every metric in scope that trips a check or is waiting on follow-up and is not yet confirmed or corrected, worst first. (10 KB, 3 parts)
+- [Needs attention](biop-annual-review/claude/needs-attention.md): The open queue: every metric in scope that trips a check or is waiting on follow-up and is not yet confirmed or corrected, worst first. (11 KB, 3 parts)
 
 ## Start-of-year (SOY) budgets
 

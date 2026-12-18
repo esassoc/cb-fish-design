@@ -19,7 +19,9 @@
 //   Invented (anonymized past the usual bar, per the RM&E and CRS datasets'
 //   precedent): every person (HALs, coordinator, CORs), every contractor
 //   organization, every project and contract number and title, every WSE title
-//   (no landowner, tributary or diversion names), every worksite coordinate,
+//   (no landowner, tributary or diversion names), every worksite coordinate
+//   (placed inside, or for nearby work just outside, the REAL BiOp population
+//   boundaries from CBFish's GeoServer — see biop-population-geo.mjs),
 //   and every planned and actual value at WSE level. Values are generated from
 //   a seeded random stream so the build is deterministic; their magnitudes,
 //   blank-actual rate and planned/actual ratios are shaped on the real FY2026
@@ -38,6 +40,8 @@
 // real report counts the same WSE metric toward each. So a row here is one WSE
 // metric with a `mpgs` list; a correction is made once and every rollup that
 // counts it moves.
+
+import { placeInPopulation, placeOutsidePopulation } from './biop-population-geo.mjs';
 
 // ---------------------------------------------------------------------------
 // Review cycle
@@ -139,8 +143,8 @@ const LF = {
  * MPGs in prod's chart order. `targets` and `planned` (2027–2030) are keyed
  * by measure id and come from prod's chart; Imnaha steelhead is not charted in
  * prod (no targets) but is still a NOAA report row.
- * Population `lat`/`lon` are rough centroids, used only to place invented
- * worksites.
+ * Population `lat`/`lon` are rough centroids; worksites are placed in the
+ * real population shapes (biop-population-geo.mjs).
  */
 export const MPGS = [
   {
@@ -269,7 +273,6 @@ export const mpgByKey = (key) => MPGS.find((m) => m.key === key);
 
 /** Every MPG whose population list has this river: a WSE there counts toward each. */
 const mpgsForPopulation = (pop) => MPGS.filter((m) => m.populations.some((p) => p.name === pop)).map((m) => m.key);
-const popInfo = (pop) => MPGS.flatMap((m) => m.populations).find((p) => p.name === pop);
 
 // ---------------------------------------------------------------------------
 // Seeded random stream (mulberry32) — deterministic builds
@@ -408,13 +411,12 @@ for (const t of CONTRACT_TEMPLATES) {
   for (let i = 0; i < t.n; i++) {
     wseSeq += 1 + Math.floor(R() * 40);
     const population = pick(t.pops);
-    const info = popInfo(population);
     const letter = String.fromCharCode(65 + (i % 26));
     const wseTitle = `${letter}: ${pick(k.titles)}, ${population.replace(/ Rivers| River| Creek/g, '')} reach ${1 + Math.floor(R() * 12)}`;
     const month = pick(['10/31', '12/15', '3/30', '6/30', '8/29', '9/30', '9/30', '9/30']);
     const year = Number(month.split('/')[0]) >= 10 ? REVIEW_FY - 1 : REVIEW_FY;
-    const lat = round(info.lat + between(-0.12, 0.12), 5);
-    const lon = round(info.lon + between(-0.15, 0.15), 5);
+    // Inside the real population shape (two draws, as before, so nothing else shifts).
+    const [lat, lon] = placeInPopulation(population, R(), R());
 
     // Water WSEs report acre-feet AND cfs from one transaction, so the two
     // values are tied (a season-long lease runs ~300 acre-feet per cfs).
@@ -492,7 +494,6 @@ for (const t of CONTRACT_TEMPLATES) {
     for (let i = 0; i < Math.ceil(t.n * 0.8); i++) {
       legacySeq += 400 + Math.floor(C() * 9000);
       const population = cpick(t.pops);
-      const info = popInfo(population);
       const acquired = 2006 + Math.floor(C() * 19);
       const af = round(Math.exp(Math.log(15) + C() * (Math.log(3200) - Math.log(15))), 1);
       const cfs = round(af / (260 + C() * 80), 2);
@@ -500,8 +501,7 @@ for (const t of CONTRACT_TEMPLATES) {
       const short = roll < 0.25 ? 0.3 + C() * 0.6 : 1;
       const blank = roll > 0.95;
       const title = `${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + ((i * 7 + ti) % 26))}: ${cpick(LEGACY_TITLES)}, ${population.replace(/ Rivers| River| Creek/g, '')} (${acquired})`;
-      const lat = round(info.lat + (C() - 0.5) * 0.24, 5);
-      const lon = round(info.lon + (C() - 0.5) * 0.3, 5);
+      const [lat, lon] = placeInPopulation(population, C(), C());
       const comment = blank ? '' : short < 1 ? 'Water user exercised part of the right this season; the rest is protected again next year.' : '';
       for (const [measureId, planned] of [[84, af], [85, cfs]]) {
         METRIC_ROWS.push({
@@ -710,7 +710,6 @@ export const NEARBY_WORK = (() => {
     const contract = CONTRACTS.find((k) => k.mpgs.some((m) => mpgsForPopulation(c.pop).includes(m)) && CONTRACT_TEMPLATES[Number(k.key.slice(1)) - 1].kind === c.kind)
       ?? CONTRACTS.find((k) => k.mpgs.some((m) => mpgsForPopulation(c.pop).includes(m)));
     const k = KIND[c.kind];
-    const info = popInfo(c.pop);
     const distanceKm = round(c.why.includes('address') || c.why.includes('office') || c.why.includes('ridge') ? 4 + N() * 9 : 0.2 + N() * 4.5, 1);
     const totalSites = 1 + Math.floor(N() * 4);
     const insideSites = c.why.includes('inside') ? Math.max(1, totalSites - 1) : N() < 0.3 ? 1 : 0;
@@ -728,6 +727,9 @@ export const NEARBY_WORK = (() => {
     for (const base of metrics.filter((x) => x.measureId === 16 || x.measureId === 17)) {
       metrics.push({ ...base, measureId: base.measureId + 68 });
     }
+    // Just outside the real population shape, inside no other; the distance
+    // reported is the one measured from the shape.
+    const [lat, lon, km] = placeOutsidePopulation(c.pop, insideSites > 0 ? Math.min(distanceKm, 2.5) : distanceKm, N(), N());
     return {
       id: `n${i + 1}`,
       wseId: 431000 + i * 37,
@@ -736,13 +738,13 @@ export const NEARBY_WORK = (() => {
       contract: contract.key,
       nearestPopulation: c.pop,
       mpgs: mpgsForPopulation(c.pop),
-      distanceKm: insideSites > 0 ? round(Math.min(distanceKm, 2.5), 1) : distanceKm,
+      distanceKm: km,
       why: c.why,
       totalSites: Math.max(totalSites, insideSites + 1),
       insideSites,
       metrics,
-      lat: round(info.lat + 0.16 + N() * 0.05, 5),
-      lon: round(info.lon - 0.18 - N() * 0.05, 5),
+      lat,
+      lon,
     };
   });
 })();
