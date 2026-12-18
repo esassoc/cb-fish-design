@@ -1,0 +1,1842 @@
+{
+  "name": "biop-annual-review",
+  "title": "BiOp annual review",
+  "description": "The yearly review of BiOp annual report metrics, moved out of the export spreadsheet: a HAL dashboard with sign-off by MPG, an editable grid for correcting metrics, flags for missing and out-of-range actuals, work just outside population boundaries, measure charts against targets, and the NOAA report.",
+  "dir": "biop-annual-review",
+  "url": "https://esassoc.github.io/cb-fish-design/biop-annual-review/",
+  "baseUrl": "https://esassoc.github.io/cb-fish-design/handoff/biop-annual-review/",
+  "theme": "cb-fish",
+  "generatedFrom": "spec",
+  "data": {
+    "fixture": "src/data/biop-annual-review.mjs",
+    "store": "src/lib/biop-review.ts",
+    "fields": {
+      "row": "one WSE metric for one APR measure in one fiscal year: id, metricId, wseId, contract, measureId, population, mpgs[], planned, actual (null = missing), fy",
+      "metricId": "the reported value a row shows. A water WSE reports the same metric under 16 and 84 (and 17 and 85), so the cumulative row shares its annual row’s metricId and one correction moves both",
+      "mpgs": "every MPG the row counts toward: populations of different ESUs share rivers, and the real report counts the same metric in each",
+      "draft": "final-year rows only: { planned, actual } as NOAA received them in that year’s draft, or null when the WSE was not in the draft",
+      "hal": "the CONTRACT habitat area lead (lens scope). The MPG HAL is a separate field on the MPG",
+      "signoffs": "keyed fy|hal|mpg: one HAL’s share of one MPG, in one report",
+      "noaaLocked": "keyed by fy: the generated, frozen NOAA submission ({ by, at, rows })"
+    },
+    "enums": {
+      "report": [
+        "FY2026 draft",
+        "FY2025 final"
+      ],
+      "status": [
+        "Not reviewed",
+        "Confirmed",
+        "Needs follow-up"
+      ],
+      "flag": [
+        "Outside expected range",
+        "Missing actual",
+        "Far from planned",
+        "Changed since draft"
+      ],
+      "measure": [
+        "6 Instream miles improved",
+        "78 Screens installed or addressed",
+        "10 Stream miles with improved access",
+        "16 Acre-feet protected",
+        "17 CFS protected",
+        "83 Riparian acres improved",
+        "84 Acre-feet protected (cumulative)",
+        "85 CFS protected (cumulative)"
+      ],
+      "nearbyDecision": [
+        "Not reviewed",
+        "Fix worksite order",
+        "Count it (coordinator exception)",
+        "Does not count"
+      ]
+    },
+    "notes": [
+      "Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).",
+      "Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.",
+      "Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.",
+      "In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.",
+      "The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.",
+      "The HAL lens (\"Reviewing as\") is prototype-only and stands in for whoever signs in."
+    ]
+  },
+  "sections": [
+    {
+      "label": "Report switch",
+      "tag": "section",
+      "selector": "[data-biop-report-switch]",
+      "html": "<section\n  class=\"cbf-biop-report-switch cluster\"\n  data-gap=\"lg\"\n  aria-label=\"Report being reviewed\"\n  data-biop-report-switch=\"\"\n  data-reports='[{\"fy\":2026,\"kind\":\"draft\",\"label\":\"FY2026 draft\",\"lede\":\"The first report of FY2026 work. NOAA gets its final in next year’s report.\"},{\"fy\":2025,\"kind\":\"final\",\"label\":\"FY2025 final\",\"lede\":\"Replaces the FY2025 draft NOAA received on February 13, 2026. Review what changed since that draft.\",\"draftSubmitted\":\"February 13, 2026\"}]'\n>\n  <esa-button-toggle\n    size=\"sm\"\n    label=\"2027 report to NOAA\"\n    data-report-control=\"true\"\n  ></esa-button-toggle>\n  <div class=\"stack cbf-biop-report-switch__text\" data-gap=\"3xs\">\n    <p class=\"typography-body-md cbf-biop-report-switch__lede\" data-report-lede=\"\">\n      The first report of FY2026 work. NOAA gets its final in next year’s report.\n    </p>\n    <p class=\"typography-body-sm cbf-biop-report-switch__note\">\n      Both go to NOAA by February 15, 2027.\n    </p>\n  </div>\n</section>",
+      "css": ".typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.cbf-biop-report-switch {\n  --align: flex-end;\n}\n.cbf-biop-report-switch__text {\n  flex: 1 1 20rem;\n}\n.cbf-biop-report-switch__lede,\n.cbf-biop-report-switch__note {\n  margin: 0;\n}\n.cbf-biop-report-switch__note {\n  color: var(--color-content-default-secondary);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}",
+      "guide": {
+        "intent": "Which submission of this cycle’s annual report is being reviewed: the FY2026 draft or the FY2025 final. Both go to NOAA by February 15, 2027. Every review page (dashboard, metrics, NOAA report) follows it.",
+        "decisions": [
+          "Product UI, not a prototype control: the coordinator and HALs really do review both submissions in one cycle.",
+          "Review status, sign-off and the generated report are kept per submission; signing off an MPG for the draft does not sign it off for the final.",
+          "Nearby work and the measures chart stay on FY2026: the final’s worksite questions were settled in last year’s review, and FY2026 opens the 2026–2030 target window."
+        ],
+        "gotchas": [
+          "Set at parse time on <html data-cbf-biop-report> so a reload never flashes the other report; ?report=2025 wins on load."
+        ],
+        "acceptance": [
+          "Switching to FY2025 final shows the Changed since draft stat, view and In draft column; switching back hides them."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--align",
+          "value": "flex-end",
+          "tier": "component"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--gap",
+          "value": "1.5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--justify",
+          "value": "flex-start",
+          "tier": "component"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-biop-report-switch",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-report-switch.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/biop-annual-review.mjs",
+        "store": "src/lib/biop-review.ts",
+        "fields": {
+          "row": "one WSE metric for one APR measure in one fiscal year: id, metricId, wseId, contract, measureId, population, mpgs[], planned, actual (null = missing), fy",
+          "metricId": "the reported value a row shows. A water WSE reports the same metric under 16 and 84 (and 17 and 85), so the cumulative row shares its annual row’s metricId and one correction moves both",
+          "mpgs": "every MPG the row counts toward: populations of different ESUs share rivers, and the real report counts the same metric in each",
+          "draft": "final-year rows only: { planned, actual } as NOAA received them in that year’s draft, or null when the WSE was not in the draft",
+          "hal": "the CONTRACT habitat area lead (lens scope). The MPG HAL is a separate field on the MPG",
+          "signoffs": "keyed fy|hal|mpg: one HAL’s share of one MPG, in one report",
+          "noaaLocked": "keyed by fy: the generated, frozen NOAA submission ({ by, at, rows })"
+        },
+        "enums": {
+          "report": [
+            "FY2026 draft",
+            "FY2025 final"
+          ],
+          "status": [
+            "Not reviewed",
+            "Confirmed",
+            "Needs follow-up"
+          ],
+          "flag": [
+            "Outside expected range",
+            "Missing actual",
+            "Far from planned",
+            "Changed since draft"
+          ],
+          "measure": [
+            "6 Instream miles improved",
+            "78 Screens installed or addressed",
+            "10 Stream miles with improved access",
+            "16 Acre-feet protected",
+            "17 CFS protected",
+            "83 Riparian acres improved",
+            "84 Acre-feet protected (cumulative)",
+            "85 CFS protected (cumulative)"
+          ],
+          "nearbyDecision": [
+            "Not reviewed",
+            "Fix worksite order",
+            "Count it (coordinator exception)",
+            "Does not count"
+          ]
+        },
+        "notes": [
+          "Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).",
+          "Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.",
+          "Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.",
+          "In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.",
+          "The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.",
+          "The HAL lens (\"Reviewing as\") is prototype-only and stands in for whoever signs in."
+        ]
+      },
+      "js": [
+        "src/components/biop-annual-review/cbf-biop-report-switch.astro",
+        "src/lib/biop-review.ts"
+      ],
+      "claudePath": "claude/report-switch.md",
+      "repoPath": "public\\handoff\\biop-annual-review\\claude\\report-switch.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/report-switch.desktop.png",
+        "phone": "claude/report-switch.phone.png"
+      },
+      "bytes": 8309,
+      "specBytes": 8309,
+      "files": 1,
+      "collapsed": 0
+    },
+    {
+      "label": "Status summary",
+      "tag": "section",
+      "selector": "[data-biop-summary]",
+      "html": "<section\n  class=\"cbf-biop-summary stack\"\n  data-gap=\"md\"\n  aria-label=\"Review status summary\"\n  data-biop-summary=\"\"\n>\n  <div class=\"repel cbf-biop-summary__head\">\n    <p class=\"typography-body-md cbf-biop-summary__dates\">\n      <span data-summary-report=\"\">FY2026 draft</span> WSEs. HAL sign-off due\n      <strong>January 15, 2027</strong>. Data as of December 4, 2026.\n    </p>\n    <span class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm\"\n      ><a\n        class=\"esa-button__native typography-microcopy-xs\"\n        href=\"/cb-fish-design/biop-annual-review/metrics\"\n        role=\"button\"\n        ><span class=\"esa-button__label\">Review metrics</span\n        ><span class=\"esa-icon esa-icon--sm\" aria-hidden=\"true\">\n          <svg\n            width=\"16\"\n            height=\"16\"\n            viewBox=\"0 0 24 24\"\n            fill=\"none\"\n            stroke=\"currentColor\"\n            stroke-width=\"2\"\n            stroke-linecap=\"round\"\n            stroke-linejoin=\"round\"\n            focusable=\"false\"\n          >\n            <path d=\"M5 12h14\"></path>\n            <path d=\"m12 5 7 7-7 7\"></path>\n          </svg>\n        </span> </a\n    ></span>\n  </div>\n  <div class=\"cluster cbf-biop-summary__row\" data-gap=\"xl\">\n    <div class=\"cbf-biop-summary__stat\" data-stat=\"unreviewed\" data-hot=\"\">\n      <div class=\"esa-stat\">\n        <div class=\"esa-stat__value typography-display-sm\">165</div>\n        <div class=\"esa-stat__label typography-label-md\">Not reviewed</div>\n        <div class=\"esa-stat__sub typography-body-sm\">WSE metrics to confirm</div>\n      </div>\n    </div>\n    <div\n      class=\"cbf-biop-summary__stat cbf-biop-summary__stat--alarm\"\n      data-stat=\"missing\"\n      data-hot=\"\"\n    >\n      <div class=\"esa-stat\">\n        <div class=\"esa-stat__value typography-display-sm\">20</div>\n        <div class=\"esa-stat__label typography-label-md\">Missing actuals</div>\n        <div class=\"esa-stat__sub typography-body-sm\">Completed, nothing reported</div>\n      </div>\n    </div>\n    <div\n      class=\"cbf-biop-summary__stat cbf-biop-summary__stat--coordinator\"\n      data-stat=\"nohal\"\n      data-hot=\"\"\n    >\n      <div class=\"esa-stat\">\n        <div class=\"esa-stat__value typography-display-sm\">3</div>\n        <div class=\"esa-stat__label typography-label-md\">No contract HAL</div>\n        <div class=\"esa-stat__sub typography-body-sm\">Contracts nobody reviews</div>\n      </div>\n    </div>\n    <!-- …and 4 more like this (<div class=\"cbf-biop-summary__stat\">) -->\n  </div>\n</section>",
+      "css": ".typography-display-sm {\n  font-family: var(--typography-display-sm-font-family);\n  font-size: var(--typography-display-sm-font-size);\n  font-weight: var(--typography-display-sm-font-weight);\n  line-height: var(--typography-display-sm-line-height);\n  letter-spacing: var(--typography-display-sm-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.esa-icon {\n  --_icon-size: var(--icon-size-md, 20px);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: var(--_icon-size);\n  height: var(--_icon-size);\n  color: inherit;\n}\n.esa-icon--sm {\n  --_icon-size: var(--icon-size-sm, 16px);\n}\n.esa-icon svg {\n  display: block;\n  width: var(--_icon-size);\n  height: var(--_icon-size);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-primary {\n  --_accent-text: var(--color-content-brand);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.typography-display-sm {\n  font-family: var(--typography-display-sm-font-family);\n  font-size: var(--typography-display-sm-font-size);\n  font-weight: var(--typography-display-sm-font-weight);\n  line-height: var(--typography-display-sm-line-height);\n  letter-spacing: var(--typography-display-sm-letter-spacing);\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.esa-stat {\n  --_stat-value-color: var(--stat-value-color, var(--color-content-default, #202020));\n  --_stat-value-font: var(\n    --typography-font-family-display,\n    var(\n      --typography-display-sm-font-family,\n      var(--typography-font-family-display, \"DM Sans\", sans-serif)\n    )\n  );\n  --_stat-value-size: var(\n    --stat-value-size,\n    var(--typography-display-sm-font-size, var(--font-size-700, 2.25rem))\n  );\n  --_stat-value-weight: var(\n    --typography-font-weight-bold,\n    var(--typography-display-sm-font-weight, var(--typography-font-weight-bold, 650))\n  );\n  --_stat-label-color: var(--color-content-default-secondary, #646464);\n  --_stat-label-size: var(\n    --font-size-200,\n    var(--typography-label-md-font-size, var(--font-size-200, 0.9375rem))\n  );\n  --_stat-label-weight: var(\n    --typography-font-weight-medium,\n    var(--typography-label-md-font-weight, var(--typography-font-weight-medium, 500))\n  );\n  --_stat-sub-color: var(--color-content-default-secondary, #646464);\n  --_stat-sub-size: var(\n    --font-size-150,\n    var(--typography-body-sm-font-size, var(--font-size-150, 0.875rem))\n  );\n  --_stat-accent-color: var(--stat-accent-color, var(--color-content-brand, #2a7e3b));\n  --_stat-gap: var(--spacing-050, 0.125rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--_stat-gap);\n  background: transparent;\n}\n.esa-stat__value {\n  font-family: var(--_stat-value-font);\n  font-size: var(--_stat-value-size);\n  font-weight: var(--_stat-value-weight);\n  color: var(--_stat-value-color);\n}\n.esa-stat--accent .esa-stat__value {\n  color: var(--_stat-accent-color);\n}\n.esa-stat__label {\n  font-size: var(--_stat-label-size);\n  font-weight: var(--_stat-label-weight);\n  color: var(--_stat-label-color);\n}\n.esa-stat__sub {\n  font-size: var(--_stat-sub-size);\n  color: var(--_stat-sub-color);\n}\n.esa-collapsible__summary .esa-icon {\n  flex-shrink: 0;\n  color: var(--color-content-default-secondary, #646464);\n}\n.cbf-biop-summary {\n  padding-bottom: var(--spacing-500);\n  border-bottom: 1px solid var(--color-border-default);\n}\n.cbf-biop-summary__head {\n  --align: center;\n}\n.cbf-biop-summary__dates {\n  margin: 0;\n  color: var(--color-content-default-secondary);\n}\n.cbf-biop-summary__row {\n  --align: flex-start;\n  row-gap: var(--spacing-400);\n}\n.cbf-biop-summary__stat--alarm[data-hot] {\n  --stat-value-color: var(--color-background-utility-danger, #b42318);\n}\n.cbf-biop-summary__stat[hidden] {\n  display: none;\n}\nhtml:not([data-cbf-biop-hal=\"all\"]) .cbf-biop-summary__stat--coordinator {\n  display: none;\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}",
+      "guide": {
+        "intent": "How much is left, and of what kind, for whoever is reviewing: not reviewed, missing actuals, far from planned, outside expected range, then changed since draft (final) or nearby work (draft), and contracts with no HAL (coordinator only).",
+        "decisions": [
+          "A flagged metric stops counting once it is confirmed or corrected.",
+          "Far from planned is an actual under half or over double planned. Outside expected range is above the largest single-WSE value of that measure in five years of the real export (e.g. 8 miles for 6, 6000 acre-feet for 16): nearly always a units or decimal slip.",
+          "Alarm counts (missing, range) turn danger only when above zero."
+        ],
+        "acceptance": [
+          "Coordinator, FY2026 draft, fresh storage: the missing, variance and range counts match the Needs attention list below."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger",
+          "value": "#ce2c31",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--font-size-150",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--font-size-200",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--font-size-700",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "primitive"
+        },
+        {
+          "name": "--gap",
+          "value": "1rem",
+          "tier": "component"
+        },
+        {
+          "name": "--icon-size-md",
+          "value": "20px",
+          "tier": "primitive"
+        },
+        {
+          "name": "--icon-size-sm",
+          "value": "16px",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-050",
+          "value": ".125rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--stat-accent-color",
+          "value": "#1e5386",
+          "tier": "component"
+        },
+        {
+          "name": "--stat-value-color",
+          "value": "#3d3d3d",
+          "tier": "component"
+        },
+        {
+          "name": "--stat-value-size",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "component"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-size",
+          "value": "clamp(1.625rem, 1.41rem + 1.08vw, 2.25rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-font-weight",
+          "value": "700",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-display-sm-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-family-display",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-bold",
+          "value": "700",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-medium",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-biop-summary",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-review-summary.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-icon",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-collapsible.astro",
+          "target": null
+        },
+        {
+          "name": "esa-stat",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-stat.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/biop-annual-review.mjs",
+        "store": "src/lib/biop-review.ts",
+        "fields": {
+          "row": "one WSE metric for one APR measure in one fiscal year: id, metricId, wseId, contract, measureId, population, mpgs[], planned, actual (null = missing), fy",
+          "metricId": "the reported value a row shows. A water WSE reports the same metric under 16 and 84 (and 17 and 85), so the cumulative row shares its annual row’s metricId and one correction moves both",
+          "mpgs": "every MPG the row counts toward: populations of different ESUs share rivers, and the real report counts the same metric in each",
+          "draft": "final-year rows only: { planned, actual } as NOAA received them in that year’s draft, or null when the WSE was not in the draft",
+          "hal": "the CONTRACT habitat area lead (lens scope). The MPG HAL is a separate field on the MPG",
+          "signoffs": "keyed fy|hal|mpg: one HAL’s share of one MPG, in one report",
+          "noaaLocked": "keyed by fy: the generated, frozen NOAA submission ({ by, at, rows })"
+        },
+        "enums": {
+          "report": [
+            "FY2026 draft",
+            "FY2025 final"
+          ],
+          "status": [
+            "Not reviewed",
+            "Confirmed",
+            "Needs follow-up"
+          ],
+          "flag": [
+            "Outside expected range",
+            "Missing actual",
+            "Far from planned",
+            "Changed since draft"
+          ],
+          "measure": [
+            "6 Instream miles improved",
+            "78 Screens installed or addressed",
+            "10 Stream miles with improved access",
+            "16 Acre-feet protected",
+            "17 CFS protected",
+            "83 Riparian acres improved",
+            "84 Acre-feet protected (cumulative)",
+            "85 CFS protected (cumulative)"
+          ],
+          "nearbyDecision": [
+            "Not reviewed",
+            "Fix worksite order",
+            "Count it (coordinator exception)",
+            "Does not count"
+          ]
+        },
+        "notes": [
+          "Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).",
+          "Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.",
+          "Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.",
+          "In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.",
+          "The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.",
+          "The HAL lens (\"Reviewing as\") is prototype-only and stands in for whoever signs in."
+        ]
+      },
+      "claudePath": "claude/status-summary.md",
+      "repoPath": "public\\handoff\\biop-annual-review\\claude\\status-summary.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/status-summary.desktop.png",
+        "phone": "claude/status-summary.phone.png"
+      },
+      "bytes": 23049,
+      "specBytes": 23049,
+      "files": 1,
+      "collapsed": 4
+    },
+    {
+      "label": "Sign-off by MPG",
+      "tag": "div",
+      "selector": "[data-biop-signoff]",
+      "html": "<div data-biop-signoff=\"\">\n  <div class=\"esa-card\">\n    <div class=\"esa-card__header\">\n      <div class=\"esa-card__header-content\">\n        <div class=\"esa-card__titles\">\n          <h3 class=\"esa-card__title typography-title-sm-strong\">Sign-off by MPG</h3>\n          <p class=\"esa-card__subtitle typography-body-sm\">\n            Each HAL signs off their share of an MPG once every metric in it is confirmed or\n            corrected.\n          </p>\n        </div>\n      </div>\n    </div>\n    <div class=\"esa-card__body typography-body-md\">\n      <ul class=\"cbf-biop-signoff stack\" data-gap=\"none\" role=\"list\">\n        <li\n          class=\"cbf-biop-signoff__row\"\n          data-pair=\"natarajan|uc-chinook-nc\"\n          data-hal=\"natarajan\"\n          data-mpg=\"uc-chinook-nc\"\n        >\n          <div class=\"stack cbf-biop-signoff__who\" data-gap=\"3xs\">\n            <span class=\"typography-label-lg\">UC spring chinook — North Cascades</span>\n            <span class=\"typography-body-sm cbf-biop-signoff__muted\"\n              >Priya Natarajan · <span data-flags=\"\">20 flagged, 2 awaiting follow-up</span></span\n            >\n          </div>\n          <div class=\"cbf-biop-signoff__progress\" data-progress=\"\">\n            <div\n              class=\"esa-progress-bar esa-progress-bar--sm esa-progress-bar--primary\"\n              role=\"progressbar\"\n              aria-valuenow=\"59\"\n              aria-valuemin=\"0\"\n              aria-valuemax=\"100\"\n              aria-label=\"Reviewed\"\n            >\n              <div class=\"esa-progress-bar__header typography-body-xs\">\n                <span class=\"esa-progress-bar__label typography-label-xs\">62 of 105 reviewed</span>\n                <span class=\"esa-progress-bar__value\">59%</span>\n              </div>\n              <div class=\"esa-progress-bar__track\">\n                <div class=\"esa-progress-bar__fill\" style=\"width: 59%\"></div>\n              </div>\n            </div>\n          </div>\n          <div class=\"cbf-biop-signoff__status\" data-status=\"\">\n            <span data-state=\"signed\" hidden=\"\"\n              ><span\n                class=\"esa-badge esa-badge--success esa-badge--sm typography-microcopy-xs-strong\"\n              >\n                <span class=\"esa-badge__text\">Signed off</span>\n              </span>\n            </span>\n            <span data-state=\"ready\" hidden=\"\"\n              ><span class=\"esa-badge esa-badge--info esa-badge--sm typography-microcopy-xs-strong\">\n                <span class=\"esa-badge__text\">Ready to sign off</span>\n              </span>\n            </span>\n            <span data-state=\"review\"\n              ><span\n                class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n              >\n                <span class=\"esa-badge__text\">In review</span>\n              </span>\n            </span>\n            <span class=\"typography-body-sm cbf-biop-signoff__muted\" data-signed-line=\"\"></span>\n          </div>\n          <div class=\"cluster cbf-biop-signoff__actions\" data-gap=\"xs\">\n            <span\n              class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm esa-button--disabled\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"signoff\"\n                hidden=\"\"\n                disabled=\"\"\n                aria-disabled=\"true\"\n                title=\"Confirm or correct every metric first\"\n              >\n                <span class=\"esa-button__label\">Sign off</span>\n              </button></span\n            >\n            <span\n              class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"reopen\"\n                hidden=\"\"\n              >\n                <span class=\"esa-button__label\">Reopen</span>\n              </button></span\n            >\n            <span\n              class=\"esa-button esa-button--variant-secondary esa-button--appearance-ghost esa-button--sm\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"remind\"\n              >\n                <span class=\"esa-button__label\">Remind</span>\n              </button></span\n            ><!-- …and 1 more like this (<span class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm esa-button--disabled\">) -->\n          </div>\n        </li>\n        <li\n          class=\"cbf-biop-signoff__row\"\n          data-pair=\"reyes|uc-chinook-nc\"\n          data-hal=\"reyes\"\n          data-mpg=\"uc-chinook-nc\"\n          hidden=\"\"\n        >\n          <div class=\"stack cbf-biop-signoff__who\" data-gap=\"3xs\">\n            <span class=\"typography-label-lg\">UC spring chinook — North Cascades</span>\n            <span class=\"typography-body-sm cbf-biop-signoff__muted\"\n              >Tomás Reyes · <span data-flags=\"\"></span\n            ></span>\n          </div>\n          <div class=\"cbf-biop-signoff__progress\" data-progress=\"\">\n            <div\n              class=\"esa-progress-bar esa-progress-bar--sm esa-progress-bar--primary\"\n              role=\"progressbar\"\n              aria-valuenow=\"0\"\n              aria-valuemin=\"0\"\n              aria-valuemax=\"100\"\n              aria-label=\"Reviewed\"\n            >\n              <div class=\"esa-progress-bar__header typography-body-xs\">\n                <span class=\"esa-progress-bar__label typography-label-xs\">Reviewed</span>\n                <span class=\"esa-progress-bar__value\">0%</span>\n              </div>\n              <div class=\"esa-progress-bar__track\">\n                <div class=\"esa-progress-bar__fill\" style=\"width: 0%\"></div>\n              </div>\n            </div>\n          </div>\n          <div class=\"cbf-biop-signoff__status\" data-status=\"\">\n            <span data-state=\"signed\"\n              ><span\n                class=\"esa-badge esa-badge--success esa-badge--sm typography-microcopy-xs-strong\"\n              >\n                <span class=\"esa-badge__text\">Signed off</span>\n              </span>\n            </span>\n            <span data-state=\"ready\"\n              ><span class=\"esa-badge esa-badge--info esa-badge--sm typography-microcopy-xs-strong\">\n                <span class=\"esa-badge__text\">Ready to sign off</span>\n              </span>\n            </span>\n            <span data-state=\"review\"\n              ><span\n                class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n              >\n                <span class=\"esa-badge__text\">In review</span>\n              </span>\n            </span>\n            <span class=\"typography-body-sm cbf-biop-signoff__muted\" data-signed-line=\"\"></span>\n          </div>\n          <div class=\"cluster cbf-biop-signoff__actions\" data-gap=\"xs\">\n            <span\n              class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"signoff\"\n              >\n                <span class=\"esa-button__label\">Sign off</span>\n              </button></span\n            >\n            <span\n              class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"reopen\"\n              >\n                <span class=\"esa-button__label\">Reopen</span>\n              </button></span\n            >\n            <span\n              class=\"esa-button esa-button--variant-secondary esa-button--appearance-ghost esa-button--sm\"\n              ><button\n                class=\"esa-button__native typography-microcopy-xs\"\n                type=\"button\"\n                data-act=\"remind\"\n              >\n                <span class=\"esa-button__label\">Remind</span>\n              </button></span\n            ><!-- …and 1 more like this (<span class=\"esa-button esa-button--variant-primary esa-button--appearance-fill esa-button--sm\">) -->\n          </div>\n        </li>\n        <!-- …and 38 more like this (<li class=\"cbf-biop-signoff__row\">) -->\n      </ul>\n      <p class=\"typography-body-md cbf-biop-signoff__muted\" data-empty=\"\" hidden=\"\">\n        No contracts are assigned to you this year.\n      </p>\n    </div>\n  </div>\n</div>",
+      "css": ".typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.typography-label-xs {\n  font-family: var(--typography-label-xs-font-family);\n  font-size: var(--typography-label-xs-font-size);\n  font-weight: var(--typography-label-xs-font-weight);\n  line-height: var(--typography-label-xs-line-height);\n  letter-spacing: var(--typography-label-xs-letter-spacing);\n}\n.typography-label-lg {\n  font-family: var(--typography-label-lg-font-family);\n  font-size: var(--typography-label-lg-font-size);\n  font-weight: var(--typography-label-lg-font-weight);\n  line-height: var(--typography-label-lg-line-height);\n  letter-spacing: var(--typography-label-lg-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-title-sm-strong {\n  font-family: var(--typography-title-sm-strong-font-family);\n  font-size: var(--typography-title-sm-strong-font-size);\n  font-weight: var(--typography-title-sm-strong-font-weight);\n  line-height: var(--typography-title-sm-strong-line-height);\n  letter-spacing: var(--typography-title-sm-strong-letter-spacing);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-primary {\n  --_accent-text: var(--color-content-brand);\n}\n.esa-button--variant-secondary {\n  --_accent: var(--color-background-brand-muted);\n  --_accent-hover: var(--color-background-brand-muted-hover);\n  --_on: var(--color-content-on-brand-muted, var(--color-content-default));\n  --_accent-text: var(--color-content-brand);\n  --_accent-border: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--disabled {\n  opacity: 0.5;\n  cursor: not-allowed;\n  pointer-events: none;\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.typography-body-md {\n  font-family: var(--typography-body-md-font-family);\n  font-size: var(--typography-body-md-font-size);\n  font-weight: var(--typography-body-md-font-weight);\n  line-height: var(--typography-body-md-line-height);\n  letter-spacing: var(--typography-body-md-letter-spacing);\n}\n.typography-body-sm {\n  font-family: var(--typography-body-sm-font-family);\n  font-size: var(--typography-body-sm-font-size);\n  font-weight: var(--typography-body-sm-font-weight);\n  line-height: var(--typography-body-sm-line-height);\n  letter-spacing: var(--typography-body-sm-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.typography-label-xs {\n  font-family: var(--typography-label-xs-font-family);\n  font-size: var(--typography-label-xs-font-size);\n  font-weight: var(--typography-label-xs-font-weight);\n  line-height: var(--typography-label-xs-line-height);\n  letter-spacing: var(--typography-label-xs-letter-spacing);\n}\n.typography-label-lg {\n  font-family: var(--typography-label-lg-font-family);\n  font-size: var(--typography-label-lg-font-size);\n  font-weight: var(--typography-label-lg-font-weight);\n  line-height: var(--typography-label-lg-line-height);\n  letter-spacing: var(--typography-label-lg-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-title-sm-strong {\n  font-family: var(--typography-title-sm-strong-font-family);\n  font-size: var(--typography-title-sm-strong-font-size);\n  font-weight: var(--typography-title-sm-strong-font-weight);\n  line-height: var(--typography-title-sm-strong-line-height);\n  letter-spacing: var(--typography-title-sm-strong-letter-spacing);\n}\n.esa-card {\n  --_card-bg: var(--card-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_card-border: var(--card-border-color, var(--color-border-default, #cecece));\n  --_card-radius: var(--radius-md, 0.5rem);\n  --_card-padding: var(--spacing-500, 1.5rem);\n  --_card-header-bg: var(--card-header-bg, transparent);\n  --_card-header-color: var(--color-content-default, #202020);\n  --_card-header-border: var(--color-border-default-subtle, #d9d9d9);\n  --_card-meta-label-color: var(--color-content-default-secondary, #646464);\n  --_card-meta-label-size: var(--typography-label-sm-font-size, 0.875rem);\n  --_card-meta-value-size: var(--typography-label-md-font-size, 0.9375rem);\n  display: block;\n  background: var(--_card-bg);\n  border: var(--border-width-default, 1px) solid var(--_card-border);\n  border-radius: var(--_card-radius);\n  overflow: hidden;\n}\n.esa-card--header-primary .esa-card__header {\n  --_card-header-bg: var(--color-background-brand, #46a758);\n  --_card-header-color: var(--color-content-default-knockout, #fcfcfc);\n}\n.esa-card--header-muted .esa-card__header {\n  --_card-header-bg: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-card__header {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: var(--spacing-400, 1rem) var(--_card-padding);\n  background: var(--_card-header-bg);\n  color: var(--_card-header-color);\n  border-bottom: var(--border-width-default, 1px) solid var(--_card-header-border);\n  min-height: 56px;\n}\n.esa-card__header-content {\n  display: flex;\n  align-items: center;\n  gap: var(--spacing-300, 0.75rem);\n}\n.esa-card__titles {\n  display: flex;\n  flex-direction: column;\n  gap: var(--spacing-050, 0.125rem);\n}\n.esa-card__title {\n  margin: 0;\n  color: inherit;\n}\n.esa-card__subtitle {\n  color: var(--color-content-default-secondary, #646464);\n  margin: 0;\n}\n.esa-card--header-primary .esa-card__subtitle {\n  color: var(--color-content-on-brand, rgba(255, 255, 255, 0.8));\n}\n.esa-card__body {\n  padding: var(--_card-padding);\n}\n.esa-progress-bar {\n  --_progress-height: var(--progress-bar-height-md, 8px);\n  --_progress-radius: var(--radius-pill, 9999px);\n  --_progress-track-bg: var(--color-background-elevation-sunken, #f0f0f0);\n  --_progress-fill-bg: var(--color-background-brand, #46a758);\n  display: block;\n  width: 100%;\n}\n.esa-progress-bar__header {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  margin-bottom: var(--spacing-100, 0.25rem);\n}\n.esa-progress-bar__label {\n  color: var(--color-content-default, #202020);\n}\n.esa-progress-bar__value {\n  color: var(--color-content-default-secondary, #646464);\n  font-variant-numeric: tabular-nums;\n}\n.esa-progress-bar__track {\n  position: relative;\n  height: var(--_progress-height);\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-track-bg);\n  overflow: hidden;\n}\n.esa-progress-bar__fill {\n  height: 100%;\n  border-radius: var(--_progress-radius);\n  background: var(--_progress-fill-bg);\n  transition: width 0.3s ease;\n}\n.esa-progress-bar--sm {\n  --_progress-height: var(--progress-bar-height-sm, 4px);\n}\n.esa-progress-bar--indeterminate .esa-progress-bar__fill {\n  width: 40% !important;\n  animation: esa-progress-indeterminate var(--animation-indeterminate, 1.5s ease-in-out infinite);\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar--indeterminate .esa-progress-bar__fill {\n    animation: esa-progress-pulse 2s ease-in-out infinite;\n    width: 100% !important;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .esa-progress-bar__fill {\n    transition: none;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__track {\n    border: 1px solid CanvasText;\n    background: Canvas;\n  }\n}\n@media (forced-colors: active) {\n  .esa-progress-bar__fill {\n    background: Highlight;\n  }\n}\n.cbf-biop-signoff {\n  margin: 0;\n  padding: 0;\n}\n.cbf-biop-signoff__row {\n  display: grid;\n  grid-template-columns: minmax(14rem, 1fr) 12rem 14rem 13rem;\n  column-gap: var(--spacing-600);\n  row-gap: var(--spacing-200);\n  align-items: center;\n  padding-block: var(--spacing-300);\n  border-top: 1px solid var(--color-border-default);\n}\n@media (max-width: 64rem) {\n  .cbf-biop-signoff__row {\n    grid-template-columns: 12rem minmax(10rem, 1fr) auto;\n  }\n}\n@media (max-width: 64rem) {\n  .cbf-biop-signoff__who {\n    grid-column: 1 / -1;\n  }\n}\n.cbf-biop-signoff__row:first-of-type {\n  border-top: 0;\n}\n.cbf-biop-signoff__row[hidden] {\n  display: none;\n}\n.cbf-biop-signoff__who {\n  min-width: 0;\n}\n.cbf-biop-signoff__status {\n  display: grid;\n  gap: var(--spacing-100);\n  justify-items: start;\n}\n.cbf-biop-signoff__actions {\n  justify-content: flex-start;\n}\n.cbf-biop-signoff__muted {\n  margin: 0;\n  color: var(--color-content-default-secondary);\n}\n.esa-badge {\n  --_badge-bg: var(--badge-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_badge-text: var(--badge-text-color, var(--color-content-default-secondary, #646464));\n  --_badge-border: var(--badge-border-color, var(--color-border-default, #cecece));\n  --_badge-padding-y: var(--spacing-150, 0.375rem);\n  --_badge-padding-x: var(--spacing-200, 0.5rem);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: calc(1lh + 2 * var(--_badge-padding-y));\n  padding-block: var(--_badge-padding-y);\n  padding-inline: var(--_badge-padding-x);\n  border-radius: var(--radius-chip, var(--radius-sm, 0.25rem));\n  background: var(--_badge-bg);\n  color: var(--_badge-text);\n  white-space: nowrap;\n  box-sizing: border-box;\n}\n.esa-badge--sm {\n  --_badge-padding-y: var(--spacing-100, 0.25rem);\n  --_badge-padding-x: var(--spacing-150, 0.375rem);\n}\n.esa-badge--success {\n  --_badge-bg: var(--color-background-utility-success-muted, #e6f6eb);\n  --_badge-text: var(--color-content-utility-success, #218358);\n  --_badge-border: var(--color-border-utility-success, #adddc0);\n}\n.esa-badge--info {\n  --_badge-bg: var(--color-background-utility-info-muted, #e6f4fe);\n  --_badge-text: var(--color-content-utility-info, #0d74ce);\n  --_badge-border: var(--color-border-utility-info, #acd8fc);\n}\n.esa-badge--neutral:not(.esa-badge--dot),\n.esa-badge--success:not(.esa-badge--dot),\n.esa-badge--warning:not(.esa-badge--dot),\n.esa-badge--danger:not(.esa-badge--dot),\n.esa-badge--info:not(.esa-badge--dot) {\n  border: 1px solid var(--_badge-border, transparent);\n}\n.esa-badge--dot.esa-badge--neutral {\n  --_badge-bg: var(--color-content-default-secondary, #646464);\n}\n.esa-badge--dot.esa-badge--success {\n  --_badge-bg: var(--color-background-utility-success-hover, #2b9a66);\n}\n.esa-badge--dot.esa-badge--info {\n  --_badge-bg: var(--color-background-utility-info-hover, #0588f0);\n}\n@media (forced-colors: active) {\n  .esa-badge {\n    border: 1px solid CanvasText;\n  }\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}",
+      "guide": {
+        "intent": "The spine of the workflow. The unit of sign-off is one HAL’s share of one MPG: the metrics on contracts where they are the contract HAL that count toward that MPG. Each row shows progress, a status, and Sign off / Reopen / Open / Remind.",
+        "decisions": [
+          "A share is ready once every metric is confirmed or corrected and none is waiting on follow-up; only that HAL can sign it off.",
+          "The coordinator sees every share and can remind a HAL; a HAL sees only their own shares.",
+          "Rows are a four-column grid with fixed tracks so progress, status and actions line up whichever buttons a row shows."
+        ],
+        "gotchas": [
+          "One MPG can have several shares (one per contract HAL with metrics in it); the NOAA report counts an MPG signed off only when every share is."
+        ],
+        "acceptance": [
+          "As E. Brooks, FY2026 draft, fresh storage: SR spring/summer chinook — Lower Snake is Signed off (Dec 2, 2026)."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--animation-indeterminate",
+          "value": "1.5s ease-in-out infinite",
+          "tier": "semantic"
+        },
+        {
+          "name": "--badge-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-text-color",
+          "value": "#525252",
+          "tier": "component"
+        },
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--card-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--card-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--card-header-bg",
+          "value": "transparent",
+          "tier": "component"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted",
+          "value": "#2770b2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted-hover",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-info-hover",
+          "value": "#113264",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-info-muted",
+          "value": "#e6f4fe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-success-hover",
+          "value": "#193b2d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-success-muted",
+          "value": "#e6f6eb",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-subtle",
+          "value": "#efefef",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-info",
+          "value": "#c6dcf1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-success",
+          "value": "#adddc0",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand-muted",
+          "value": "#203c25",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-info",
+          "value": "#0d74ce",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-success",
+          "value": "#218358",
+          "tier": "semantic"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-md",
+          "value": "8px",
+          "tier": "component"
+        },
+        {
+          "name": "--progress-bar-height-sm",
+          "value": "4px",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-chip",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-md",
+          "value": ".5rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-pill",
+          "value": "9999px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-sm",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-050",
+          "value": ".125rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-150",
+          "value": ".375rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-500",
+          "value": "1.5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-sm-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-lg-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-lg-font-size",
+          "value": "clamp(.875rem, .77rem + .52vw, 1.125rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-lg-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-lg-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-lg-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-line-height",
+          "value": "1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-size",
+          "value": "clamp(.8125rem, .71rem + .5vw, 1.0625rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-title-sm-strong-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-biop-signoff",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-signoff-board.astro",
+          "target": null
+        },
+        {
+          "name": "esa-badge",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-card",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-card.astro",
+          "target": null
+        },
+        {
+          "name": "esa-progress-bar",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-progress-bar.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/biop-annual-review.mjs",
+        "store": "src/lib/biop-review.ts",
+        "fields": {
+          "row": "one WSE metric for one APR measure in one fiscal year: id, metricId, wseId, contract, measureId, population, mpgs[], planned, actual (null = missing), fy",
+          "metricId": "the reported value a row shows. A water WSE reports the same metric under 16 and 84 (and 17 and 85), so the cumulative row shares its annual row’s metricId and one correction moves both",
+          "mpgs": "every MPG the row counts toward: populations of different ESUs share rivers, and the real report counts the same metric in each",
+          "draft": "final-year rows only: { planned, actual } as NOAA received them in that year’s draft, or null when the WSE was not in the draft",
+          "hal": "the CONTRACT habitat area lead (lens scope). The MPG HAL is a separate field on the MPG",
+          "signoffs": "keyed fy|hal|mpg: one HAL’s share of one MPG, in one report",
+          "noaaLocked": "keyed by fy: the generated, frozen NOAA submission ({ by, at, rows })"
+        },
+        "enums": {
+          "report": [
+            "FY2026 draft",
+            "FY2025 final"
+          ],
+          "status": [
+            "Not reviewed",
+            "Confirmed",
+            "Needs follow-up"
+          ],
+          "flag": [
+            "Outside expected range",
+            "Missing actual",
+            "Far from planned",
+            "Changed since draft"
+          ],
+          "measure": [
+            "6 Instream miles improved",
+            "78 Screens installed or addressed",
+            "10 Stream miles with improved access",
+            "16 Acre-feet protected",
+            "17 CFS protected",
+            "83 Riparian acres improved",
+            "84 Acre-feet protected (cumulative)",
+            "85 CFS protected (cumulative)"
+          ],
+          "nearbyDecision": [
+            "Not reviewed",
+            "Fix worksite order",
+            "Count it (coordinator exception)",
+            "Does not count"
+          ]
+        },
+        "notes": [
+          "Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).",
+          "Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.",
+          "Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.",
+          "In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.",
+          "The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.",
+          "The HAL lens (\"Reviewing as\") is prototype-only and stands in for whoever signs in."
+        ]
+      },
+      "js": [
+        "src/components/biop-annual-review/cbf-biop-signoff-board.astro"
+      ],
+      "claudePath": "claude/sign-off-by-mpg.md",
+      "repoPath": "public\\handoff\\biop-annual-review\\claude\\sign-off-by-mpg.md",
+      "parts": [],
+      "shots": {
+        "desktop": "claude/sign-off-by-mpg.desktop.png",
+        "phone": "claude/sign-off-by-mpg.phone.png"
+      },
+      "bytes": 37465,
+      "specBytes": 37465,
+      "files": 1,
+      "collapsed": 40
+    },
+    {
+      "label": "Needs attention",
+      "tag": "section",
+      "selector": "[data-biop-attention]",
+      "html": "<section class=\"cbf-biop-attention stack\" data-gap=\"md\" data-biop-attention=\"\">\n  <header class=\"cbf-data-grid__header repel\">\n    <div class=\"stack\" data-gap=\"3xs\">\n      <h2 class=\"typography-heading-md cbf-biop-attention__title\">Needs attention</h2>\n      <span class=\"typography-meta cbf-data-grid__count-label\"\n        >Flagged metrics not yet confirmed or corrected</span\n      >\n    </div>\n    <div class=\"cluster\" data-gap=\"sm\">\n      <div class=\"cbf-data-grid__search\">\n        <label class=\"cbf-search-field\">\n          <span class=\"cbf-icon\"\n            ><svg\n              width=\"18\"\n              height=\"18\"\n              viewBox=\"0 0 24 24\"\n              fill=\"none\"\n              stroke=\"currentColor\"\n              stroke-width=\"2\"\n              stroke-linecap=\"round\"\n              stroke-linejoin=\"round\"\n              aria-hidden=\"true\"\n            >\n              <circle cx=\"11\" cy=\"11\" r=\"8\"></circle>\n              <path d=\"m21 21-4.3-4.3\"></path></svg\n          ></span>\n          <input\n            type=\"text\"\n            autocomplete=\"off\"\n            placeholder=\"Search contract, WSE or population…\"\n            data-attention-search=\"true\"\n            aria-label=\"Search flagged metrics\"\n            class=\"astro-lfax72z2\"\n            style=\"\"\n          />\n        </label>\n      </div>\n      <span\n        class=\"esa-button esa-button--variant-secondary esa-button--appearance-outline esa-button--sm\"\n        ><a\n          class=\"esa-button__native typography-microcopy-xs\"\n          href=\"/cb-fish-design/biop-annual-review/metrics?view=attention\"\n          role=\"button\"\n          ><span class=\"esa-button__label\">Open in review grid</span></a\n        ></span\n      >\n    </div>\n  </header>\n  <div class=\"cbf-data-grid__grid\" data-attention-grid=\"\">\n    <div\n      class=\"ag-theme-buttonStyle-1 ag-theme-columnDropStyle-2 ag-theme-batchEditStyle-3 ag-theme-checkboxStyle-4 ag-theme-iconSet-5 ag-theme-tabStyle-6 ag-theme-inputStyle-7 ag-theme-columnDropStyle-2 ag-theme-params-1\"\n      style=\"height: 100%; --ag-internal-row-border-width: 1px\"\n    >\n      <div class=\"ag-measurement-container\">\n        <div style=\"width: var(--ag-list-item-height, 15538px)\"></div>\n        <div style=\"width: var(--ag-row-height, 15538px)\"></div>\n        <div style=\"width: var(--ag-header-height, 15538px)\"></div>\n        <div\n          class=\"ag-measurement-element-border\"\n          style=\"--ag-internal-measurement-border: var(--ag-row-border, solid 15538px)\"\n        ></div>\n        <div\n          class=\"ag-measurement-element-border\"\n          style=\"--ag-internal-measurement-border: var(--ag-pinned-row-border, solid 15538px)\"\n        ></div>\n        <div\n          class=\"ag-measurement-element-border\"\n          style=\"--ag-internal-measurement-border: var(--ag-header-row-border, solid 15538px)\"\n        ></div>\n      </div>\n      <div\n        class=\"ag-aria-description-container\"\n        aria-live=\"polite\"\n        aria-relevant=\"additions text\"\n        aria-atomic=\"true\"\n      >\n        No Rows To Show. 1 to 10 of 43. Page 1 of 5\n      </div>\n      <div class=\"ag-root-wrapper ag-layout-auto-height ag-ltr\" role=\"presentation\" grid-id=\"1\">\n        <div\n          class=\"ag-root-wrapper-body ag-layout-auto-height ag-focus-managed\"\n          data-ref=\"rootWrapperBody\"\n          role=\"presentation\"\n        >\n          <div class=\"ag-tab-guard ag-tab-guard-top\" role=\"presentation\" tabindex=\"0\"></div>\n          <!--AG-GRID-BODY-->\n          <div\n            class=\"ag-root ag-unselectable ag-layout-auto-height ag-body-horizontal-content-no-gap ag-body-vertical-content-no-gap\"\n            data-ref=\"eGridRoot\"\n            role=\"grid\"\n            aria-colcount=\"9\"\n            aria-rowcount=\"44\"\n          >\n            <!--AG-HEADER-ROOT-->\n            <div\n              class=\"ag-header ag-focus-managed ag-pivot-off ag-header-allow-overflow\"\n              role=\"presentation\"\n              style=\"height: 49px; min-height: 49px\"\n            >\n              <div\n                class=\"ag-pinned-left-header ag-hidden\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <div class=\"ag-header-viewport\" role=\"rowgroup\" tabindex=\"-1\">\n                <div\n                  class=\"ag-header-container\"\n                  data-ref=\"eCenterContainer\"\n                  role=\"presentation\"\n                  style=\"width: 1780px\"\n                >\n                  <div\n                    class=\"ag-header-row ag-header-row-column\"\n                    role=\"row\"\n                    tabindex=\"0\"\n                    aria-rowindex=\"1\"\n                    style=\"top: 0px; height: 48px; width: 1780px\"\n                  >\n                    <div\n                      class=\"ag-header-cell ag-column-first ag-header-parent-hidden ag-focus-managed\"\n                      role=\"columnheader\"\n                      col-id=\"flags\"\n                      aria-colindex=\"1\"\n                      tabindex=\"-1\"\n                      style=\"top: 0px; height: 48px; width: 200px; touch-action: none; left: 0px\"\n                    >\n                      <div\n                        class=\"ag-header-cell-resize\"\n                        data-ref=\"eResize\"\n                        role=\"presentation\"\n                        aria-hidden=\"false\"\n                        style=\"touch-action: none\"\n                      ></div>\n                      <div\n                        class=\"ag-header-cell-comp-wrapper\"\n                        data-ref=\"eHeaderCompWrapper\"\n                        role=\"presentation\"\n                      >\n                        <div class=\"ag-cell-label-container\" role=\"presentation\">\n                          <div class=\"ag-header-cell-label\" data-ref=\"eLabel\" role=\"presentation\">\n                            <span class=\"ag-header-cell-text\" data-ref=\"eText\">Check</span>\n                            <span\n                              class=\"ag-header-icon ag-header-label-icon ag-filter-icon ag-hidden\"\n                              data-ref=\"eFilter\"\n                              aria-hidden=\"true\"\n                              ><span\n                                class=\"ag-icon ag-icon-filter\"\n                                role=\"presentation\"\n                                unselectable=\"on\"\n                              ></span\n                            ></span>\n                            <!--AG-SORT-INDICATOR--><span\n                              class=\"ag-sort-indicator-container\"\n                              data-ref=\"eSortIndicator\"\n                            >\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\"\n                                data-ref=\"eSortOrder\"\n                                aria-hidden=\"true\"\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAsc\"\n                                aria-hidden=\"true\"\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-descending-icon ag-hidden\"\n                                data-ref=\"eSortDesc\"\n                                aria-hidden=\"true\"\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-mixed-icon ag-hidden\"\n                                data-ref=\"eSortMixed\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-none\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-absolute-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAbsoluteAsc\"\n                                aria-hidden=\"true\"\n                              ></span\n                              ><!-- …and 2 more like this (<span class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\">) -->\n                            </span>\n                          </div>\n                        </div>\n                      </div>\n                    </div>\n                    <div\n                      class=\"ag-header-cell ag-header-parent-hidden ag-header-cell-sortable ag-focus-managed\"\n                      role=\"columnheader\"\n                      col-id=\"wseTitle\"\n                      aria-colindex=\"2\"\n                      tabindex=\"-1\"\n                      aria-sort=\"none\"\n                      style=\"top: 0px; height: 48px; width: 300px; left: 200px; touch-action: none\"\n                    >\n                      <div\n                        class=\"ag-header-cell-resize\"\n                        data-ref=\"eResize\"\n                        role=\"presentation\"\n                        aria-hidden=\"false\"\n                        style=\"touch-action: none\"\n                      ></div>\n                      <div\n                        class=\"ag-header-cell-comp-wrapper\"\n                        data-ref=\"eHeaderCompWrapper\"\n                        role=\"presentation\"\n                      >\n                        <div class=\"ag-cell-label-container\" role=\"presentation\">\n                          <div class=\"ag-header-cell-label\" data-ref=\"eLabel\" role=\"presentation\">\n                            <span class=\"ag-header-cell-text\" data-ref=\"eText\">WSE</span>\n                            <span\n                              class=\"ag-header-icon ag-header-label-icon ag-filter-icon ag-hidden\"\n                              data-ref=\"eFilter\"\n                              aria-hidden=\"true\"\n                              ><span\n                                class=\"ag-icon ag-icon-filter\"\n                                role=\"presentation\"\n                                unselectable=\"on\"\n                              ></span\n                            ></span>\n                            <!--AG-SORT-INDICATOR--><span\n                              class=\"ag-sort-indicator-container\"\n                              data-ref=\"eSortIndicator\"\n                            >\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\"\n                                data-ref=\"eSortOrder\"\n                                aria-hidden=\"true\"\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAsc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-asc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-descending-icon ag-hidden\"\n                                data-ref=\"eSortDesc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-desc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-mixed-icon ag-hidden\"\n                                data-ref=\"eSortMixed\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-none\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-absolute-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAbsoluteAsc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-aasc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span></span\n                              ><!-- …and 2 more like this (<span class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\">) -->\n                            </span>\n                          </div>\n                        </div>\n                      </div>\n                    </div>\n                    <div\n                      class=\"ag-header-cell ag-header-parent-hidden ag-header-cell-sortable ag-right-aligned-header ag-focus-managed\"\n                      role=\"columnheader\"\n                      col-id=\"planned\"\n                      aria-colindex=\"5\"\n                      tabindex=\"-1\"\n                      aria-sort=\"none\"\n                      style=\"top: 0px; height: 48px; width: 110px; left: 900px; touch-action: none\"\n                    >\n                      <div\n                        class=\"ag-header-cell-resize\"\n                        data-ref=\"eResize\"\n                        role=\"presentation\"\n                        aria-hidden=\"false\"\n                        style=\"touch-action: none\"\n                      ></div>\n                      <div\n                        class=\"ag-header-cell-comp-wrapper\"\n                        data-ref=\"eHeaderCompWrapper\"\n                        role=\"presentation\"\n                      >\n                        <div class=\"ag-cell-label-container\" role=\"presentation\">\n                          <div class=\"ag-header-cell-label\" data-ref=\"eLabel\" role=\"presentation\">\n                            <span class=\"ag-header-cell-text\" data-ref=\"eText\">Planned</span>\n                            <span\n                              class=\"ag-header-icon ag-header-label-icon ag-filter-icon ag-hidden\"\n                              data-ref=\"eFilter\"\n                              aria-hidden=\"true\"\n                              ><span\n                                class=\"ag-icon ag-icon-filter\"\n                                role=\"presentation\"\n                                unselectable=\"on\"\n                              ></span\n                            ></span>\n                            <!--AG-SORT-INDICATOR--><span\n                              class=\"ag-sort-indicator-container\"\n                              data-ref=\"eSortIndicator\"\n                            >\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\"\n                                data-ref=\"eSortOrder\"\n                                aria-hidden=\"true\"\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAsc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-asc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-descending-icon ag-hidden\"\n                                data-ref=\"eSortDesc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-desc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-mixed-icon ag-hidden\"\n                                data-ref=\"eSortMixed\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-none\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span\n                              ></span>\n                              <span\n                                class=\"ag-sort-indicator-icon ag-sort-absolute-ascending-icon ag-hidden\"\n                                data-ref=\"eSortAbsoluteAsc\"\n                                aria-hidden=\"true\"\n                                ><span\n                                  class=\"ag-icon ag-icon-aasc\"\n                                  role=\"presentation\"\n                                  unselectable=\"on\"\n                                ></span></span\n                              ><!-- …and 2 more like this (<span class=\"ag-sort-indicator-icon ag-sort-order ag-hidden\">) -->\n                            </span>\n                          </div>\n                        </div>\n                      </div>\n                    </div>\n                    <!-- …and 5 more like this (<div class=\"ag-header-cell ag-column-first ag-header-parent-hidden ag-focus-managed\">) -->\n                  </div>\n                </div>\n              </div>\n              <div\n                class=\"ag-pinned-right-header ag-hidden\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n            </div>\n            <div\n              class=\"ag-floating-top ag-invisible\"\n              data-ref=\"eTop\"\n              role=\"presentation\"\n              style=\"min-height: 0px; height: 0px; overflow-y: hidden\"\n            >\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-left-floating-top ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-viewport ag-floating-top-viewport\"\n                data-ref=\"eViewport\"\n                role=\"rowgroup\"\n              >\n                <div\n                  class=\"ag-floating-top-container\"\n                  data-ref=\"eContainer\"\n                  role=\"presentation\"\n                  style=\"width: 1780px\"\n                ></div>\n              </div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-right-floating-top ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-floating-top-full-width-container\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n              ></div>\n            </div>\n            <div class=\"ag-body ag-layout-auto-height\" data-ref=\"eBody\" role=\"presentation\">\n              <div\n                class=\"ag-body-viewport ag-layout-auto-height ag-row-no-animation\"\n                data-ref=\"eBodyViewport\"\n                role=\"presentation\"\n                style=\"width: calc(100% + 16px)\"\n              >\n                <!--AG-ROW-CONTAINER-->\n                <div\n                  class=\"ag-pinned-left-cols-container ag-hidden\"\n                  data-ref=\"eContainer\"\n                  role=\"rowgroup\"\n                  style=\"height: 420px; width: 0px; max-width: 0px; min-width: 0px\"\n                  aria-hidden=\"true\"\n                ></div>\n                <!--AG-ROW-CONTAINER-->\n                <div\n                  class=\"ag-viewport ag-center-cols-viewport\"\n                  data-ref=\"eViewport\"\n                  role=\"rowgroup\"\n                  style=\"height: 420px\"\n                >\n                  <div\n                    class=\"ag-center-cols-container\"\n                    data-ref=\"eContainer\"\n                    role=\"presentation\"\n                    style=\"width: 1780px; height: 420px\"\n                  >\n                    <div\n                      role=\"row\"\n                      comp-id=\"71\"\n                      tabindex=\"0\"\n                      row-index=\"0\"\n                      class=\"ag-row-even ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute ag-row-first\"\n                      aria-rowindex=\"2\"\n                      row-id=\"0\"\n                      style=\"transform: translateY(0px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"72\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Outside expected range, Far from planned\"\n                          aria-label=\"Outside expected range, Far from planned\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Outside expected range</span> </span\n                          ><span\n                            class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">+1</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"73\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412157-17\"\n                            >E: Instream lease renewal, Entiat reach 1</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"76\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.53\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"80\"\n                      tabindex=\"0\"\n                      row-index=\"1\"\n                      class=\"ag-row-odd ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"3\"\n                      row-id=\"1\"\n                      style=\"transform: translateY(42px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"81\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Outside expected range, Far from planned\"\n                          aria-label=\"Outside expected range, Far from planned\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Outside expected range</span> </span\n                          ><span\n                            class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">+1</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"82\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412157-85\"\n                            >E: Instream lease renewal, Entiat reach 1</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"85\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.53\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"89\"\n                      tabindex=\"0\"\n                      row-index=\"2\"\n                      class=\"ag-row-even ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"4\"\n                      row-id=\"2\"\n                      style=\"transform: translateY(84px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"90\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Outside expected range, Far from planned\"\n                          aria-label=\"Outside expected range, Far from planned\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Outside expected range</span> </span\n                          ><span\n                            class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">+1</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"91\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412565-83\"\n                            >F: Invasive removal and replanting, Wenatchee reach 9</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"94\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        24.6\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"98\"\n                      tabindex=\"0\"\n                      row-index=\"3\"\n                      class=\"ag-row-odd ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"5\"\n                      row-id=\"3\"\n                      style=\"transform: translateY(126px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"99\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Outside expected range, Far from planned\"\n                          aria-label=\"Outside expected range, Far from planned\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Outside expected range</span> </span\n                          ><span\n                            class=\"esa-badge esa-badge--neutral esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">+1</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"100\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=413416-10\"\n                            >B: Replace road crossing with bridge, Valley reach 3</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"103\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        3.1\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"107\"\n                      tabindex=\"0\"\n                      row-index=\"4\"\n                      class=\"ag-row-even ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"6\"\n                      row-id=\"4\"\n                      style=\"transform: translateY(168px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"108\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"109\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412039-17\"\n                            >A: Split-season lease, Methow reach 4</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"112\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.16\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"116\"\n                      tabindex=\"0\"\n                      row-index=\"5\"\n                      class=\"ag-row-odd ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"7\"\n                      row-id=\"5\"\n                      style=\"transform: translateY(210px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"117\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"118\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412039-85\"\n                            >A: Split-season lease, Methow reach 4</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"121\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.16\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"125\"\n                      tabindex=\"0\"\n                      row-index=\"6\"\n                      class=\"ag-row-even ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"8\"\n                      row-id=\"6\"\n                      style=\"transform: translateY(252px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"126\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"127\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412188-17\"\n                            >F: Instream lease renewal, Wenatchee reach 5</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"130\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.05\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"134\"\n                      tabindex=\"0\"\n                      row-index=\"7\"\n                      class=\"ag-row-odd ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"9\"\n                      row-id=\"7\"\n                      style=\"transform: translateY(294px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"135\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"136\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412188-85\"\n                            >F: Instream lease renewal, Wenatchee reach 5</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"139\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.05\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"143\"\n                      tabindex=\"0\"\n                      row-index=\"8\"\n                      class=\"ag-row-even ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute\"\n                      aria-rowindex=\"10\"\n                      row-id=\"8\"\n                      style=\"transform: translateY(336px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"144\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"145\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412327-17\"\n                            >B: Split-season lease, Methow reach 6</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"148\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.21\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                    <div\n                      role=\"row\"\n                      comp-id=\"152\"\n                      tabindex=\"0\"\n                      row-index=\"9\"\n                      class=\"ag-row-odd ag-row-no-focus ag-row ag-row-level-0 ag-row-position-absolute ag-row-last\"\n                      aria-rowindex=\"11\"\n                      row-id=\"9\"\n                      style=\"transform: translateY(378px); height: 42px\"\n                    >\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"153\"\n                        col-id=\"flags\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\"\n                        aria-colindex=\"1\"\n                        style=\"left: 0px; width: 200px\"\n                      >\n                        <span\n                          class=\"cbf-biop-badges\"\n                          title=\"Missing actual\"\n                          aria-label=\"Missing actual\"\n                          ><span\n                            class=\"esa-badge esa-badge--danger esa-badge--sm typography-microcopy-xs-strong\"\n                          >\n                            <span class=\"esa-badge__text\">Missing actual</span>\n                          </span></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"154\"\n                        col-id=\"wseTitle\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height\"\n                        aria-colindex=\"2\"\n                        style=\"left: 200px; width: 300px\"\n                      >\n                        <span\n                          ><a href=\"/cb-fish-design/biop-annual-review/metrics?row=412327-85\"\n                            >B: Split-season lease, Methow reach 6</a\n                          ></span\n                        >\n                      </div>\n                      <div\n                        role=\"gridcell\"\n                        comp-id=\"157\"\n                        col-id=\"planned\"\n                        class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-right-aligned-cell\"\n                        aria-colindex=\"5\"\n                        style=\"left: 900px; width: 110px\"\n                      >\n                        0.21\n                      </div>\n                      <!-- …and 5 more like this (<div class=\"ag-cell-value ag-cell ag-cell-not-inline-editing ag-cell-normal-height ag-column-first\">) -->\n                    </div>\n                  </div>\n                </div>\n                <!--AG-ROW-CONTAINER-->\n                <div\n                  class=\"ag-pinned-right-cols-container ag-hidden\"\n                  data-ref=\"eContainer\"\n                  role=\"rowgroup\"\n                  style=\"height: 420px; width: 0px; max-width: 0px; min-width: 0px\"\n                  aria-hidden=\"true\"\n                ></div>\n                <!--AG-ROW-CONTAINER-->\n                <div\n                  class=\"ag-full-width-container\"\n                  data-ref=\"eContainer\"\n                  role=\"rowgroup\"\n                  style=\"height: 420px\"\n                ></div>\n              </div>\n              <!--AG-FAKE-VERTICAL-SCROLL-->\n              <div\n                class=\"ag-body-vertical-scroll ag-scrollbar-invisible ag-hidden\"\n                aria-hidden=\"true\"\n                style=\"width: 16px; max-width: 16px; min-width: 16px\"\n              >\n                <div\n                  class=\"ag-body-vertical-scroll-viewport\"\n                  data-ref=\"eViewport\"\n                  style=\"width: 16px; max-width: 16px; min-width: 16px\"\n                >\n                  <div\n                    class=\"ag-body-vertical-scroll-container\"\n                    data-ref=\"eContainer\"\n                    style=\"height: 420px; width: 16px; max-width: 16px; min-width: 16px\"\n                  ></div>\n                </div>\n              </div>\n            </div>\n            <div\n              class=\"ag-sticky-top\"\n              data-ref=\"eStickyTop\"\n              role=\"presentation\"\n              style=\"top: 49px; height: 0px; width: 100%\"\n            >\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-left-sticky-top ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div class=\"ag-viewport ag-sticky-top-viewport\" data-ref=\"eViewport\" role=\"rowgroup\">\n                <div\n                  class=\"ag-sticky-top-container\"\n                  data-ref=\"eContainer\"\n                  role=\"presentation\"\n                  style=\"width: 1780px\"\n                ></div>\n              </div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-right-sticky-top ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-sticky-top-full-width-container\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n              ></div>\n            </div>\n            <div\n              class=\"ag-sticky-bottom ag-invisible\"\n              data-ref=\"eStickyBottom\"\n              role=\"presentation\"\n              style=\"bottom: 0px; height: 0px; width: 100%\"\n            >\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-left-sticky-bottom ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-viewport ag-sticky-bottom-viewport\"\n                data-ref=\"eViewport\"\n                role=\"rowgroup\"\n              >\n                <div\n                  class=\"ag-sticky-bottom-container\"\n                  data-ref=\"eContainer\"\n                  role=\"presentation\"\n                  style=\"width: 1780px\"\n                ></div>\n              </div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-right-sticky-bottom ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-sticky-bottom-full-width-container\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n              ></div>\n            </div>\n            <div\n              class=\"ag-floating-bottom ag-invisible\"\n              data-ref=\"eBottom\"\n              role=\"presentation\"\n              style=\"min-height: 0px; height: 0px; overflow-y: hidden\"\n            >\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-left-floating-bottom ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-viewport ag-floating-bottom-viewport\"\n                data-ref=\"eViewport\"\n                role=\"rowgroup\"\n              >\n                <div\n                  class=\"ag-floating-bottom-container\"\n                  data-ref=\"eContainer\"\n                  role=\"presentation\"\n                  style=\"width: 1780px\"\n                ></div>\n              </div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-pinned-right-floating-bottom ag-hidden\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n                aria-hidden=\"true\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <!--AG-ROW-CONTAINER-->\n              <div\n                class=\"ag-floating-bottom-full-width-container\"\n                data-ref=\"eContainer\"\n                role=\"rowgroup\"\n              ></div>\n            </div>\n            <!--AG-FAKE-HORIZONTAL-SCROLL-->\n            <div\n              class=\"ag-body-horizontal-scroll ag-scrollbar-invisible\"\n              aria-hidden=\"true\"\n              style=\"bottom: 0px; height: 16px; max-height: 16px; min-height: 16px\"\n            >\n              <div\n                class=\"ag-horizontal-left-spacer ag-scroller-corner\"\n                data-ref=\"eLeftSpacer\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n              <div\n                class=\"ag-body-horizontal-scroll-viewport\"\n                data-ref=\"eViewport\"\n                style=\"height: 16px; max-height: 16px; min-height: 16px\"\n              >\n                <div\n                  class=\"ag-body-horizontal-scroll-container\"\n                  data-ref=\"eContainer\"\n                  style=\"width: 1780px; height: 16px; max-height: 16px; min-height: 16px\"\n                ></div>\n              </div>\n              <div\n                class=\"ag-horizontal-right-spacer ag-scroller-corner\"\n                data-ref=\"eRightSpacer\"\n                style=\"width: 0px; max-width: 0px; min-width: 0px\"\n              ></div>\n            </div>\n            <!--AG-OVERLAY-WRAPPER-->\n            <div class=\"ag-overlay ag-hidden\" role=\"presentation\">\n              <div class=\"ag-overlay-panel\" role=\"presentation\">\n                <div\n                  class=\"ag-overlay-wrapper ag-layout-auto-height ag-overlay-no-rows-wrapper\"\n                  data-ref=\"eOverlayWrapper\"\n                  role=\"presentation\"\n                  style=\"padding-top: 0px\"\n                ></div>\n              </div>\n            </div>\n          </div>\n          <div class=\"ag-tab-guard ag-tab-guard-bottom\" role=\"presentation\" tabindex=\"0\"></div>\n        </div>\n        <!--AG-PAGINATION-->\n        <div class=\"ag-paging-panel ag-unselectable ag-focus-managed\" id=\"ag-30\">\n          <div class=\"ag-tab-guard ag-tab-guard-top\" role=\"presentation\" tabindex=\"0\"></div>\n          <span class=\"ag-paging-page-size ag-hidden\" aria-hidden=\"true\"></span\n          ><span class=\"ag-paging-row-summary-panel\">\n            <span\n              class=\"ag-paging-row-summary-panel-number\"\n              data-ref=\"lbFirstRowOnPage\"\n              id=\"ag-30-first-row\"\n              >1</span\n            >\n            <span id=\"ag-30-to\">to</span>\n            <span\n              class=\"ag-paging-row-summary-panel-number\"\n              data-ref=\"lbLastRowOnPage\"\n              id=\"ag-30-last-row\"\n              >10</span\n            >\n            <span id=\"ag-30-of\">of</span>\n            <span\n              class=\"ag-paging-row-summary-panel-number\"\n              data-ref=\"lbRecordCount\"\n              id=\"ag-30-row-count\"\n              >43</span\n            > </span\n          ><span class=\"ag-paging-page-summary-panel\" role=\"presentation\">\n            <div\n              class=\"ag-button ag-paging-button ag-disabled\"\n              data-ref=\"btFirst\"\n              role=\"button\"\n              aria-label=\"First Page\"\n              tabindex=\"0\"\n              aria-disabled=\"true\"\n            >\n              <span class=\"ag-icon ag-icon-first\" role=\"presentation\" unselectable=\"on\"></span>\n            </div>\n            <div\n              class=\"ag-button ag-paging-button ag-disabled\"\n              data-ref=\"btPrevious\"\n              role=\"button\"\n              aria-label=\"Previous Page\"\n              tabindex=\"0\"\n              aria-disabled=\"true\"\n            >\n              <span class=\"ag-icon ag-icon-previous\" role=\"presentation\" unselectable=\"on\"></span>\n            </div>\n            <span class=\"ag-paging-description\">\n              <span id=\"ag-30-start-page\">Page</span>\n              <span class=\"ag-paging-number\" data-ref=\"lbCurrent\" id=\"ag-30-start-page-number\"\n                >1</span\n              >\n              <span id=\"ag-30-of-page\">of</span>\n              <span class=\"ag-paging-number\" data-ref=\"lbTotal\" id=\"ag-30-of-page-number\">5</span>\n            </span>\n            <div\n              class=\"ag-button ag-paging-button\"\n              data-ref=\"btNext\"\n              role=\"button\"\n              aria-label=\"Next Page\"\n              tabindex=\"0\"\n              aria-disabled=\"false\"\n            >\n              <span class=\"ag-icon ag-icon-next\" role=\"presentation\" unselectable=\"on\"></span>\n            </div>\n            <div\n              class=\"ag-button ag-paging-button\"\n              data-ref=\"btLast\"\n              role=\"button\"\n              aria-label=\"Last Page\"\n              tabindex=\"0\"\n              aria-disabled=\"false\"\n            >\n              <span class=\"ag-icon ag-icon-last\" role=\"presentation\" unselectable=\"on\"></span>\n            </div>\n          </span>\n          <div class=\"ag-tab-guard ag-tab-guard-bottom\" role=\"presentation\" tabindex=\"0\"></div>\n        </div>\n      </div>\n    </div>\n  </div>\n  <div data-attention-empty=\"\" hidden=\"\">\n    <div class=\"esa-empty-state esa-empty-state--sm\">\n      <h3 class=\"esa-empty-state__title typography-label-sm-strong\">Nothing needs attention</h3>\n      <p class=\"esa-empty-state__description typography-body-xs\">\n        Every flagged metric in your review has been confirmed or corrected.\n      </p>\n      <div class=\"esa-empty-state__actions typography-label-md\"></div>\n    </div>\n  </div>\n  <footer class=\"cbf-data-grid__footer repel\">\n    <span class=\"typography-meta\" data-attention-count=\"\">Showing 43 of 43 flagged metrics</span>\n  </footer>\n  <!-- script type=\"application/json\" removed (2 bytes) -->\n</section>",
+      "css": ".typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-label-sm-strong {\n  font-family: var(--typography-label-sm-strong-font-family);\n  font-size: var(--typography-label-sm-strong-font-size);\n  font-weight: var(--typography-label-sm-strong-font-weight);\n  line-height: var(--typography-label-sm-strong-line-height);\n  letter-spacing: var(--typography-label-sm-strong-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.esa-button {\n  --_btn-pad-y: var(--spacing-300, 0.75rem);\n  --_btn-padding-x: var(--spacing-300, 0.75rem);\n  --_btn-radius: var(--button-radius-md, 0.5rem);\n  --_accent: var(--color-background-brand, #46a758);\n  --_accent-hover: var(--color-background-brand-hover, #3e9b4f);\n  --_on: var(--color-content-default-knockout, #fcfcfc);\n  --_accent-text: var(--_accent);\n  --_btn-tint-hover: color-mix(in srgb, var(--_accent) 8%, transparent);\n  --_btn-tint-active: color-mix(in srgb, var(--_accent) 14%, transparent);\n  display: inline-block;\n}\n.esa-button--sm {\n  --_btn-pad-y: var(--spacing-250, 0.625rem);\n  --_btn-padding-x: var(--spacing-250, 0.625rem);\n  --_btn-radius: var(--button-radius-sm, 4px);\n}\n.esa-button--variant-secondary {\n  --_accent: var(--color-background-brand-muted);\n  --_accent-hover: var(--color-background-brand-muted-hover);\n  --_on: var(--color-content-on-brand-muted, var(--color-content-default));\n  --_accent-text: var(--color-content-brand);\n  --_accent-border: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-fill .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent-border, transparent);\n}\n.esa-button--appearance-fill .esa-button__native:hover:not(:disabled) {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-fill.esa-button--active .esa-button__native {\n  background: var(--_accent-hover);\n}\n.esa-button--appearance-outline .esa-button__native,\n.esa-button--appearance-dashed .esa-button__native {\n  background: transparent;\n  color: var(--_accent-text);\n  border-color: var(--_accent);\n}\n.esa-button--appearance-dashed .esa-button__native {\n  border-style: dashed;\n}\n.esa-button--appearance-outline .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-dashed .esa-button__native:hover:not(:disabled) {\n  background: var(--_btn-tint-hover);\n}\n.esa-button--appearance-outline.esa-button--active .esa-button__native,\n.esa-button--appearance-dashed.esa-button--active .esa-button__native {\n  background: var(--_btn-tint-active);\n}\n.esa-button--appearance-soft .esa-button__native {\n  background: color-mix(\n    in srgb,\n    var(--color-background-elevation-sunken, #f0f0f0) 45%,\n    var(--color-background-elevation-raised, #fcfcfc)\n  );\n  color: var(--_accent-text);\n  border-color: var(--color-border-default-strong, #bbbbbb);\n}\n.esa-button--appearance-soft .esa-button__native:hover:not(:disabled),\n.esa-button--appearance-soft.esa-button--active .esa-button__native {\n  background: var(--_accent);\n  color: var(--_on);\n  border-color: var(--_accent);\n}\n.esa-button--variant-ghost .esa-button__native {\n  background: transparent;\n  color: var(--color-content-default, #202020);\n  border-color: transparent;\n}\n.esa-button--variant-ghost.esa-button--appearance-outline .esa-button__native,\n.esa-button--variant-ghost.esa-button--appearance-dashed .esa-button__native {\n  border-color: var(--color-border-default, #cecece);\n}\n.esa-button--variant-ghost .esa-button__native:hover:not(:disabled),\n.esa-button--variant-ghost.esa-button--active .esa-button__native {\n  background: var(--color-background-elevation-sunken, #f0f0f0);\n}\n.esa-button--variant-chrome .esa-button__native {\n  background: transparent;\n  color: inherit;\n  border-color: transparent;\n}\n.esa-button--variant-chrome .esa-button__native:hover:not(:disabled),\n.esa-button--variant-chrome.esa-button--active .esa-button__native,\n.esa-button--variant-chrome.esa-button--current .esa-button__native {\n  background: var(--button-chrome-bg-hover, color-mix(in srgb, currentColor 14%, transparent));\n}\n.esa-button--variant-chrome .esa-button__native:focus-visible {\n  outline-color: currentColor;\n}\n.esa-button__native {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: var(--spacing-200, 8px);\n  width: 100%;\n  padding-block: var(--_btn-pad-y);\n  padding-inline: var(--_btn-padding-x);\n  border: var(--border-width-default, 1px) solid transparent;\n  border-radius: var(--_btn-radius);\n  text-decoration: none;\n  cursor: pointer;\n  transition:\n    background var(--transition-fast, 0.15s ease),\n    border-color var(--transition-fast, 0.15s ease);\n  -webkit-appearance: none;\n  appearance: none;\n}\n.esa-button__native:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n}\n.esa-button--icon-only .esa-button__native {\n  padding-inline: var(--_btn-pad-y);\n  aspect-ratio: 1;\n}\nsummary.esa-button {\n  list-style: none;\n  cursor: pointer;\n}\nsummary.esa-button::-webkit-details-marker {\n  display: none;\n}\nsummary.esa-button:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3e9b4f);\n  outline-offset: var(--focus-ring-offset, 2px);\n  border-radius: var(--_btn-radius);\n}\n.esa-button__label {\n  white-space: nowrap;\n}\n.cbf-search-surface .cbf-icon {\n  display: inline-flex;\n  align-items: center;\n}\n.cbf-search-surface .cbf-result-group__title .cbf-icon {\n  color: var(--color-content-default-tertiary);\n}\n.cbf-person-card .cbf-icon {\n  display: inline-flex;\n  align-items: center;\n}\n.cbf-person-card__label .cbf-icon {\n  color: var(--color-background-brand-muted);\n}\n.cbf-nav-link .cbf-icon {\n  display: inline-flex;\n  align-items: center;\n}\n.cbf-qa-icon .esa-button__native > .esa-icon:last-child {\n  display: none;\n}\n.cbf-qa-icon .esa-button__native:after {\n  content: \"\";\n  flex: none;\n  inline-size: 9px;\n  block-size: 5px;\n  background: currentColor;\n  mask: var(--qa-down) center / contain no-repeat;\n  transition: transform 0.15s ease;\n}\n.cbf-qa-icon details[open] > summary .esa-button__native:after {\n  transform: rotate(180deg);\n}\n.cbf-qa-icon .esa-button__native:before,\n.cbf-qa-icon__glyph {\n  content: \"\";\n  display: inline-block;\n  flex: none;\n  inline-size: var(--qa-w);\n  block-size: var(--qa-h);\n  background: currentColor;\n  mask: var(--qa-icon) center / contain no-repeat;\n}\n.typography-heading-md {\n  font-family: var(--typography-heading-md-font-family);\n  font-size: var(--typography-heading-md-font-size);\n  font-weight: var(--typography-heading-md-font-weight);\n  line-height: var(--typography-heading-md-line-height);\n  letter-spacing: var(--typography-heading-md-letter-spacing);\n}\n.typography-body-xs {\n  font-family: var(--typography-body-xs-font-family);\n  font-size: var(--typography-body-xs-font-size);\n  font-weight: var(--typography-body-xs-font-weight);\n  line-height: var(--typography-body-xs-line-height);\n  letter-spacing: var(--typography-body-xs-letter-spacing);\n}\n.typography-label-md {\n  font-family: var(--typography-label-md-font-family);\n  font-size: var(--typography-label-md-font-size);\n  font-weight: var(--typography-label-md-font-weight);\n  line-height: var(--typography-label-md-line-height);\n  letter-spacing: var(--typography-label-md-letter-spacing);\n}\n.typography-label-sm-strong {\n  font-family: var(--typography-label-sm-strong-font-family);\n  font-size: var(--typography-label-sm-strong-font-size);\n  font-weight: var(--typography-label-sm-strong-font-weight);\n  line-height: var(--typography-label-sm-strong-line-height);\n  letter-spacing: var(--typography-label-sm-strong-letter-spacing);\n}\n.typography-microcopy-xs {\n  font-family: var(--typography-microcopy-xs-font-family);\n  font-size: var(--typography-microcopy-xs-font-size);\n  font-weight: var(--typography-microcopy-xs-font-weight);\n  line-height: var(--typography-microcopy-xs-line-height);\n  letter-spacing: var(--typography-microcopy-xs-letter-spacing);\n}\n.typography-microcopy-xs-strong {\n  font-family: var(--typography-microcopy-xs-strong-font-family);\n  font-size: var(--typography-microcopy-xs-strong-font-size);\n  font-weight: var(--typography-microcopy-xs-strong-font-weight);\n  line-height: var(--typography-microcopy-xs-strong-line-height);\n  letter-spacing: var(--typography-microcopy-xs-strong-letter-spacing);\n}\n.typography-meta {\n  font-family: var(--typography-meta-font-family);\n  font-size: var(--typography-meta-font-size);\n  font-weight: var(--typography-meta-font-weight);\n  line-height: var(--typography-meta-line-height);\n  letter-spacing: var(--typography-meta-letter-spacing);\n}\n.cbf-icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n  color: inherit;\n}\n.cbf-search-field {\n  display: flex;\n  align-items: center;\n  gap: var(--spacing-300);\n  width: 100%;\n  padding: var(--spacing-300) var(--spacing-400);\n  border: 1px solid var(--color-border-default);\n  border-radius: var(--radius-100);\n  background: var(--color-background-elevation-raised);\n}\n.cbf-search-field:focus-within {\n  border-color: var(--color-background-brand);\n  box-shadow: 0 0 0 3px var(--color-background-brand-subtle);\n}\n.cbf-search-field .cbf-icon {\n  color: var(--color-content-default-tertiary);\n  display: inline-flex;\n}\n.cbf-search-field input {\n  flex: 1;\n  min-width: 0;\n  border: 0;\n  outline: 0;\n  background: transparent;\n  font-family: var(--typography-font-family-sans);\n  font-size: 18px;\n  color: var(--color-content-default);\n}\n.cbf-search-field input::placeholder {\n  color: var(--cbf-text-placeholder);\n}\n.cbf-biop-badges {\n  display: inline-flex;\n  flex-wrap: nowrap;\n  gap: var(--spacing-100);\n  align-items: center;\n  vertical-align: middle;\n}\n.cbf-biop-attention__title {\n  margin: 0;\n}\n.cbf-data-grid__header {\n  align-items: center;\n  gap: var(--spacing-400);\n  flex-wrap: wrap;\n}\n.cbf-data-grid__count-label {\n  color: var(--color-content-default-tertiary);\n}\n.cbf-data-grid__filter .typography-meta {\n  color: var(--color-content-default-tertiary);\n  white-space: nowrap;\n}\n.cbf-data-grid__search {\n  flex: 1 1 260px;\n  max-width: 380px;\n  min-width: 200px;\n}\n.cbf-data-grid__grid {\n  border: 1px solid var(--color-border-default);\n  border-radius: var(--radius-200);\n  overflow: hidden;\n  background: var(--color-background-elevation-raised);\n}\n.cbf-data-grid__footer {\n  align-items: center;\n  color: var(--color-content-default-tertiary);\n}\n.cbf-data-grid__grid .cbf-grid-status {\n  display: inline-flex;\n  align-items: center;\n  height: 100%;\n}\n.cbf-data-grid__grid .cbf-grid-id {\n  font-variant-numeric: tabular-nums;\n}\n.cbf-data-grid__grid .cbf-grid-link {\n  color: var(--color-content-brand, var(--color-background-brand));\n  text-decoration: none;\n  font-weight: var(--typography-font-weight-medium);\n}\n.cbf-data-grid__grid .cbf-grid-link:hover {\n  text-decoration: underline;\n}\n.cbf-data-grid__grid .cbf-grid-link:focus-visible {\n  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--color-background-brand));\n  outline-offset: 2px;\n  border-radius: var(--radius-050, 2px);\n}\n.esa-badge {\n  --_badge-bg: var(--badge-bg, var(--color-background-elevation-raised, #fcfcfc));\n  --_badge-text: var(--badge-text-color, var(--color-content-default-secondary, #646464));\n  --_badge-border: var(--badge-border-color, var(--color-border-default, #cecece));\n  --_badge-padding-y: var(--spacing-150, 0.375rem);\n  --_badge-padding-x: var(--spacing-200, 0.5rem);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: calc(1lh + 2 * var(--_badge-padding-y));\n  padding-block: var(--_badge-padding-y);\n  padding-inline: var(--_badge-padding-x);\n  border-radius: var(--radius-chip, var(--radius-sm, 0.25rem));\n  background: var(--_badge-bg);\n  color: var(--_badge-text);\n  white-space: nowrap;\n  box-sizing: border-box;\n}\n.esa-badge--sm {\n  --_badge-padding-y: var(--spacing-100, 0.25rem);\n  --_badge-padding-x: var(--spacing-150, 0.375rem);\n}\n.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-muted, #fff7c2);\n  --_badge-text: var(--color-content-utility-warning, #ab6400);\n  --_badge-border: var(--color-border-utility-warning, #f3d673);\n}\n.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-muted, #feebec);\n  --_badge-text: var(--color-content-utility-danger, #ce2c31);\n  --_badge-border: var(--color-border-utility-danger, #fdbdbe);\n}\n.esa-badge--neutral:not(.esa-badge--dot),\n.esa-badge--success:not(.esa-badge--dot),\n.esa-badge--warning:not(.esa-badge--dot),\n.esa-badge--danger:not(.esa-badge--dot),\n.esa-badge--info:not(.esa-badge--dot) {\n  border: 1px solid var(--_badge-border, transparent);\n}\n.esa-badge--dot.esa-badge--neutral {\n  --_badge-bg: var(--color-content-default-secondary, #646464);\n}\n.esa-badge--dot.esa-badge--warning {\n  --_badge-bg: var(--color-background-utility-warning-hover, #ffba18);\n}\n.esa-badge--dot.esa-badge--danger {\n  --_badge-bg: var(--color-background-utility-danger-hover, #dc3e42);\n}\n@media (forced-colors: active) {\n  .esa-badge {\n    border: 1px solid CanvasText;\n  }\n}\n.esa-empty-state {\n  --_empty-icon-size: var(--empty-state-icon-size-md, 48px);\n  --_empty-gap: var(--spacing-200, 0.5rem);\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: var(--spacing-600, 2rem) var(--spacing-400, 1rem);\n  gap: var(--_empty-gap);\n}\n.esa-empty-state--sm {\n  --_empty-icon-size: var(--empty-state-icon-size-sm, 32px);\n  padding: var(--spacing-400, 1rem) var(--spacing-300, 0.75rem);\n}\n.esa-empty-state__title {\n  margin: 0;\n  color: var(--color-content-default, #202020);\n}\n.esa-empty-state__description {\n  margin: 0;\n  color: var(--color-content-default-secondary, #646464);\n  max-width: 360px;\n}\n.esa-empty-state__actions {\n  margin-top: var(--spacing-200, 0.5rem);\n}\n.esa-empty-state__actions:empty {\n  display: none;\n}\n.esa-nav-dropdown .esa-button__native > .esa-icon:last-child {\n  transition: transform 0.15s ease;\n}\n.esa-nav-dropdown[open] .esa-button__native > .esa-icon:last-child {\n  transform: rotate(180deg);\n}\n.stack {\n  --gap: var(--spacing-400, 1rem);\n  display: flex;\n  flex-direction: column;\n  gap: var(--gap);\n}\n.stack[data-split] > [data-split] {\n  margin-block-end: auto;\n}\n.cluster {\n  --gap: var(--spacing-300, 0.75rem);\n  --align: center;\n  --justify: flex-start;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: var(--justify);\n}\n.repel {\n  --gap: var(--spacing-400, 1rem);\n  --align: center;\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--gap);\n  align-items: var(--align);\n  justify-content: space-between;\n}",
+      "guide": {
+        "intent": "The open queue: every metric in scope that trips a check or is waiting on follow-up and is not yet confirmed or corrected, worst first. Each row opens that metric in the review grid.",
+        "decisions": [
+          "One badge per cell, the most severe flag, plus a neutral +N for the rest; every flag is in the tooltip and accessible name.",
+          "Correcting a value in the grid keeps the reported value (shown in a tooltip), confirms the row, and notifies the COR; in production that needs an audit trail."
+        ],
+        "acceptance": [
+          "Opening a row lands on /biop-annual-review/metrics?row=<id> with that row selected and in view."
+        ]
+      },
+      "tokens": [
+        {
+          "name": "--badge-bg",
+          "value": "#fcfcfc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-border-color",
+          "value": "#dcdcdc",
+          "tier": "component"
+        },
+        {
+          "name": "--badge-text-color",
+          "value": "#525252",
+          "tier": "component"
+        },
+        {
+          "name": "--border-width-default",
+          "value": "1px",
+          "tier": "semantic"
+        },
+        {
+          "name": "--button-chrome-bg-hover",
+          "value": "color-mix(in srgb, currentColor 14%, transparent)",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-md",
+          "value": ".5rem",
+          "tier": "component"
+        },
+        {
+          "name": "--button-radius-sm",
+          "value": ".25rem",
+          "tier": "component"
+        },
+        {
+          "name": "--cbf-text-placeholder",
+          "value": "#9aa3ad",
+          "tier": "brand"
+        },
+        {
+          "name": "--color-background-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-hover",
+          "value": "#1a4570",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted",
+          "value": "#2770b2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-muted-hover",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-brand-subtle",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-raised",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-elevation-sunken",
+          "value": "#f3f7fc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-hover",
+          "value": "#641723",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-danger-muted",
+          "value": "#feebec",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-hover",
+          "value": "#ffba18",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-background-utility-warning-muted",
+          "value": "#fff7c2",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default",
+          "value": "#dcdcdc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-default-strong",
+          "value": "#bdbdbd",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-danger",
+          "value": "#fdbdbe",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-border-utility-warning",
+          "value": "#f3d673",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-brand",
+          "value": "#1e5386",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default",
+          "value": "#3d3d3d",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-knockout",
+          "value": "#fcfcfc",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-secondary",
+          "value": "#525252",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-default-tertiary",
+          "value": "#656565",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-on-brand-muted",
+          "value": "#203c25",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-danger",
+          "value": "#ce2c31",
+          "tier": "semantic"
+        },
+        {
+          "name": "--color-content-utility-warning",
+          "value": "#ab6400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--empty-state-icon-size-md",
+          "value": "48px",
+          "tier": "component"
+        },
+        {
+          "name": "--empty-state-icon-size-sm",
+          "value": "32px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-color",
+          "value": "#3e9b4f",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-offset",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--focus-ring-width",
+          "value": "2px",
+          "tier": "component"
+        },
+        {
+          "name": "--gap",
+          "value": "1rem",
+          "tier": "component"
+        },
+        {
+          "name": "--radius-050",
+          "value": ".125rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--radius-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--radius-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--radius-chip",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--radius-sm",
+          "value": ".25rem",
+          "tier": "semantic"
+        },
+        {
+          "name": "--spacing-100",
+          "value": ".25rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-150",
+          "value": ".375rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-200",
+          "value": ".5rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-250",
+          "value": ".625rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-300",
+          "value": ".75rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-400",
+          "value": "1rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--spacing-600",
+          "value": "2rem",
+          "tier": "primitive"
+        },
+        {
+          "name": "--transition-fast",
+          "value": ".15s ease",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-body-xs-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-family-sans",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-font-weight-medium",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-family",
+          "value": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-size",
+          "value": "clamp(1.125rem, .98rem + .72vw, 1.5rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-letter-spacing",
+          "value": "-.01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-heading-md-line-height",
+          "value": "1.3",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-size",
+          "value": "clamp(.75rem, .66rem + .44vw, .9375rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-md-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-strong-font-size",
+          "value": "clamp(.6875rem, .61rem + .38vw, .875rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-label-sm-strong-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-font-weight",
+          "value": "400",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-meta-line-height",
+          "value": "1.6",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-font-weight",
+          "value": "500",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-line-height",
+          "value": "1",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-family",
+          "value": "\"IBM Plex Sans\", sans-serif",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-size",
+          "value": "clamp(.625rem, .56rem + .32vw, .75rem)",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-font-weight",
+          "value": "600",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-letter-spacing",
+          "value": ".01em",
+          "tier": "semantic"
+        },
+        {
+          "name": "--typography-microcopy-xs-strong-line-height",
+          "value": "1",
+          "tier": "semantic"
+        }
+      ],
+      "components": [
+        {
+          "name": "cbf-biop-attention",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-attention-list.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-biop-badges",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-badge-templates.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-data-grid",
+          "origin": "spoke",
+          "source": "src\\components\\biop-annual-review\\cbf-biop-measure-chart.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-icon",
+          "origin": "spoke",
+          "source": "src\\components\\contract-nav\\cbf-find-page.astro",
+          "target": null
+        },
+        {
+          "name": "cbf-search-field",
+          "origin": "spoke",
+          "source": "src\\components\\search\\cbf-search-field.astro",
+          "target": null
+        },
+        {
+          "name": "esa-badge",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-button",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-badge.astro",
+          "target": null
+        },
+        {
+          "name": "esa-empty-state",
+          "origin": "hub",
+          "source": "packages\\ecology\\src\\components\\esa-empty-state.astro",
+          "target": null
+        }
+      ],
+      "data": {
+        "fixture": "src/data/biop-annual-review.mjs",
+        "store": "src/lib/biop-review.ts",
+        "fields": {
+          "row": "one WSE metric for one APR measure in one fiscal year: id, metricId, wseId, contract, measureId, population, mpgs[], planned, actual (null = missing), fy",
+          "metricId": "the reported value a row shows. A water WSE reports the same metric under 16 and 84 (and 17 and 85), so the cumulative row shares its annual row’s metricId and one correction moves both",
+          "mpgs": "every MPG the row counts toward: populations of different ESUs share rivers, and the real report counts the same metric in each",
+          "draft": "final-year rows only: { planned, actual } as NOAA received them in that year’s draft, or null when the WSE was not in the draft",
+          "hal": "the CONTRACT habitat area lead (lens scope). The MPG HAL is a separate field on the MPG",
+          "signoffs": "keyed fy|hal|mpg: one HAL’s share of one MPG, in one report",
+          "noaaLocked": "keyed by fy: the generated, frozen NOAA submission ({ by, at, rows })"
+        },
+        "enums": {
+          "report": [
+            "FY2026 draft",
+            "FY2025 final"
+          ],
+          "status": [
+            "Not reviewed",
+            "Confirmed",
+            "Needs follow-up"
+          ],
+          "flag": [
+            "Outside expected range",
+            "Missing actual",
+            "Far from planned",
+            "Changed since draft"
+          ],
+          "measure": [
+            "6 Instream miles improved",
+            "78 Screens installed or addressed",
+            "10 Stream miles with improved access",
+            "16 Acre-feet protected",
+            "17 CFS protected",
+            "83 Riparian acres improved",
+            "84 Acre-feet protected (cumulative)",
+            "85 CFS protected (cumulative)"
+          ],
+          "nearbyDecision": [
+            "Not reviewed",
+            "Fix worksite order",
+            "Count it (coordinator exception)",
+            "Does not count"
+          ]
+        },
+        "notes": [
+          "Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).",
+          "Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.",
+          "Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.",
+          "In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.",
+          "The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.",
+          "The HAL lens (\"Reviewing as\") is prototype-only and stands in for whoever signs in."
+        ]
+      },
+      "js": [
+        "src/components/biop-annual-review/cbf-biop-attention-list.astro",
+        "src/components/biop-annual-review/biop-grid.ts"
+      ],
+      "claudePath": "claude/needs-attention.md",
+      "repoPath": "public\\handoff\\biop-annual-review\\claude\\needs-attention.md",
+      "parts": [
+        "claude/needs-attention.markup-1.md",
+        "claude/needs-attention.markup-2.md",
+        "claude/needs-attention.styles.md"
+      ],
+      "shots": {
+        "desktop": "claude/needs-attention.desktop.png",
+        "phone": "claude/needs-attention.phone.png"
+      },
+      "bytes": 87404,
+      "specBytes": 10725,
+      "files": 4,
+      "collapsed": 61
+    }
+  ]
+}
