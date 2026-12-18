@@ -84,7 +84,10 @@ var MAP_COLOR_TOKENS = [
   'background-dataviz-sequential-5','background-dataviz-sequential-6','background-dataviz-sequential-7',
   'background-dataviz-diverging-1','background-dataviz-diverging-2','background-dataviz-diverging-3','background-dataviz-diverging-4',
   'background-dataviz-diverging-5','background-dataviz-diverging-6','background-dataviz-diverging-7',
-  'background-utility-danger'
+  'background-utility-danger',
+  // A neutral for gravel placements: every dataviz hue above is already some other
+  // feature's color, and gravel needs to read apart from the orange structure pins.
+  'content-default-secondary'
 ];
 
 // Role -> token. This is the part meant to be tweaked (by hand here, or live via
@@ -125,6 +128,7 @@ var MAP_COLOR_ROLES = {
   structFps:        'background-dataviz-categorical-1', // floodplain structure -> floodplain hue
   structScs:        'background-dataviz-sequential-6',  // side-channel structure -> secondary-channel hue
   structCss:        'background-utility-danger',        // channel-spanning -> status accent
+  gravel:           'content-default-secondary',        // gravel placement pins (stone gray)
   // A work element only ever has ONE primary channel today — newWEData() creates
   // exactly one (newPrimaryChannel(1)) and nothing anywhere pushes a second onto
   // we.primaryChannels. pcChannelColor()'s per-index cycling (PC_CHANNEL_COLORS,
@@ -203,6 +207,7 @@ function repaintAllMapColors() {
       var pcFp = pc.ppData && pc.ppData['pc_fp'];
       if (pcFp && pcFp.layer) pcFp.layer.setStyle({color: mapColor('floodplain'), fillColor: mapColor('floodplain')});
       if (pc.chuUnits && pc.chuUnits.length) renderCHUUnits(we);
+      (pc.gravelPlacements || []).forEach(function(gp, gi){ if (gp.marker) gp.marker.setIcon(fpMultiLabelIcon(gi + 1, GRAVEL_COLOR)); });
     });
     we.activePCId = savedActivePCId;
     if (we.ppData['reach_len'] && we.ppData['reach_len'].layer) addReachArrow(we);
@@ -457,6 +462,7 @@ function rebuildMapPalettes() {
   STRUCT_COLOR.css = mapColor('structCss');
   STRUCT_COLOR.fps = mapColor('structFps');
   STRUCT_COLOR.scs = mapColor('structScs');
+  GRAVEL_COLOR = mapColor('gravel');
   // Slot 1 reads the shared 'reach' role directly (no separate 'pcChannel' role —
   // see the comment on MAP_COLOR_ROLES above) so pre-project reach and the design
   // channel's unified reach+area color track together as one editable role.
@@ -1172,6 +1178,7 @@ function setLabelsVisible(show) {
     // primary-channel CHU labels above; also gated by ppLayersVisible, so
     // re-derive both together rather than toggling just this one flag's effect.
     updatePPChuVisibility(we);
+    hideOtherReachCHULabels(we);
   });
   applyShapeVisibility(); // labels of kinds hidden in the legend stay hidden
 }
@@ -2462,8 +2469,9 @@ function buildFpFromOuterLine(we, outerPts) {
 // getLatLngs()[0] as the outer ring is unaffected; Leaflet's even-odd fill
 // renders a hole that touches the outer edge correctly.
 //
-// channelCoverage (0–1, or null with no channel) drives the "doesn't cover the
-// channel" warning on both floodplain steps (fpChannelWarningHtml).
+// channelCoverage (0–1, or null with no channel) is how much of the channel the
+// floodplain overlaps. A floodplain doesn't have to surround its reach — it can sit
+// on one bank or cover only part of it — so nothing warns on this any more.
 function floodplainNetOfChannel(fpPts, chRing) {
   var grossM2 = geoAreaM2(fpPts);
   var res = {latlngs: [fpPts], netM2: grossM2, channelCoverage: null};
@@ -2480,20 +2488,6 @@ function floodplainNetOfChannel(fpPts, chRing) {
   res.latlngs = [fpPts].concat(inside.map(function(r){ return r.slice().reverse(); }));
   res.channelCoverage = channelM2 > 0 ? Math.min(1, insideM2 / channelM2) : null;
   return res;
-}
-
-// Warning for a floodplain that misses more than 10% of its channel: usually one
-// drawn along a single bank (the step asks for one polygon around both), or one
-// that stops short of the reach's ends. The advice covers both. The threshold was
-// 50%, which let a floodplain missing the first quarter of the reach (78%
-// coverage) through silently — its "At reach start" width just showed blank. 90%
-// leaves room for the channel buffer running slightly past the reach ends.
-function fpChannelWarningHtml(d) {
-  var cov = d && d._channelCoverage;
-  if (cov === null || cov === undefined || cov >= 0.9) return '';
-  var pct = Math.round(cov * 100);
-  var what = pct === 0 ? 'This floodplain doesn’t overlap the channel.' : 'This floodplain covers only ' + pct + '% of the channel.';
-  return '<div class="wz-status warning">&#9888; ' + what + ' Draw one polygon around both banks along the whole reach — the channel is subtracted automatically.</div>';
 }
 
 function commitFpPoly(we, pts) {
@@ -6097,6 +6091,7 @@ function renderPPChuUnits(we) {
 }
 
 // ── Secondary Channels ────────────────────────────────────────────────────
+var GRAVEL_COLOR = '#525252'; // overwritten by rebuildMapPalettes() (MAP_COLOR_ROLES.gravel)
 var SC_COLOR = '#2a6a9c'; // overwritten by rebuildMapPalettes() (see MAP_COLOR_ROLES.secondaryChannel)
 
 // ── Designed reaches (the Draw reaches step) ──────────────────────────────
@@ -6263,7 +6258,7 @@ function wizardDelGravelPlacement(placementId) {
 
 // Deleting a placement shifts the rest down one — keep map badges matching the list.
 function renumberGravelPlacements(we) {
-  var col = pcChannelColor(we, we.activePCId);
+  var col = GRAVEL_COLOR;
   getActivePC(we).gravelPlacements.forEach(function(p, i) {
     if (p.marker) p.marker.setIcon(fpMultiLabelIcon(i+1, col));
   });
@@ -6314,7 +6309,7 @@ function placeGravelPoint(latlng) {
   if (p.marker) map.removeLayer(p.marker);
   var num = getActivePC(we).gravelPlacements.indexOf(p) + 1;
   var gravelTip = we.primaryChannels.length > 1 ? 'Gravel placement ' + num + ' (' + getActivePC(we).name + ')' : 'Gravel placement ' + num;
-  p.marker = L.marker(latlng, {icon: fpMultiLabelIcon(num, pcChannelColor(we, we.activePCId)), interactive:false})
+  p.marker = L.marker(latlng, {icon: fpMultiLabelIcon(num, GRAVEL_COLOR), interactive:false})
     .bindTooltip(gravelTip).addTo(map);
   p.latlng = latlng;
   if (wizardMode) wizardRefreshIfActive();
@@ -6711,6 +6706,20 @@ function chuCentroid(pts) {
   return L.latLng(bestLat, bestLng);
 }
 
+// On the pool steps (Identify pools, Pool & riffle details), the Pool/Riffle chips
+// show for the reach being worked on only — other reaches keep their shading but
+// lose their chips, which otherwise crowd the map. Run after anything that re-adds
+// labels (renderCHUUnits, the legend, the Labels toggle).
+function hideOtherReachCHULabels(we) {
+  if (!we || !map) return;
+  var step = wizardMode && currentWizardStep();
+  if (!step || (step.id !== 'chu_split' && step.id !== 'chu_details')) return;
+  (we.primaryChannels || []).forEach(function(pc){
+    if (pc.id === we.activePCId) return;
+    (pc.chuUnits || []).forEach(function(u){ if (u.labelMarker && map.hasLayer(u.labelMarker)) map.removeLayer(u.labelMarker); });
+  });
+}
+
 function renderCHUUnits(we) {
   var poolNum = 0, riffleNum = 0;
   getActivePC(we).chuUnits.forEach(function(u) {
@@ -6741,6 +6750,7 @@ function renderCHUUnits(we) {
       if (labelsVisible) u.labelMarker.addTo(map);
     }
   });
+  hideOtherReachCHULabels(we);
   var el = document.getElementById('chu-units-list'); if (!el) return;
   if (getActivePC(we).chuUnits.length === 0) { el.innerHTML = '<div style="font-size:11px;color:#556;font-style:italic">No splits yet — draw a split line to begin.</div>'; updateCHUSummary(we); return; }
   el.innerHTML = '';
@@ -10354,6 +10364,12 @@ function shapeKinds() {
   function poly(role, dashed) { var c = mapColor(role); return {cls:'leg-poly', style: dashed ? dash.replace('{c}', c) : 'background:' + c}; }
   function line(c) { return {cls:'leg-line', style:'background:' + c}; }
   function point(c) { return {cls:'leg-point', style:'background:' + c}; }
+  // Translucent fill + solid edge, like the polygon on the map (fillOpacity ~0.15–0.25).
+  function area(c) { return {cls:'leg-poly', style:'opacity:1;background:color-mix(in srgb, ' + c + ' 30%, transparent);box-shadow:inset 0 0 0 1.5px ' + c}; }
+  // One dot per color, for a kind whose pins come in several (structure types).
+  function points(list) { return {html:'<span class="leg-points" title="' + list.map(function(x){ return x[0]; }).join(', ') + '">' + list.map(function(x){ return '<span class="leg-point" style="background:' + x[1] + '"></span>'; }).join('') + '</span>'}; }
+  // Two colors side by side, for a kind drawn in two (pools vs riffles).
+  function pair(a, b, dashed) { return {cls:'leg-poly', style:'background:linear-gradient(90deg,' + a + ' 50%,' + b + ' 50%)' + (dashed ? ';outline:1px dashed #fff;outline-offset:-2px' : '')}; }
   function pcs(we, fn) { (we.primaryChannels || []).forEach(fn); }
   var kinds = [
     // ── Pre-project ──
@@ -10364,7 +10380,7 @@ function shapeKinds() {
         var d = we.ppData['reach_len']; if (d) { shapeKindPush(o.shapes, d.layer); (d._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }
         var v = we.ppData['valley_len']; shapeKindPush(o.shapes, v && v.layer);
       }},
-    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], swatch:line(mapColor('widthSegments')),
+    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
       get:function(we, o){ var d = we.ppData['ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) { shapeKindPush(o.shapes, l.layer); shapeKindPush(o.labels, l.labelMarker); } }); }},
     {id:'pp-channel', group:'pp', label:'Channel area', steps:['ch_width'], swatch:poly('channel', true),
       get:function(we, o){ var d = we.ppData['area_ch']; if (d) { shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); } }},
@@ -10377,25 +10393,25 @@ function shapeKinds() {
       }},
     {id:'pp-wetlands', group:'pp', label:'Existing wetlands', steps:['pp_wetland'], swatch:poly('wetlandExisting', true),
       get:function(we, o){ fpMultiLayers(we, 'pp_wetland', o); }},
-    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:poly('chuPool', true),
+    {id:'pp-pools', group:'pp', label:'Existing pools & riffles', steps:['pp_pools', 'pp_pool_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle'), true),
       get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }},
     // ── Design ──
     {id:'d-channel', group:'design', label:'Designed reaches', steps:['reaches', 'pc_metrics'], swatch:line(mapColor('reach')),
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
         shapeKindPush(o.shapes, sl.layer); (sl._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); shapeKindPush(o.labels, sl._labelMarker); }); }},
-    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:poly('channel'),
+    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:area(mapColor('reach')), // drawn in its reach's color, like the reach line
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-area']; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } }); }},
-    {id:'d-width', group:'design', label:'Channel width lines', steps:['pc_width'], swatch:line(mapColor('widthSegments')),
+    {id:'d-width', group:'design', label:'Channel width lines', steps:['pc_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
       get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) shapeKindPush(o.shapes, l.layer); }); }); }},
     {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplain'),
       get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_fp']; shapeKindPush(o.shapes, d && d.layer); }); }},
-    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('structMcs')),
+    {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('gravel')),
       get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
-    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:poly('chuPool'),
+    {id:'d-pools', group:'design', label:'Pools & riffles', steps:['chu_split', 'chu_details'], swatch:pair(mapColor('chuPool'), mapColor('chuRiffle')),
       get:function(we, o){ pcs(we, function(pc){ (pc.chuUnits || []).forEach(function(u){ shapeKindPush(o.shapes, u.layer); shapeKindPush(o.labels, u.labelMarker); }); }); }},
     // Structure pins already hide with "Hide labels" (setLabelsVisible), so they
     // count as labels here: shown only when both this box and labels are on.
-    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:point(mapColor('structCms')),
+    {id:'d-structures', group:'design', label:'Structures', steps:['structures', 'fp_structures'], swatch:points([['Channel margin', mapColor('structCms')], ['Mid channel', mapColor('structMcs')], ['Channel spanning', mapColor('structCss')], ['Floodplain', mapColor('structFps')]]),
       get:function(we, o){
         Object.keys(we.structures || {}).forEach(function(t){ (we.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); });
         pcs(we, function(pc){ Object.keys(pc.structures || {}).forEach(function(t){ (pc.structures[t] || []).forEach(function(s){ shapeKindPush(o.labels, s.marker); }); }); });
@@ -10407,7 +10423,7 @@ function shapeKinds() {
   });
   kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland enhancement', steps:['fp_wetland_enhance'], swatch:poly('wetlandEnhance'),
     get:function(we, o){ fpMultiLayers(we, 'fp_wetland_enhance', o); }});
-  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('reach')),
+  kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('channel')), // SOW_COLOR.line
     get:function(we, o){ Object.keys(we.sowLayers).forEach(function(k){ if (k.indexOf('rr-') === 0) { var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } } }); }});
   // Catch-all: any design sowLayers entry no kind above claims.
   kinds.push({id:'d-other', group:'design', label:'Other design shapes', steps:[], swatch:poly('floodplain'),
@@ -10449,6 +10465,10 @@ function applyStepDefaultVisibility(we, step) {
   if (step.phase === 'pp') setPPLayersVisible(true);
   else if (step.phase === 'work') setPPLayersVisible(false);
   updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
+  // Kinds flagged onlyOnSteps (the width cross-sections) are working lines: shown
+  // on their own step, hidden elsewhere unless turned on in the legend. After
+  // setPPLayersVisible(true), which re-adds every pre-project layer.
+  shapeKinds().forEach(function(k){ if (k.onlyOnSteps && k.steps.indexOf(step.id) < 0) setShapeKindShown(we, k, false); });
   setGravelMarkersVisible(we, !!step.perReach);
   // Pre-project shapes a design step draws against, shown for reference.
   var REFERENCE = {reaches:['pp-reach'], pc_fp:['pp-floodplain']};
@@ -10471,6 +10491,7 @@ function applyShapeVisibility() {
     if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
     else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
   });
+  hideOtherReachCHULabels(we);
   renderLegend();
 }
 
@@ -10522,7 +10543,7 @@ function shapePickerHtml() {
     rows.forEach(function(r){
       h += '<div class="leg-row msow-shape-row"' + (r.locked ? ' title="Shown while you work on this step"' : '') + '>'
          + '<esa-checkbox size="xs" data-kind="' + r.k.id + '" label="' + r.k.label + '"' + (r.shown ? ' checked' : '') + (r.locked ? ' disabled' : '') + '></esa-checkbox>'
-         + '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span></div>';
+         + (r.k.swatch.html || '<span class="' + r.k.swatch.cls + '" style="' + r.k.swatch.style + '"></span>') + '</div>';
     });
     h += '</div>';
   });
@@ -10592,7 +10613,7 @@ var MAP_COLOR_ROLE_LABELS = {
   wetlandExisting: 'Existing wetland', chuRiffle: 'CHU: Riffle', chuPool: 'CHU: Pool',
   widthSegments: 'Width segments', secondaryChannel: 'Secondary channel', structCms: 'Structure: channel margin',
   structMcs: 'Structure: mid-channel', structFps: 'Structure: floodplain', structScs: 'Structure: secondary channel',
-  structCss: 'Structure: channel-spanning'
+  structCss: 'Structure: channel-spanning', gravel: 'Gravel placement'
   // No separate "Primary Channel" role — see the comment on MAP_COLOR_ROLES
   // (the block above 'reach' was removed): it used to be its own role pointed
   // at the exact same token as 'reach', so the two could silently diverge if
@@ -11338,14 +11359,13 @@ function wizardStepBody(we, step, idx) {
     case 'fp_poly': {
       var dFp = we && we.ppData['fp_poly'];
       var fpPolyDone = dFp && dFp.layer;
-      h += '<div class="wz-step-desc">Draw a polygon covering the active floodplain on both sides of the channel. The channel area will be automatically subtracted to give net floodplain area.</div>';
+      h += '<div class="wz-step-desc">Draw a polygon covering the active floodplain. It can be on one or both sides of the channel; any channel area inside it is subtracted automatically to give the net floodplain area.</div>';
       var isEditingFpPoly = lineEditing && lineEditing.type==='pp-poly' && lineEditing.id==='fp_poly';
       if (fpPolyDone) {
         h += '<div class="wz-status done">&#10003; Existing floodplain: <b>'+((dFp.valueM||0)*0.000247105).toFixed(2)+' ac (net)</b></div>';
         if (dFp._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
-        h += fpChannelWarningHtml(dFp);
         // Cross-sectional widths at start, middle, end of reach
         var fpWS = calcFpCrossWidthFt(we, 0.05);
         var fpWM = calcFpCrossWidthFt(we, 0.5);
@@ -11363,7 +11383,7 @@ function wizardStepBody(we, step, idx) {
       } else {
         h += '<button class="wz-action-btn" onclick="startPPDraw(\'fp_poly\',0);renderWizardStep()">&#128207; Draw existing floodplain boundary</button>';
         h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('fp_poly'):'');
-        h += '<div class="wz-tip">Draw the outer boundary of the active floodplain — include both banks in one polygon. Clicks outside the project boundary snap to the nearest boundary point.</div>';
+        h += '<div class="wz-tip">Draw the outer boundary of the active floodplain. Clicks outside the project boundary snap to the nearest boundary point.</div>';
       }
       break;
     }
@@ -11627,13 +11647,12 @@ function wizardStepBody(we, step, idx) {
       var dPCFP = we && getActivePC(we).ppData['pc_fp'];
       var pcFPDone = dPCFP && dPCFP.layer;
       var isEditingPCFP = lineEditing && lineEditing.type==='pp-poly' && lineEditing.id==='pc_fp';
-      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain on both sides of this reach. The channel area will be automatically subtracted to give the net designed floodplain area. Your pre-project floodplain is shown on the map for reference.</div>';
+      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain for this reach. It can be on one or both sides of the reach; any channel area inside it is subtracted automatically to give the net designed floodplain area. Your pre-project floodplain is shown on the map for reference.</div>';
       if (pcFPDone) {
         h += '<div class="wz-status done">&#10003; Designed floodplain: <b>'+((dPCFP.valueM||0)*0.000247105).toFixed(2)+' ac (net)</b></div>';
         if (dPCFP._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
-        h += fpChannelWarningHtml(dPCFP);
         var pcfpWS = calcPCFPCrossWidthFt(we, 0.05);
         var pcfpWM = calcPCFPCrossWidthFt(we, 0.5);
         var pcfpWE = calcPCFPCrossWidthFt(we, 0.95);
@@ -11654,7 +11673,7 @@ function wizardStepBody(we, step, idx) {
         if (ppFpForCopy && ppFpForCopy._pts && ppFpForCopy._pts.length >= 3) {
           h += '<button class="wz-action-btn secondary" onclick="copyPPFloodplainToDesign()">&#8942; Copy pre-project floodplain</button>';
         }
-        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain — include both banks. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
+        h += '<div class="wz-tip">Draw the outer boundary of the designed floodplain. Clicks outside the project boundary snap to the nearest boundary point. If the design keeps the existing floodplain, copy it as a starting point instead.</div>';
       }
       break;
     }

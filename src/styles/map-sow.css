@@ -576,6 +576,9 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 .msow-shape-empty { color: var(--color-content-default-tertiary); max-width: 180px; white-space: normal; }
 .msow-shape-reset { cursor: pointer; color: var(--color-content-brand); text-decoration: underline; font-size: 11px; }
 .leg-point { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+/* Several pin colors in one legend row (structure types): a tight run of dots. */
+.leg-points { display: inline-flex; gap: 2px; flex-shrink: 0; margin-left: auto; }
+.msow-shape-row .leg-points .leg-point { margin-left: 0; width: 8px; height: 8px; }
 
 /* ── WE setup modal ──────────────────────────────────────────────────────── */
 /* Shell (backdrop/head/foot) is now esa-dialog — only the slotted content is styled here. */

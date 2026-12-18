@@ -55,7 +55,7 @@ var GIS_TARGETS = {
   structures:{ kind: 'struct', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
                help: 'Each point becomes a channel margin structure. Change its type afterward if it’s mid channel or channel spanning.' },
   fp_structs:{ kind: 'fpstruct', geo: 'point', many: true, label: 'floodplain structures', role: 'structFps' },
-  gravel:    { kind: 'gravel', geo: 'point', many: true, label: 'gravel placements', role: 'reach',
+  gravel:    { kind: 'gravel', geo: 'point', many: true, label: 'gravel placements', role: 'gravel',
                help: 'Each point becomes a gravel placement. Enter its length and depth afterward.' }
 };
 
