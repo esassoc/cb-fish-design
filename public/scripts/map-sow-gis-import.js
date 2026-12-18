@@ -46,16 +46,122 @@ var GIS_TARGETS = {
   pc_fp:     { kind: 'pp', id: 'pc_fp', geo: 'polygon', label: 'designed floodplain', role: 'floodplain' },
   ch_width:  { kind: 'chw', id: 'ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
                help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
-  'pc-reach':{ kind: 'sow', id: 'pc-reach', geo: 'line', label: 'primary channel', drawLabel: 'Primary Channel', role: 'reach' },
-  sc:        { kind: 'sc', geo: 'line', many: true, label: 'secondary channels', role: 'secondaryChannel' },
-  structures:{ kind: 'struct', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
-               help: 'Each point becomes a channel margin structure. Change its type afterward if it’s mid channel or channel spanning.' },
-  fp_structs:{ kind: 'fpstruct', geo: 'point', many: true, label: 'floodplain structures', role: 'structFps' },
-  gravel:    { kind: 'gravel', geo: 'point', many: true, label: 'gravel placements', role: 'reach',
+  pc_ch_width: { kind: 'chw', id: 'pc_ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
+               help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
+  // Each feature becomes a new reach (filling an empty one of its kind first).
+  // Its kind comes from the dialog's "Import as" choice: read from the file, or all one kind.
+  reaches:   { kind: 'reachadd', geo: 'line', many: true, label: 'reaches', role: 'reach',
+               help: 'By default, lines named or tagged as secondary or side channels come in as secondary channels and the rest as primary. Use Import as to change that, or change any reach’s type on its card afterward.' },
+  structures:{ kind: 'struct', family: 'channel', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
+               help: 'Each point goes on the nearest reach. Use Design to give the points their structure designs: from a field in the file (one design per value, matched to your designs by name or added as new ones), or all the same design. Large and small piece counts in the file are used too.' },
+  fp_structs:{ kind: 'fpstruct', family: 'fp', geo: 'point', many: true, label: 'floodplain structures', role: 'structFps',
+               help: 'Use Design to give the points their structure designs: from a field in the file (one design per value, matched to your designs by name or added as new ones), or all the same design. Large and small piece counts in the file are used too.' },
+  gravel:    { kind: 'gravel', geo: 'point', many: true, label: 'gravel placements', role: 'gravel',
                help: 'Each point becomes a gravel placement. Enter its length and depth afterward.' }
 };
 
-var gisImport = { key: null, features: [], selected: [], map: null, shapes: {}, chooser: null, all: null };
+var gisImport = { key: null, features: [], selected: [], map: null, shapes: {}, chooser: null, all: null, reachAs: 'auto', structDesign: null };
+
+// ── Structure imports: which design each point gets ──
+// gisImport.structDesign is 'field:<attribute>' (one design per value of that
+// attribute: an existing design with that name, or a new one), 'design:<id>' (all
+// the same design) or 'none'. Large/small piece counts are read from the file too.
+function gisIsStructTarget(t) { return !!t && (t.kind === 'struct' || t.kind === 'fpstruct'); }
+function gisUsableFeatures() { return gisImport.features.filter(function(x){ return x.a.usable; }).map(function(x){ return x.f; }); }
+// Text attributes that could name a design: a few distinct values, not one per point
+// (unless there are only a few points).
+function gisDesignFields(feats) {
+  var keys = {};
+  feats.forEach(function(f){ Object.keys(f.props || {}).forEach(function(k){
+    var v = f.props[k]; if (typeof v === 'string' && v.trim() && !/^-?\d+(\.\d+)?$/.test(v.trim())) (keys[k] = keys[k] || {})[v.trim().toLowerCase()] = 1;
+  }); });
+  return Object.keys(keys).filter(function(k){
+    var n = Object.keys(keys[k]).length;
+    return n <= 30 && (n < feats.length || feats.length <= 3) && !gisCountField(k);
+  });
+}
+function gisCountField(k) { return /large|^lg|small|^sm/i.test(k) ? (/small|^sm/i.test(k) ? 'small' : 'large') : null; }
+// Large/small counts from a feature's attributes (null where absent).
+function gisCountsFrom(props) {
+  var out = {large: null, small: null};
+  Object.keys(props || {}).forEach(function(k){
+    var which = gisCountField(k), v = props[k];
+    if (!which || out[which] != null) return;
+    var n = typeof v === 'number' ? v : (typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? +v : NaN);
+    if (isFinite(n) && n >= 0) out[which] = Math.round(n);
+  });
+  return out;
+}
+function gisStructDesignOptions(t) {
+  var we = getActiveWE(), feats = gisUsableFeatures(), opts = [];
+  gisDesignFields(feats).forEach(function(k){ opts.push({label: 'From the file’s “' + k + '” field', value: 'field:' + k}); });
+  structDesigns(we, t.family).forEach(function(d){ opts.push({label: 'All ' + d.name, value: 'design:' + d.id}); });
+  opts.push({label: 'No design: enter counts per structure', value: 'none'});
+  return opts;
+}
+// Default: a field whose values match existing design names, else one named like
+// a design/type field, else none.
+function gisDefaultStructDesign(t) {
+  var we = getActiveWE(), feats = gisUsableFeatures(), fields = gisDesignFields(feats);
+  var matching = fields.filter(function(k){ return feats.some(function(f){ var v = f.props && f.props[k]; return typeof v === 'string' && findStructDesignByName(we, t.family, v); }); });
+  if (matching.length) return 'field:' + matching[0];
+  var named = fields.filter(function(k){ return /design|type|struct|class|categ|template/i.test(k); });
+  return named.length ? 'field:' + named[0] : 'none';
+}
+// A new design's type, from its name ("Channel spanning jam" → css).
+function gisGuessStructType(name, family) {
+  if (family === 'fp') return 'fps';
+  return /span/i.test(name) ? 'css' : /mid/i.test(name) ? 'mcs' : 'cms';
+}
+// The design for one feature: {d} an existing one, {name} one to create, or null.
+function gisStructDesignPlan(f, t) {
+  var v = gisImport.structDesign || 'none', we = getActiveWE();
+  if (v.indexOf('design:') === 0) { var dd = getStructDesign(we, v.slice(7)); return dd ? {d: dd} : null; }
+  if (v.indexOf('field:') === 0) {
+    var val = f.props && f.props[v.slice(6)];
+    if (typeof val !== 'string' || !val.trim()) return null;
+    var d = findStructDesignByName(we, t.family, val);
+    return d ? {d: d} : {name: val.trim()};
+  }
+  return null;
+}
+function gisStructDesignNote(f, t) {
+  var plan = gisStructDesignPlan(f, t);
+  if (!plan) return 'no design';
+  return plan.d ? plan.d.name : 'new design “' + plan.name + '”';
+}
+// The nearest drawn reach to a point (in-channel structures go on it).
+function gisAddStructure(t, latlng, f, ctx) {
+  var we = getActiveWE(); if (!we) return false;
+  ctx.newDesigns = ctx.newDesigns || {};
+  var counts = gisCountsFrom(f.props), plan = gisStructDesignPlan(f, t), d = plan && plan.d;
+  if (plan && !d) {
+    var key = plan.name.toLowerCase();
+    d = ctx.newDesigns[key];
+    if (!d) {
+      d = createStructDesign(we, t.family, {name: plan.name, structType: gisGuessStructType(plan.name, t.family), large: counts.large || 0, small: counts.small || 0});
+      ctx.newDesigns[key] = d;
+    }
+  }
+  // In-channel points go on their nearest reach (addStructAt), however far it is:
+  // a file is the plan, so nothing is dropped.
+  var s = addStructAt(we, t.family, d || null, latlng);
+  if (!s) return false;
+  if (!d && gisRealName(f.name)) s.desc = f.name;
+  // Counts in the file win over the design's for this point.
+  ['large', 'small'].forEach(function(k){ if (counts[k] != null && counts[k] !== s[k]) { setStructCount(s.id, k, counts[k]); } });
+  if (!d && s.marker) refreshStructMarker(we, findStructEntry(we, s.id));
+  return true;
+}
+
+// Reach imports: primary or secondary for one feature. 'auto' reads the file —
+// any attribute that says secondary / side channel makes it secondary.
+function gisReachKindOf(f, as) {
+  if (as === 'primary' || as === 'secondary') return as;
+  var props = (f && f.props) || {}, text = [f && f.name];
+  Object.keys(props).forEach(function(k){ var v = props[k]; if (typeof v === 'string' || typeof v === 'number') text.push(v); });
+  return /\bsecondary\b|\bside[ _-]?channel|\bside\b/i.test(text.join(' | ')) ? 'secondary' : 'primary';
+}
 // The last file read, so a later step can import from the same file without
 // choosing it again (people often have all their layers in one file).
 var gisLastFile = null; // {name, features}
@@ -71,16 +177,15 @@ function gisLcFirst(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase(
 
 function gisTarget(key) { return GIS_TARGETS[key] || null; }
 
-// The button. 'step': full-width, under the step's Draw button. 'add': beside a
-// "+ Add …" button. 'row': the small one beside a row's draw/redo.
+// The button. Every import button looks the same (testers found the three earlier
+// sizes confusing): the panel's small outlined pm-draw-btn, "⇪ Import from file".
+// 'step': on its own line under the step's Draw button. 'add': beside a "+ Add …"
+// button. 'row': beside a row's Draw/Redraw.
 function gisImportButtonHtml(key, variant) {
   if (!gisTarget(key)) return '';
   var click = 'onclick="event.stopPropagation();openGisImport(\'' + key.replace(/'/g, '') + '\')"';
-  if (variant === 'row') {
-    return '<button title="Import from a GIS file" style="background:#f3f7fc;color:#3d3d3d;border:1px solid #dcdcdc;padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;margin-left:4px" ' + click + '>import</button>';
-  }
-  if (variant === 'add') return '<button class="pm-draw-btn secondary" ' + click + '>&#8682; Import from file</button>';
-  return '<button class="wz-action-btn secondary" ' + click + '>&#8682; Import from file</button>';
+  var btn = '<button class="pm-draw-btn secondary" title="Import from a GIS file" ' + click + '>&#8682; Import from file</button>';
+  return (variant === 'add' || variant === 'row') ? btn : '<div class="wz-import-line">' + btn + '</div>';
 }
 
 // Rows labelled by what they measure, not what's drawn: name the shape instead.
@@ -94,6 +199,13 @@ var GIS_ROW_LABELS = {
 function gisRowImportHtml(id, geo, label) {
   GIS_TARGETS['sow:' + id] = { kind: 'sow', id: id, geo: geo, label: GIS_ROW_LABELS[id] || gisLcFirst(label), drawLabel: label };
   return gisImportButtonHtml('sow:' + id, 'row');
+}
+
+// One designed reach's line, from its card on the Draw reaches step.
+// Styled like the card's other action buttons (attrs carries their shared inline style).
+function gisReachImportHtml(pc, attrs) {
+  GIS_TARGETS['reach:' + pc.id] = { kind: 'reachinto', pcId: pc.id, geo: 'line', label: gisLcFirst(pc.name), role: 'reach' };
+  return '<button class="pm-draw-btn secondary" ' + (attrs || '') + ' title="Import from a GIS file" onclick="event.stopPropagation();openGisImport(\'reach:' + pc.id + '\')">&#8682; Import from file</button>';
 }
 
 // A wzFPMultiSection list (one SOW shape per item, e.g. wetland areas).
@@ -383,6 +495,8 @@ function openGisImport(key) {
   var t = gisTarget(key); if (!t) return;
   if (typeof cancelAllDrawModes === 'function') cancelAllDrawModes();
   gisImport.key = key;
+  gisImport.reachAs = 'auto';
+  gisImport.structDesign = null;
   gisImport.selected = [];
   gisImport.features = [];
   var dlg = document.getElementById('gis-import-modal');
@@ -483,6 +597,9 @@ function gisFileStatus() {
 function gisOptionLabel(x) {
   var f = x.a.asPolygon || x.f, bits = [f.name];
   if (x.a.usable) {
+    var t = gisTarget(gisImport.key);
+    if (t && t.kind === 'reachadd') bits.push(gisReachKindOf(x.f, gisImport.reachAs));
+    if (gisIsStructTarget(t)) bits.push(gisStructDesignNote(x.f, t));
     if (x.a.summary) bits.push(x.a.summary);
     if (f.note) bits.push(f.note);
     if (x.a.warn) bits.push(x.a.warn);
@@ -509,6 +626,50 @@ function gisShowList(items) {
   var ordered = items.filter(function(x){ return x.a.usable; }).concat(items.filter(function(x){ return !x.a.usable; }));
   var opts = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
   var chooser;
+  if (t.kind === 'reachadd') {
+    var as = document.createElement('esa-select');
+    as.setAttribute('label', 'Import as');
+    as.setAttribute('size', 'sm');
+    as.style.display = 'block';
+    as.style.marginBottom = '10px';
+    as.options = [
+      { label: 'Primary or secondary, from the file', value: 'auto' },
+      { label: 'All primary channels', value: 'primary' },
+      { label: 'All secondary channels', value: 'secondary' }
+    ];
+    as.value = gisImport.reachAs;
+    as.addEventListener('change', function(){
+      gisImport.reachAs = as.value || 'auto';
+      if (gisImport.chooser) {
+        var keep = gisImport.selected.slice();
+        gisImport.chooser.options = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
+        gisImport.chooser.value = keep.map(String);
+      }
+    });
+    list.appendChild(as);
+  }
+  if (gisIsStructTarget(t)) {
+    var dOpts = gisStructDesignOptions(t);
+    if (!gisImport.structDesign || !dOpts.some(function(o){ return o.value === gisImport.structDesign; })) gisImport.structDesign = gisDefaultStructDesign(t);
+    var ds = document.createElement('esa-select');
+    ds.setAttribute('label', 'Design');
+    ds.setAttribute('size', 'sm');
+    ds.style.display = 'block';
+    ds.style.marginBottom = '10px';
+    ds.options = dOpts;
+    ds.value = gisImport.structDesign;
+    ds.addEventListener('change', function(){
+      gisImport.structDesign = ds.value || 'none';
+      if (gisImport.chooser) {
+        var keep = gisImport.selected.slice();
+        gisImport.chooser.options = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
+        gisImport.chooser.value = keep.map(String);
+      }
+    });
+    list.appendChild(ds);
+    // The option labels name each point's design, so build them after the choice is set.
+    opts = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
+  }
   if (t.many) {
     if (gisImport.usableCount > 1 && t.many === true) {
       var all = document.createElement('esa-checkbox');
@@ -663,10 +824,11 @@ var GIS_SAVE = {
   },
   chw: function(t, pts, x, n, ctx) {
     var slot = ctx.slots[n];
-    startPPDraw('ch_width', slot);
+    startPPDraw(t.id, slot);
     drawPts = [pts[0], pts[pts.length - 1]]; // a width is end to end
     finishPPDraw();
-    var lines = getActiveWE().ppData['ch_width'].lines || [];
+    var d = ppOwner(getActiveWE(), t.id).ppData[t.id];
+    var lines = (d && d.lines) || [];
     return !!(lines[slot] && lines[slot].lengthM);
   },
   sow: function(t, pts) {
@@ -681,25 +843,24 @@ var GIS_SAVE = {
     var d = id && getActiveWE().sowLayers[id];
     return !!d;
   },
-  sc: function(t, pts) {
-    var we = getActiveWE(), before = (we.scReaches || []).length;
-    startSCReachDraw(); drawPts = pts; finishSOWDraw();
-    return (we.scReaches || []).length > before;
+  reachinto: function(t, pts) {
+    var we = getActiveWE();
+    we.activePCId = t.pcId;
+    var pc = getActivePC(we); if (!pc) return false;
+    startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
+    return channelDrawn(pc);
   },
-  struct: function(t, pts, x) {
-    wizardAddStructure('cms', 'Channel Margin');
-    var pc = getActivePC(getActiveWE()), s = pc.structs[pc.structs.length - 1];
-    if (s && gisRealName(x.f.name)) s.desc = x.f.name;
-    placeStructPoint(pts[0]);
-    return !!(s && s.latlng);
+  reachadd: function(t, pts, x) {
+    var we = getActiveWE();
+    var kind = gisReachKindOf(x.f, gisImport.reachAs);
+    var pc = channelsOfKind(we, kind).filter(function(c){ return !channelDrawn(c); })[0] || addReachSlot(kind);
+    if (!pc) return false;
+    we.activePCId = pc.id;
+    startSOWDraw('pc-reach', 'line', pc.name); drawPts = pts; finishSOWDraw();
+    return channelDrawn(pc);
   },
-  fpstruct: function(t, pts, x) {
-    wizardAddFPStructure();
-    var we = getActiveWE(), s = we.fpStructs[we.fpStructs.length - 1];
-    if (s && gisRealName(x.f.name)) s.desc = x.f.name;
-    placeStructPoint(pts[0]);
-    return !!(s && s.latlng);
-  },
+  struct: function(t, pts, x, n, ctx) { return gisAddStructure(t, pts[0], x.f, ctx); },
+  fpstruct: function(t, pts, x, n, ctx) { return gisAddStructure(t, pts[0], x.f, ctx); },
   gravel: function(t, pts) {
     wizardAddGravelPlacement();
     var gp = getActivePC(getActiveWE()).gravelPlacements, p = gp[gp.length - 1];
@@ -724,11 +885,13 @@ function confirmGisImport() {
   var ctx = {};
   if (t.kind === 'chw') {
     // Fill the empty measurements first, then replace drawn ones in order.
-    var lines = (we.ppData['ch_width'] && we.ppData['ch_width'].lines) || [];
+    var chwD = ppOwner(we, t.id).ppData[t.id];
+    var lines = (chwD && chwD.lines) || [];
     var has = function(i){ return lines[i] && lines[i].lengthM; };
     ctx.slots = [0, 1, 2].filter(function(i){ return !has(i); }).concat([0, 1, 2].filter(has));
   }
   closeGisImport();
+  var keepReach = we.activePCId; // structure imports move between reaches; come back after
   var saved = [], failed = [], bounds = null;
   chosen.forEach(function(x, n) {
     if (n) gisNextMs();
@@ -739,6 +902,7 @@ function confirmGisImport() {
       bounds = bounds ? bounds.extend(b) : b;
     } else failed.push(x);
   });
+  if (t.kind === 'struct') we.activePCId = keepReach;
   if (bounds) {
     try { map.fitBounds(bounds.pad(0.1), { maxZoom: 17 }); } catch (e) {}
   }
