@@ -5988,11 +5988,10 @@ function commitPPChuSplit(we, line) {
   }
 
   var extLine = extendLine(line);
-  var splitIdx = -1, splitResult = null;
-  for (var i = 0; i < we.ppChuUnits.length; i++) {
-    var res = splitPolyWithLine(we.ppChuUnits[i].pts, extLine);
-    if (res) { splitIdx = i; splitResult = res; break; }
-  }
+  // The cut's middle is where it meets the reach: the unit to split is the one there.
+  var center = L.latLng((line[0].lat + line[line.length-1].lat) / 2, (line[0].lng + line[line.length-1].lng) / 2);
+  var pick = pickUnitSplit(we.ppChuUnits, extLine, center);
+  var splitIdx = pick ? pick.idx : -1, splitResult = pick ? pick.res : null;
   if (splitIdx === -1) {
     setMapHint('Split line did not cross any channel unit — try extending it further.');
     setTimeout(function(){setMapHint('');}, 3000);
@@ -6464,7 +6463,12 @@ function nearestOnSegment(p, a, b) {
 }
 
 // Core polygon split algorithm
-function splitPolyWithLine(poly, line) {
+// Splits poly in two along line. With center (a point on the line), the cut uses
+// the two boundary crossings nearest to it, one on each side — on a winding
+// channel a long cut line also crosses the channel at other bends, and pairing the
+// outermost crossings cut lengthways along the channel (thin strips, huge
+// leftovers). Without center, the first and last crossings around the ring.
+function splitPolyWithLine(poly, line, center) {
   function segIntersect(p1, p2, p3, p4) {
     var d1 = {lat: p2.lat-p1.lat, lng: p2.lng-p1.lng};
     var d2 = {lat: p4.lat-p3.lat, lng: p4.lng-p3.lng};
@@ -6487,6 +6491,26 @@ function splitPolyWithLine(poly, line) {
   if (ixs.length < 2) return null;
   ixs.sort(function(a,b){ return a.edgeIdx !== b.edgeIdx ? a.edgeIdx - b.edgeIdx : a.t - b.t; });
   var A = ixs[0], B = ixs[ixs.length-1];
+  if (center) {
+    // Position of each crossing along the (straight) line, relative to center.
+    var dir = {lat: line[line.length-1].lat - line[0].lat, lng: line[line.length-1].lng - line[0].lng};
+    var before = null, after = null;
+    ixs.forEach(function(ix){
+      ix.s = (ix.lat - center.lat) * dir.lat + (ix.lng - center.lng) * dir.lng;
+      if (ix.s < 0 && (!before || ix.s > before.s)) before = ix;
+      if (ix.s > 0 && (!after || ix.s < after.s)) after = ix;
+    });
+    if (!before || !after) return null;
+    A = before; B = after;
+    // The ring walk below goes A -> B forward; keep A first in ring order.
+    if (A.edgeIdx > B.edgeIdx || (A.edgeIdx === B.edgeIdx && A.t > B.t)) { var tmp = A; A = B; B = tmp; }
+    if (A.lineSegIdx > B.lineSegIdx) {
+      // Chord vertices are taken from A's segment forward; the line runs the other
+      // way here, so cut straight between the two crossings.
+      var chordAB = [L.latLng(A.lat, A.lng), L.latLng(B.lat, B.lng)];
+      return splitRingAt(poly, A, B, chordAB);
+    }
+  }
   // chord from A to B (including interior line vertices)
   var chord = [L.latLng(A.lat, A.lng)];
   for (var ls2 = A.lineSegIdx+1; ls2 <= B.lineSegIdx; ls2++) chord.push(L.latLng(line[ls2].lat, line[ls2].lng));
@@ -6509,6 +6533,54 @@ function splitPolyWithLine(poly, line) {
   p2.push(L.latLng(A.lat, A.lng));
   chord.slice(1).forEach(function(p){ p2.push(p); });
   return [p1, p2];
+}
+
+// The two pieces of poly cut by chord (from crossing A to crossing B, A first in
+// ring order): A -> ring -> B -> back along the chord, and B -> ring -> A -> chord.
+function splitRingAt(poly, A, B, chord) {
+  var chordRev = chord.slice().reverse();
+  var p1 = [L.latLng(A.lat, A.lng)];
+  var idx = (A.edgeIdx+1) % poly.length, safety = 0;
+  while (idx !== (B.edgeIdx+1) % poly.length && safety++ < poly.length+2) {
+    p1.push(L.latLng(poly[idx].lat, poly[idx].lng)); idx = (idx+1) % poly.length;
+  }
+  p1.push(L.latLng(B.lat, B.lng));
+  chordRev.slice(1).forEach(function(p){ p1.push(p); });
+  var p2 = [L.latLng(B.lat, B.lng)];
+  idx = (B.edgeIdx+1) % poly.length; safety = 0;
+  while (idx !== (A.edgeIdx+1) % poly.length && safety++ < poly.length+2) {
+    p2.push(L.latLng(poly[idx].lat, poly[idx].lng)); idx = (idx+1) % poly.length;
+  }
+  p2.push(L.latLng(A.lat, A.lng));
+  chord.slice(1).forEach(function(p){ p2.push(p); });
+  return [p1, p2];
+}
+
+function latLngInRing(pt, ring) {
+  var inside = false;
+  for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    var a = ring[i], b = ring[j];
+    if ((a.lat > pt.lat) !== (b.lat > pt.lat) &&
+        pt.lng < (b.lng - a.lng) * (pt.lat - a.lat) / (b.lat - a.lat) + a.lng) inside = !inside;
+  }
+  return inside;
+}
+
+// Which pool/riffle unit a click splits: the one the click (center, where the cut
+// meets the reach) is inside, cut at the crossings nearest the click. Falls back to
+// the first unit the line crosses, for a click just outside every unit.
+function pickUnitSplit(units, extLine, center) {
+  var i, res;
+  for (i = 0; i < units.length; i++) {
+    if (!latLngInRing(center, units[i].pts)) continue;
+    res = splitPolyWithLine(units[i].pts, extLine, center);
+    if (res) return {idx: i, res: res};
+  }
+  for (i = 0; i < units.length; i++) {
+    res = splitPolyWithLine(units[i].pts, extLine);
+    if (res) return {idx: i, res: res};
+  }
+  return null;
 }
 
 function commitCHUSplit(we, line) {
@@ -6545,12 +6617,10 @@ function commitCHUSplit(we, line) {
   }
 
   var extLine = extendLine(line);
-  // find unit whose polygon the line intersects
-  var splitIdx = -1, splitResult = null;
-  for (var i = 0; i < getActivePC(we).chuUnits.length; i++) {
-    var res = splitPolyWithLine(getActivePC(we).chuUnits[i].pts, extLine);
-    if (res) { splitIdx = i; splitResult = res; break; }
-  }
+  // The cut's middle is where it meets the reach: the unit to split is the one there.
+  var center = L.latLng((line[0].lat + line[line.length-1].lat) / 2, (line[0].lng + line[line.length-1].lng) / 2);
+  var pick = pickUnitSplit(getActivePC(we).chuUnits, extLine, center);
+  var splitIdx = pick ? pick.idx : -1, splitResult = pick ? pick.res : null;
   if (splitIdx === -1) {
     setMapHint('Split line did not cross any channel unit — try extending it further.'); 
     setTimeout(function(){setMapHint('');}, 3000);
