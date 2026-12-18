@@ -490,6 +490,7 @@ var chuPoolMode  = false;  // true while drawing a pool boundary pair
 var chuPoolPhase = 0;      // 1 = drew first boundary, waiting for second
 var chuPendingPoolUpId   = null; // ID of upstream piece from first split
 var chuPendingPoolDownId = null; // ID of downstream piece from first split
+var chuPoolCut1 = null;           // the first boundary's points (see poolPieceAfterSecondCut)
 var chuDrawPts = [];    // pts being drawn for current split line
 var chuSnapDist = 15;   // px snap distance to area_ch boundary
 
@@ -500,6 +501,7 @@ var ppChuPoolMode  = false;
 var ppChuPoolPhase = 0;
 var ppChuPendingPoolUpId   = null;
 var ppChuPendingPoolDownId = null;
+var ppChuPoolCut1 = null;
 var ppChuDrawPts = [];
 
 // Leaflet's map panning (and any Leaflet-draggable marker) treats a mousedown+mouseup
@@ -5884,6 +5886,45 @@ function cancelPPChuSplit() {
 // chuPerpendicularLine() there's no "prefer the primary channel" branch — pools
 // identified here are always pre-project, so they always cut against the
 // pre-project reach/width/area.
+// Where a pool/riffle cut meets the reach, and the direction across it. The cut is
+// perpendicular to the reach, but near a bend the "nearest segment" flips between
+// the two sides of the corner, and a cut square to one side runs lengthways down
+// the other (a pool sliced diagonally along the channel). So within blendM of a
+// vertex the direction turns smoothly towards the next segment, reaching the
+// corner's bisector (inner corner to outer corner) at the vertex itself.
+// Distances are in metres, so longitude isn't overweighted when picking the segment.
+function reachCutFrame(reachPts, latlng, blendM) {
+  if (!reachPts || reachPts.length < 2) return null;
+  var R = 111320, cosLat = Math.cos(latlng.lat * Math.PI / 180);
+  function xy(p) { return {x: p.lng * cosLat * R, y: p.lat * R}; }
+  var P = xy(latlng), pts = reachPts.map(xy);
+  var best = null;
+  for (var i = 0; i < pts.length - 1; i++) {
+    var a = pts[i], b = pts[i+1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy;
+    if (l2 < 1e-9) continue;
+    var t = Math.max(0, Math.min(1, ((P.x - a.x) * dx + (P.y - a.y) * dy) / l2));
+    var qx = a.x + t * dx, qy = a.y + t * dy, d = Math.hypot(P.x - qx, P.y - qy);
+    if (!best || d < best.d) best = {d: d, i: i, t: t, x: qx, y: qy, len: Math.sqrt(l2)};
+  }
+  if (!best) return null;
+  function dir(k) {
+    var a = pts[k], b = pts[k+1], l = Math.hypot(b.x - a.x, b.y - a.y);
+    return l < 1e-9 ? null : {x: (b.x - a.x) / l, y: (b.y - a.y) / l};
+  }
+  var u = dir(best.i), ds = best.t * best.len, de = (1 - best.t) * best.len, nb = null, w = 0;
+  if (blendM > 0 && ds < blendM && best.i > 0) { nb = dir(best.i - 1); w = 0.5 * (1 - ds / blendM); }
+  else if (blendM > 0 && de < blendM && best.i < pts.length - 2) { nb = dir(best.i + 1); w = 0.5 * (1 - de / blendM); }
+  if (nb) {
+    var bx = (1 - w) * u.x + w * nb.x, by = (1 - w) * u.y + w * nb.y, bl = Math.hypot(bx, by);
+    if (bl > 1e-6) u = {x: bx / bl, y: by / bl}; // a full U-turn has no bisector: keep the segment's own
+  }
+  return {
+    snapped: L.latLng(best.y / R, best.x / (cosLat * R)),
+    // unit perpendicular, as degrees per metre-ish step (same convention as before)
+    perpLat: u.x, perpLng: -u.y / cosLat
+  };
+}
+
 function ppChuPerpendicularLine(latlng, we) {
   var reachLayer = we.ppData['reach_len'] && we.ppData['reach_len'].layer;
   if (!reachLayer) return null;
@@ -5891,26 +5932,9 @@ function ppChuPerpendicularLine(latlng, we) {
   if (reachPts.length && Array.isArray(reachPts[0])) reachPts = reachPts[0];
   if (reachPts.length < 2) return null;
 
-  var bestDist = Infinity, bestA = null, bestB = null;
-  for (var i = 0; i < reachPts.length - 1; i++) {
-    var a = reachPts[i], b = reachPts[i+1];
-    var near = nearestOnSegment(latlng, a, b);
-    var d = Math.sqrt(Math.pow(latlng.lat-near.lat,2)+Math.pow(latlng.lng-near.lng,2));
-    if (d < bestDist) { bestDist = d; bestA = a; bestB = b; }
-  }
-  if (!bestA) return null;
-
-  var snapped = nearestOnSegment(latlng, bestA, bestB);
-
-  var toRad = function(x){return x*Math.PI/180;};
-  var midLat = (bestA.lat + bestB.lat) / 2;
-  var cosLat = Math.cos(toRad(midLat));
-  var dLat = bestB.lat - bestA.lat;
-  var dLng = (bestB.lng - bestA.lng) * cosLat;
-  var len = Math.sqrt(dLat*dLat + dLng*dLng);
-  if (len < 1e-10) return null;
-  var perpLat = -dLng / len;
-  var perpLng =  dLat / len / cosLat;
+  var frame = reachCutFrame(reachPts, latlng, ppMultiAvgM(we, 'ch_width') || 15);
+  if (!frame) return null;
+  var snapped = frame.snapped, perpLat = frame.perpLat, perpLng = frame.perpLng;
 
   var chAvgWidthM = ppMultiAvgM(we, 'ch_width');
   var chD2 = we.ppData['area_ch'];
@@ -5953,6 +5977,23 @@ function ppChuMapClick(latlng) {
 
 function ppChuMapDbl(latlng) {
   // No-op for single-click mode — dblclick handled by click
+}
+
+// Pool mode: the first cut's points — the vertices its two pieces share.
+function sharedCutPts(a, b) {
+  var key = function(p){ return p.lat.toFixed(10) + ',' + p.lng.toFixed(10); };
+  var inB = {}; b.forEach(function(p){ inB[key(p)] = 1; });
+  return a.filter(function(p){ return inB[key(p)]; });
+}
+// The pool is the piece between the two cuts: of the two pieces the second cut
+// made, the one still touching the first cut. (It used to be picked by which piece
+// sat higher or further west, which flipped on a bending reach — on a V-shaped
+// reach the rest of the channel became the pool.) Null if neither touches it.
+function poolPieceAfterSecondCut(newUnits, cut1) {
+  if (!cut1 || !cut1.length) return null;
+  var counts = newUnits.map(function(u){ return sharedCutPts(u.pts, cut1).length; });
+  if (counts[0] === counts[1]) return null;
+  return counts[0] > counts[1] ? newUnits[0] : newUnits[1];
 }
 
 function commitPPChuSplit(we, line) {
@@ -6026,6 +6067,7 @@ function commitPPChuSplit(we, line) {
     if (ppChuPoolPhase === 1) {
       ppChuPendingPoolUpId   = newUnits[0].id;
       ppChuPendingPoolDownId = newUnits[1].id;
+      ppChuPoolCut1 = sharedCutPts(newUnits[0].pts, newUnits[1].pts);
       ppChuPoolPhase = 2;
       ppChuDrawing = true; ppChuDrawPts = [];
       document.getElementById('mapwrap').classList.add('drawing');
@@ -6033,12 +6075,12 @@ function commitPPChuSplit(we, line) {
       renderPPChuUnits(we); wizardRefreshIfActive();
       return;
     } else if (ppChuPoolPhase === 2) {
-      if (splitUnitId === ppChuPendingPoolDownId) {
-        newUnits[0].type = 'pool';
-      } else if (splitUnitId === ppChuPendingPoolUpId) {
-        newUnits[1].type = 'pool';
-      }
-      ppChuPoolMode = false; ppChuPoolPhase = 0; ppChuPendingPoolUpId = null; ppChuPendingPoolDownId = null;
+      var ppPool = (splitUnitId === ppChuPendingPoolDownId || splitUnitId === ppChuPendingPoolUpId)
+        ? poolPieceAfterSecondCut(newUnits, ppChuPoolCut1) : null;
+      if (ppPool) ppPool.type = 'pool';
+      else if (splitUnitId === ppChuPendingPoolDownId) newUnits[0].type = 'pool';
+      else if (splitUnitId === ppChuPendingPoolUpId) newUnits[1].type = 'pool';
+      ppChuPoolMode = false; ppChuPoolPhase = 0; ppChuPendingPoolUpId = null; ppChuPendingPoolDownId = null; ppChuPoolCut1 = null;
     }
   }
   renderPPChuUnits(we);
@@ -6363,29 +6405,10 @@ function chuPerpendicularLine(latlng, we) {
   if (reachPts.length && Array.isArray(reachPts[0])) reachPts = reachPts[0];
   if (reachPts.length < 2) return null;
 
-  // Find nearest reach segment
-  var bestDist = Infinity, bestA = null, bestB = null;
-  for (var i = 0; i < reachPts.length - 1; i++) {
-    var a = reachPts[i], b = reachPts[i+1];
-    var near = nearestOnSegment(latlng, a, b);
-    var d = Math.sqrt(Math.pow(latlng.lat-near.lat,2)+Math.pow(latlng.lng-near.lng,2));
-    if (d < bestDist) { bestDist = d; bestA = a; bestB = b; }
-  }
-  if (!bestA) return null;
-
-  // Snap to the nearest point on the reach segment
-  var snapped = nearestOnSegment(latlng, bestA, bestB);
-
-  // Perpendicular direction in lat/lng space (corrected for longitude scaling)
-  var toRad = function(x){return x*Math.PI/180;};
-  var midLat = (bestA.lat + bestB.lat) / 2;
-  var cosLat = Math.cos(toRad(midLat));
-  var dLat = bestB.lat - bestA.lat;
-  var dLng = (bestB.lng - bestA.lng) * cosLat;
-  var len = Math.sqrt(dLat*dLat + dLng*dLng);
-  if (len < 1e-10) return null;
-  var perpLat = -dLng / len;
-  var perpLng =  dLat / len / cosLat;
+  var blendW = (getActivePC(we).inputVals['pc-width'] > 0) ? getActivePC(we).inputVals['pc-width'] / 3.28084 : ppMultiAvgM(we, 'ch_width');
+  var frame = reachCutFrame(reachPts, latlng, blendW || 15);
+  if (!frame) return null;
+  var snapped = frame.snapped, perpLat = frame.perpLat, perpLng = frame.perpLng;
 
   // Extension: use primary channel width if available, else pre-project ch_width
   var chAvgWidthM = (getActivePC(we).inputVals['pc-width'] > 0)
@@ -6661,6 +6684,7 @@ function commitCHUSplit(we, line) {
       // First boundary drawn — store both piece IDs; user may draw second in either direction
       chuPendingPoolUpId   = newUnits[0].id;
       chuPendingPoolDownId = newUnits[1].id;
+      chuPoolCut1 = sharedCutPts(newUnits[0].pts, newUnits[1].pts);
       chuPoolPhase = 2;
       // Stay in drawing mode for second boundary
       chuDrawing = true; chuDrawPts = [];
@@ -6669,16 +6693,14 @@ function commitCHUSplit(we, line) {
       renderCHUUnits(we); wizardRefreshIfActive();
       return;
     } else if (chuPoolPhase === 2) {
-      // Second boundary splits one of the two candidates.
-      // The pool is the piece between the two split lines:
-      //   • if the downstream candidate was split → pool = upstream piece of that split (newUnits[0])
-      //   • if the upstream candidate was split   → pool = downstream piece of that split (newUnits[1])
-      if (splitUnitId === chuPendingPoolDownId) {
-        newUnits[0].type = 'pool';
-      } else if (splitUnitId === chuPendingPoolUpId) {
-        newUnits[1].type = 'pool';
-      }
-      chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null;
+      // Second boundary splits one of the two candidates. The pool is the piece
+      // between the two split lines: the one still touching the first cut.
+      var dPool = (splitUnitId === chuPendingPoolDownId || splitUnitId === chuPendingPoolUpId)
+        ? poolPieceAfterSecondCut(newUnits, chuPoolCut1) : null;
+      if (dPool) dPool.type = 'pool';
+      else if (splitUnitId === chuPendingPoolDownId) newUnits[0].type = 'pool';
+      else if (splitUnitId === chuPendingPoolUpId) newUnits[1].type = 'pool';
+      chuPoolMode = false; chuPoolPhase = 0; chuPendingPoolUpId = null; chuPendingPoolDownId = null; chuPoolCut1 = null;
     }
   }
   renderCHUUnits(we);
