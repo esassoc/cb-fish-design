@@ -472,6 +472,11 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
 #map .leaflet-interactive { cursor: inherit; }
 #map .leaflet-interactive.msow-edit-handle { cursor: pointer; }
 .drawing #map .leaflet-interactive.msow-edit-handle { cursor: inherit; }
+/* Hover tooltips on other shapes ("Area of restored channel — Primary channel 2")
+   popped up while drawing or placing something unrelated, e.g. a width line passing
+   over another reach's channel area. None is needed mid-draw (the map hint says what
+   to click), so they're hidden until the draw ends. */
+.drawing #map .leaflet-tooltip { display: none; }
 
 /* While actively drawing OR repositioning the reference image, dim everything but the
    map itself (toolbar, breadcrumb, stepper, step panel) as a visual cue to finish that
