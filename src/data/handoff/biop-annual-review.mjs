@@ -1,5 +1,5 @@
 // Handoff spec for /biop-annual-review (registry slug biop-annual-review): the
-// review dashboard, home of the BiOp annual review prototype — five pages
+// review dashboard, home of the BiOp annual review prototype — six pages
 // under /biop-annual-review that move the yearly BiOp annual report review
 // out of the CRS habitat reports export (Report.mvc/TributaryHabitatAccomplishments)
 // and into CBFish. Consumed only by the hub handoff CLI at build time.
@@ -30,11 +30,12 @@ export default {
       nearbyDecision: ['Not reviewed', 'Fix worksite order', 'Count it (coordinator exception)', 'Does not count'],
     },
     notes: [
-      'Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).',
+      'Screens: /biop-annual-review (dashboard), /metrics (MPG rollup + editable grid), /map (every WSE at its first worksite, coloured by review state, over the BiOp population boundaries; confirm or flag a WSE, decide nearby work), /nearby (work just outside a population), /measures (chart against the 2026–2030 targets), /noaa-report (readiness, generate, download).',
       'Each annual report is named for the year it goes to NOAA (the 2027 report, due February 15, 2027) and carries two submissions: a draft of the fiscal year just ended (FY2026) and the final of the year before (FY2025), which replaces the draft NOAA got a year earlier.',
       'Taxonomy is real (ESU, MPG, population names, limiting factors, APR measure and metric type IDs, the 2026–2030 targets read from prod’s CRS habitat report measures chart). People, organizations, contract and project numbers, WSE titles, coordinates and every WSE-level value are invented, from a seeded RNG.',
       'In the real FY2026 export the contract HAL is blank on most rows (58 of 746); scoping by it only works once contracts are assigned, which is why the coordinator can assign one in the grid.',
       'The real report places a WSE in a population by its FIRST worksite only. Nearby work is the set of WSEs whose first worksite falls outside but within 15 km of a boundary.',
+      'Population boundaries on the map are real: CBFish GeoServer TaurusGeoWorkspace:pop where IsAprRelevant (dbo.vMapPopulation), one shape per MPG, simplified by scripts/build-biop-population-shapes.mjs. The invented worksites are placed inside them, and nearby work just outside, at the distance each reports.',
       'The HAL lens ("Reviewing as") is prototype-only and stands in for whoever signs in.',
     ],
   },

@@ -1,0 +1,65 @@
+---
+// /biop-annual-review/map — the review on a map, for HALs and the BiOp
+// coordinator. Every WSE in the report at its first worksite, coloured by where
+// its review stands, inside schematic population outlines, with nearby work
+// drawn just outside them. A WSE is confirmed or flagged for follow-up from
+// the map; cell-level corrections stay in the review grid, one link away.
+// Scoped by the HAL lens and the report switch.
+// Thin assembler: chrome from cbf-* shared components, content from sections.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CbfPublicNav from '../../components/shared/cbf-public-nav.astro';
+import CbfAppPanel from '../../components/shared/cbf-app-panel.astro';
+import CbfPageHeading from '../../components/shared/cbf-page-heading.astro';
+import CbfReportTabs from '../../components/shared/cbf-report-tabs.astro';
+import CbfBiopReviewControls from '../../components/biop-annual-review/cbf-biop-review-controls.astro';
+import CbfBiopReportSwitch from '../../components/biop-annual-review/cbf-biop-report-switch.astro';
+import CbfBiopReviewMap from '../../components/biop-annual-review/cbf-biop-review-map.astro';
+import CbfBiopBadgeTemplates from '../../components/biop-annual-review/cbf-biop-badge-templates.astro';
+import { biopReportingTabs, biopRelatedItems } from '../../components/shared/biop-reporting-tabs';
+import EsaContainer from '@esa/ecology/esa-container.astro';
+import { withBase } from '../../lib/base';
+import { REPORT_YEAR } from '../../data/biop-annual-review.mjs';
+
+const homeIcon =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>';
+const crumbs = [
+  { label: 'Home', href: withBase('/home'), icon: homeIcon },
+  { label: 'Reporting' },
+  { label: 'BiOp reporting', href: withBase('/biop-reporting') },
+  { label: `${REPORT_YEAR} annual report`, href: withBase('/biop-annual-review') },
+  { label: 'Review map' },
+];
+---
+<!-- manifest:
+  layout: esa-container > cbf-app-panel
+  sections:
+    - top nav            -> cbf-public-nav
+    - page frame         -> esa-container
+    - page heading       -> cbf-page-heading
+    - sub-nav tabs       -> cbf-report-tabs
+    - prototype controls -> cbf-biop-review-controls
+    - report switch      -> cbf-biop-report-switch
+    - review map         -> cbf-biop-review-map
+    - badge templates    -> cbf-biop-badge-templates
+-->
+<BaseLayout title={`Review map — ${REPORT_YEAR} annual report — Columbia Basin Fish & Wildlife Program`}>
+  <CbfPublicNav />
+
+  <main class="cbf-page">
+    <EsaContainer maxWidth="1920px">
+      <CbfAppPanel crumbs={crumbs}>
+        <CbfPageHeading title={`${REPORT_YEAR} annual report: review map`} />
+        <CbfReportTabs tabs={biopReportingTabs('review-map')} related={biopRelatedItems} ariaLabel="BiOp reporting sections" />
+        <CbfBiopReviewControls />
+        <CbfBiopReportSwitch />
+        <CbfBiopReviewMap />
+        <CbfBiopBadgeTemplates />
+      </CbfAppPanel>
+    </EsaContainer>
+  </main>
+</BaseLayout>
+
+<style>
+  /* page-level outer rhythm only — every section is a component (manifest above) */
+  .cbf-page { padding-block: var(--spacing-600) var(--spacing-800); }
+</style>

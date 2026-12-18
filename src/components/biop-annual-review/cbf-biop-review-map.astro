@@ -1,0 +1,669 @@
+---
+// cbf-biop-review-map — the review on a map, for HALs and the BiOp coordinator.
+//
+// The grid answers "which values are wrong"; the map answers "where": which
+// populations a HAL's open work sits in, where flagged WSEs cluster, and how
+// far the nearby WSEs are from the population they nearly count toward. Every
+// WSE in the report being reviewed is one point at its first worksite (the
+// point the report uses to place it), coloured by where its review stands:
+//   - Needs attention — a metric trips a check (missing actual, far from
+//     planned, outside expected range, changed since draft) and nobody has
+//     confirmed or corrected it;
+//   - Needs follow-up — a reviewer is chasing a metric with the COR;
+//   - Not reviewed    — clean, but not confirmed yet;
+//   - Confirmed       — every metric confirmed (or corrected).
+// Nearby work (draft year only) is drawn hollow and dashed, outside the
+// BiOp population boundaries, with a line to the nearest edge.
+// The boundaries are CBFish's own (GeoServer TaurusGeoWorkspace:pop, the
+// populations the annual report covers), simplified; worksites are invented
+// but placed inside them, so what the map shows agrees with what counts.
+//
+// Selecting a point opens it in the side panel: its metrics with their checks
+// and status, confirm / needs follow-up for the whole WSE, and a link to each
+// metric in the review grid (?row=). A nearby WSE gets its decision instead,
+// the same one the nearby work grid records. Nothing selected, the panel lists
+// what needs attention in the current view, so the map is usable by keyboard.
+//
+// Filters: the view chips (by review state), measure, MPG (zooms to its
+// populations), and whether to show nearby work. Scoped by the HAL lens and
+// the report switch like every other review page; changes are the shared
+// review state (lib/biop-review), so the grid and dashboard move with them.
+//
+// URL: ?wse=<id> opens on one WSE; ?mpg=<key> on an MPG.
+//
+// bcn-lego-checked: ecology has no map lego (catalog checked: nothing
+// geographic), and Beacon is not cloned on this machine; the spoke's only map
+// (map-sow) is a page-level Leaflet script, not a reusable component. So the
+// map is Leaflet 1.9.4 from the same CDN map-sow uses, and this component is
+// the reusable home of the review map. Everything around it is legos: filters
+// are esa-chip-group / esa-select / esa-switch-toggle, actions esa-button,
+// the empty panel esa-empty-state, badges cloned esa-badge
+// (cbf-biop-badge-templates), the decision esa-select. The only bespoke
+// marks are the legend swatches, which have to match the map's own markers.
+import '@esa/tokens/layouts.css';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
+import { MEASURES, MPGS } from '../../data/biop-annual-review.mjs';
+
+const measureOptions = [{ value: 'all', label: 'All measures' }, ...MEASURES.map((m) => ({ value: String(m.id), label: m.name }))];
+const mpgOptions = [{ value: 'all', label: 'All MPGs' }, ...MPGS.map((m) => ({ value: m.key, label: m.short }))];
+const legend = [
+  { kind: 'attention', label: 'Needs attention' },
+  { kind: 'follow-up', label: 'Needs follow-up' },
+  { kind: 'unreviewed', label: 'Not reviewed' },
+  { kind: 'confirmed', label: 'Confirmed' },
+  { kind: 'nearby', label: 'Nearby work, not counted' },
+  { kind: 'area', label: 'BiOp population' },
+];
+---
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<section class="cbf-biop-map stack" data-gap="md" data-biop-map>
+  <div class="repel cbf-biop-map__toolbar">
+    <esa-chip-group size="sm" label="Show" data-map-view></esa-chip-group>
+    <div class="cluster cbf-biop-map__filters" data-gap="md">
+      <esa-select size="sm" class="cbf-biop-map__select" label="Measure" data-map-measure options={JSON.stringify(measureOptions)}></esa-select>
+      <esa-select size="sm" class="cbf-biop-map__select" label="MPG" data-map-mpg options={JSON.stringify(mpgOptions)}></esa-select>
+      <esa-switch-toggle size="sm" label="Nearby work" checked data-map-nearby-toggle></esa-switch-toggle>
+    </div>
+  </div>
+
+  <div class="sidebar cbf-biop-map__body" data-side="end">
+    <aside class="cbf-biop-map__panel" aria-label="Selected worksite" data-map-panel>
+      <!-- Nothing selected: what is in view, and what needs attention in it. -->
+      <div class="stack" data-gap="md" data-map-overview>
+        <div class="stack" data-gap="2xs">
+          <h2 class="typography-heading-md cbf-biop-map__flush">In this view</h2>
+          <p class="typography-body-sm cbf-biop-map__muted cbf-biop-map__flush" data-map-summary></p>
+        </div>
+        <div class="stack" data-gap="xs">
+          <h3 class="typography-heading-sm cbf-biop-map__flush" data-map-queue-title>To look at</h3>
+          <ul class="cbf-biop-map__list stack" data-gap="2xs" data-map-queue></ul>
+          <div data-map-queue-empty hidden>
+            <EsaEmptyState size="sm" title="Nothing to look at here" description="Every WSE in this view is confirmed, corrected or clean. Pick another view or MPG to keep going." />
+          </div>
+        </div>
+        <p class="typography-meta cbf-biop-map__muted cbf-biop-map__flush">Select a point on the map to review its WSE.</p>
+      </div>
+
+      <!-- A WSE in the report. -->
+      <div class="stack" data-gap="md" data-map-wse hidden>
+        <div class="repel cbf-biop-map__head">
+          <div class="stack" data-gap="3xs">
+            <span class="typography-meta cbf-biop-map__muted" data-wse-eyebrow></span>
+            <h2 class="typography-heading-sm cbf-biop-map__flush" data-wse-title></h2>
+          </div>
+          <EsaButton variant="chrome" iconOnly icon="x" label="Close" size="sm" data-map-close />
+        </div>
+        <dl class="cbf-biop-map__facts" data-wse-facts></dl>
+        <div class="stack" data-gap="xs">
+          <h3 class="typography-heading-sm cbf-biop-map__flush">Metrics</h3>
+          <ul class="cbf-biop-map__list stack" data-gap="sm" data-wse-metrics></ul>
+        </div>
+        <div class="cluster" data-gap="xs">
+          <EsaButton size="sm" variant="primary" icon="check" data-map-confirm>Confirm</EsaButton>
+          <EsaButton size="sm" variant="secondary" appearance="outline" data-map-followup>Needs follow-up</EsaButton>
+        </div>
+      </div>
+
+      <!-- A nearby WSE, outside every population. -->
+      <div class="stack" data-gap="md" data-map-nearby hidden>
+        <div class="repel cbf-biop-map__head">
+          <div class="stack" data-gap="3xs">
+            <span class="typography-meta cbf-biop-map__muted" data-nearby-eyebrow></span>
+            <h2 class="typography-heading-sm cbf-biop-map__flush" data-nearby-title></h2>
+          </div>
+          <EsaButton variant="chrome" iconOnly icon="x" label="Close" size="sm" data-map-close />
+        </div>
+        <p class="typography-body-sm cbf-biop-map__flush" data-nearby-why></p>
+        <dl class="cbf-biop-map__facts" data-nearby-facts></dl>
+        <esa-select size="sm" label="Decision" data-nearby-decision></esa-select>
+        <EsaButton size="sm" variant="secondary" appearance="outline" iconRight="arrow-right" href="#" data-nearby-link>Open in nearby work</EsaButton>
+      </div>
+    </aside>
+
+    <div class="cbf-biop-map__stage">
+      <div class="cbf-biop-map__canvas" role="application" aria-label="Map of WSEs in the review. Select a point to review it, or use the list beside the map." data-map-canvas></div>
+      <div class="cbf-biop-map__legend stack" data-gap="2xs" role="group" aria-label="Map legend">
+        {legend.map((l) => (
+          <div class="cluster cbf-biop-map__legend-item" data-gap="xs">
+            <span class="cbf-biop-map__swatch" data-kind={l.kind} aria-hidden="true"></span>
+            <span class="typography-body-sm">{l.label}</span>
+            {l.kind !== 'area' && <span class="typography-meta cbf-biop-map__muted" data-legend-count={l.kind}></span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Marker colours, read by the script too, so the legend and the map can't drift. */
+  .cbf-biop-map {
+    --cbf-biop-map-attention: var(--color-content-utility-danger, #b42318);
+    --cbf-biop-map-follow-up: var(--color-content-utility-warning, #b54708);
+    --cbf-biop-map-unreviewed: var(--color-content-default-secondary, #667085);
+    --cbf-biop-map-confirmed: var(--color-content-utility-success, #067647);
+    --cbf-biop-map-nearby: var(--color-content-brand, #1d5f8c);
+    --cbf-biop-map-area: var(--color-content-brand, #1d5f8c);
+    --cbf-biop-map-height: min(72vh, 720px);
+  }
+  .cbf-biop-map__toolbar {
+    --align: flex-end;
+    row-gap: var(--spacing-300);
+  }
+  .cbf-biop-map__filters {
+    --align: flex-end;
+  }
+  .cbf-biop-map__select {
+    min-width: 15rem;
+  }
+  .cbf-biop-map__body {
+    --sidebar-width: 24rem;
+    --sidebar-content-min: 55%;
+  }
+  .cbf-biop-map__flush {
+    margin: 0;
+  }
+  .cbf-biop-map__muted {
+    color: var(--color-content-default-secondary);
+  }
+
+  /* --- panel ------------------------------------------------------------- */
+  .cbf-biop-map__panel {
+    max-height: var(--cbf-biop-map-height);
+    overflow-y: auto;
+    padding: var(--spacing-400);
+    border: 1px solid var(--color-border-default-tertiary, #e4e7ec);
+    border-radius: var(--radius-200, 8px);
+    background: var(--color-background-default-primary, #fff);
+  }
+  .cbf-biop-map__panel [hidden] {
+    display: none;
+  }
+  .cbf-biop-map__head {
+    --align: flex-start;
+    flex-wrap: nowrap;
+  }
+  .cbf-biop-map__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .cbf-biop-map__list :global(a) {
+    color: var(--color-content-brand);
+  }
+  .cbf-biop-map__list :global(.cbf-biop-map__metric) {
+    padding-block-end: var(--spacing-300);
+    border-block-end: 1px solid var(--color-border-default-tertiary, #e4e7ec);
+  }
+  .cbf-biop-map__list :global(.cbf-biop-map__metric:last-child) {
+    border-block-end: 0;
+    padding-block-end: 0;
+  }
+  .cbf-biop-map__list :global(.cbf-biop-map__queue-item) {
+    --gap: var(--spacing-200);
+    --align: baseline;
+    flex-wrap: nowrap;
+  }
+  .cbf-biop-map__facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--spacing-100) var(--spacing-300);
+    margin: 0;
+  }
+  .cbf-biop-map__facts :global(dt) {
+    color: var(--color-content-default-secondary);
+  }
+  .cbf-biop-map__facts :global(dd) {
+    margin: 0;
+  }
+
+  /* --- map ----------------------------------------------------------------- */
+  .cbf-biop-map__stage {
+    position: relative;
+  }
+  .cbf-biop-map__canvas {
+    height: var(--cbf-biop-map-height);
+    min-height: 420px;
+    border-radius: var(--radius-200, 8px);
+    border: 1px solid var(--color-border-default-tertiary, #e4e7ec);
+    z-index: 0;
+  }
+  .cbf-biop-map__legend {
+    position: absolute;
+    inset-block-end: var(--spacing-400);
+    inset-inline-start: var(--spacing-400);
+    z-index: 500;
+    padding: var(--spacing-300);
+    border-radius: var(--radius-200, 8px);
+    background: color-mix(in srgb, var(--color-background-default-primary, #fff) 92%, transparent);
+    box-shadow: var(--shadow-200, 0 1px 3px rgb(16 24 40 / 0.15));
+  }
+  .cbf-biop-map__legend-item {
+    --align: center;
+  }
+  .cbf-biop-map__swatch {
+    inline-size: 12px;
+    block-size: 12px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+  }
+  .cbf-biop-map__swatch[data-kind='attention'] { background: var(--cbf-biop-map-attention); }
+  .cbf-biop-map__swatch[data-kind='follow-up'] { background: var(--cbf-biop-map-follow-up); }
+  .cbf-biop-map__swatch[data-kind='unreviewed'] { background: var(--cbf-biop-map-unreviewed); }
+  .cbf-biop-map__swatch[data-kind='confirmed'] { background: var(--cbf-biop-map-confirmed); }
+  .cbf-biop-map__swatch[data-kind='nearby'] {
+    background: transparent;
+    border: 2px dashed var(--cbf-biop-map-nearby);
+    box-shadow: none;
+  }
+  .cbf-biop-map__swatch[data-kind='area'] {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--cbf-biop-map-area) 12%, transparent);
+    border: 1px solid var(--cbf-biop-map-area);
+    box-shadow: none;
+  }
+</style>
+
+<script>
+  import '@esa/ecology/esa-chip-group';
+  import '@esa/ecology/esa-select';
+  import '@esa/ecology/esa-switch-toggle';
+  import { reviewRows, loadState, updateState, onReviewChange, currentLens, currentFy, actingAs, toast, type ReviewRow } from '../../lib/biop-review';
+  import { NEARBY_WORK, NEARBY_DISPOSITIONS, REVIEW_FY, STATUS_LABELS, measureById, mpgByKey, contractByKey, halName } from '../../data/biop-annual-review.mjs';
+  import { POPULATION_SHAPES, nearestEdgeOf, type LatLng } from './biop-map-geo';
+  import { fmtMeasure, flagCell, statusCell, setButtonDisabled } from './biop-grid';
+  import { withBase } from '../../lib/base';
+
+  type Kind = 'attention' | 'follow-up' | 'unreviewed' | 'confirmed';
+  interface Wse { wseId: number; rows: ReviewRow[]; kind: Kind; lat: number; lon: number }
+  type Nearby = (typeof NEARBY_WORK)[number] & { decision: string; hal: string | null };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const L = (window as any).L;
+  const root = document.querySelector<HTMLElement>('[data-biop-map]');
+
+  if (root && L) {
+    const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+    const params = new URL(location.href).searchParams;
+    const color = (k: string) => getComputedStyle(root).getPropertyValue(`--cbf-biop-map-${k}`).trim() || '#667085';
+    const KIND_LABEL: Record<Kind, string> = { attention: 'Needs attention', 'follow-up': 'Needs follow-up', unreviewed: 'Not reviewed', confirmed: 'Confirmed' };
+    const VIEWS = [
+      { value: 'all', label: 'All' },
+      { value: 'open', label: 'Still to review' },
+      { value: 'attention', label: 'Needs attention' },
+      { value: 'follow-up', label: 'Needs follow-up' },
+      { value: 'unreviewed', label: 'Not reviewed' },
+      { value: 'confirmed', label: 'Confirmed' },
+    ];
+
+    // --- filter state ----------------------------------------------------------
+    let view = VIEWS.some((v) => v.value === params.get('view')) ? (params.get('view') as string) : 'all';
+    let measure = 'all';
+    let mpg = mpgByKey(params.get('mpg') ?? '') ? (params.get('mpg') as string) : 'all';
+    let showNearby = true;
+    let selected: { type: 'wse'; id: number } | { type: 'nearby'; id: string } | null = params.get('wse') ? { type: 'wse', id: Number(params.get('wse')) } : null;
+
+    // --- map ---------------------------------------------------------------------
+    const map = L.map($('[data-map-canvas]'), { center: [46, -116.5], zoom: 7, zoomSnap: 0.5 });
+    const bases = {
+      'Light gray': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors' }),
+      Topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles © Esri' }),
+      Satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics' }),
+    };
+    const streams = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16, opacity: 0.7, attribution: '© USGS NHD' });
+    bases['Light gray'].addTo(map);
+    streams.addTo(map);
+    L.control.layers(bases, { 'NHD streams': streams }, { position: 'topright' }).addTo(map);
+
+    const areaLayer = L.layerGroup().addTo(map);
+    const linkLayer = L.layerGroup().addTo(map);
+    const pointLayer = L.layerGroup().addTo(map);
+    const haloLayer = L.layerGroup().addTo(map);
+
+    // --- data --------------------------------------------------------------------
+    const kindOf = (rows: ReviewRow[]): Kind => {
+      if (rows.some((r) => r.flags.length > 0 && r.status === 'unreviewed' && !r.edited)) return 'attention';
+      if (rows.some((r) => r.status === 'follow-up')) return 'follow-up';
+      if (rows.some((r) => r.status !== 'confirmed')) return 'unreviewed';
+      return 'confirmed';
+    };
+    const viewPasses = (k: Kind) => view === 'all' || (view === 'open' ? k !== 'confirmed' : k === view);
+
+    let wses: Wse[] = [];
+    let nearby: Nearby[] = [];
+    const collect = () => {
+      const state = loadState();
+      const rows = reviewRows(state, currentLens()).filter((r) => (measure === 'all' || String(r.measureId) === measure) && (mpg === 'all' || r.mpgs.includes(mpg)));
+      const by = new Map<number, ReviewRow[]>();
+      for (const r of rows) by.set(r.wseId, [...(by.get(r.wseId) ?? []), r]);
+      wses = [...by.values()].map((rs) => ({ wseId: rs[0].wseId, rows: rs, kind: kindOf(rs), lat: rs[0].lat, lon: rs[0].lon }));
+
+      const lens = currentLens();
+      nearby = currentFy() !== REVIEW_FY ? [] : NEARBY_WORK.map((n) => {
+        const c = contractByKey(n.contract);
+        const hal = n.contract in state.hal ? state.hal[n.contract] : c.hal;
+        return { ...n, decision: state.nearby[n.id] ?? 'open', hal };
+      }).filter((n) => (lens === 'all' || n.hal === lens)
+        && (measure === 'all' || n.metrics.some((m) => String(m.measureId) === measure))
+        && (mpg === 'all' || n.mpgs.includes(mpg)));
+    };
+
+    // --- drawing -------------------------------------------------------------------
+    const drawAreas = () => {
+      areaLayer.clearLayers();
+      const areaColor = color('area');
+      // Chinook and steelhead each have a shape per river, so most rivers are
+      // drawn twice, near enough on top of each other; the fill stays light.
+      for (const a of POPULATION_SHAPES) {
+        const inMpg = mpg === 'all' || a.mpg === mpg;
+        L.polygon(a.rings, {
+          color: areaColor, weight: inMpg ? 1.5 : 1, opacity: inMpg ? 0.8 : 0.25,
+          fillColor: areaColor, fillOpacity: inMpg ? 0.05 : 0.015, interactive: true, bubblingMouseEvents: true,
+        })
+          .bindTooltip(`<strong>${a.population}</strong><br>${mpgByKey(a.mpg).short}`, { sticky: true, opacity: 0.95 })
+          .addTo(areaLayer);
+      }
+    };
+
+    const nearbyStyle = (n: Nearby) => {
+      const c = color(n.decision === 'exclude' ? 'unreviewed' : 'nearby');
+      return { radius: 7, color: c, weight: 2.5, dashArray: '3 3', fillColor: c, fillOpacity: n.decision === 'include' ? 0.85 : n.decision === 'move-site' ? 0.35 : 0.08 };
+    };
+
+    const drawPoints = () => {
+      pointLayer.clearLayers();
+      linkLayer.clearLayers();
+      // Confirmed underneath, needs attention on top.
+      const order: Kind[] = ['confirmed', 'unreviewed', 'follow-up', 'attention'];
+      const shown = wses.filter((w) => viewPasses(w.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+      for (const w of shown) {
+        const c = color(w.kind);
+        L.circleMarker([w.lat, w.lon], { radius: 6.5, color: '#fff', weight: 1.5, fillColor: c, fillOpacity: 0.95 })
+          .bindTooltip(`<strong>WSE ${w.wseId}</strong> — ${KIND_LABEL[w.kind]}<br>${escapeHtml(w.rows[0].wseTitle)}`, { direction: 'top', offset: [0, -6] })
+          .on('click', () => select({ type: 'wse', id: w.wseId }))
+          .addTo(pointLayer);
+      }
+      if (showNearby) {
+        for (const n of nearby) {
+          L.polyline([[n.lat, n.lon], nearestEdgeOf(n.nearestPopulation, [n.lat, n.lon])], { color: color('nearby'), weight: 1.5, dashArray: '2 4', opacity: 0.9, interactive: false }).addTo(linkLayer);
+          L.circleMarker([n.lat, n.lon], nearbyStyle(n))
+            .bindTooltip(`<strong>WSE ${n.wseId}</strong> — nearby work, ${n.distanceKm} km outside ${escapeHtml(n.nearestPopulation)}<br>${escapeHtml(n.wseTitle)}`, { direction: 'top', offset: [0, -6] })
+            .on('click', () => select({ type: 'nearby', id: n.id }))
+            .addTo(pointLayer);
+        }
+      }
+      // Legend counts follow the view's other filters, not the state chips.
+      const counts: Record<string, number> = { attention: 0, 'follow-up': 0, unreviewed: 0, confirmed: 0 };
+      for (const w of wses) counts[w.kind] += 1;
+      counts.nearby = nearby.filter((n) => n.decision !== 'exclude' && n.decision !== 'include').length;
+      root.querySelectorAll<HTMLElement>('[data-legend-count]').forEach((el) => { el.textContent = String(counts[el.dataset.legendCount as string] ?? 0); });
+      drawHalo();
+    };
+
+    const drawHalo = () => {
+      haloLayer.clearLayers();
+      const at = selectedPoint();
+      if (at) L.circleMarker(at, { radius: 12, color: color('area'), weight: 3, fill: false, interactive: false }).addTo(haloLayer);
+    };
+
+    const selectedPoint = (): LatLng | null => {
+      if (!selected) return null;
+      if (selected.type === 'wse') {
+        const w = wses.find((x) => x.wseId === (selected as { id: number }).id);
+        return w ? [w.lat, w.lon] : null;
+      }
+      const n = nearby.find((x) => x.id === (selected as { id: string }).id);
+      return n ? [n.lat, n.lon] : null;
+    };
+
+    const fitToView = () => {
+      const pts: LatLng[] = [...wses.map((w) => [w.lat, w.lon] as LatLng), ...(showNearby ? nearby.map((n) => [n.lat, n.lon] as LatLng) : [])];
+      if (mpg !== 'all') for (const a of POPULATION_SHAPES.filter((x) => x.mpg === mpg)) pts.push(...(a.rings.flat() as LatLng[]));
+      if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 10 });
+    };
+
+    // --- panel -----------------------------------------------------------------------
+    const overview = $('[data-map-overview]');
+    const wsePanel = $('[data-map-wse]');
+    const nearbyPanel = $('[data-map-nearby]');
+    const confirmBtn = $('[data-map-confirm]');
+    const followBtn = $('[data-map-followup]');
+    const decision = $<HTMLElement & { options: unknown[]; value: string }>('[data-nearby-decision]');
+    const nearbyLink = $<HTMLAnchorElement>('[data-nearby-link]');
+
+    function escapeHtml(s: string): string {
+      return s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
+    }
+    const facts = (host: HTMLElement, pairs: [string, string][]) => {
+      host.replaceChildren(...pairs.flatMap(([k, v]) => {
+        const dt = Object.assign(document.createElement('dt'), { className: 'typography-body-sm', textContent: k });
+        const dd = Object.assign(document.createElement('dd'), { className: 'typography-body-sm', textContent: v });
+        return [dt, dd];
+      }));
+    };
+    const mpgNames = (keys: string[]) => keys.map((k) => mpgByKey(k).short).join('; ');
+    const setLabel = (btn: HTMLElement, text: string) => {
+      const label = btn.querySelector('.esa-button__label') ?? btn;
+      label.textContent = text;
+    };
+
+    const renderOverview = () => {
+      const shown = wses.filter((w) => viewPasses(w.kind));
+      const open = wses.filter((w) => w.kind !== 'confirmed').length;
+      const lensName = currentLens() === 'all' ? 'every contract' : `${halName(currentLens())}'s contracts`;
+      $('[data-map-summary]').textContent =
+        `${shown.length} of ${wses.length} WSE${wses.length === 1 ? '' : 's'} shown, ${lensName}. ${open} still to review` +
+        (nearby.length ? `; ${nearby.filter((n) => n.decision === 'open').length} nearby WSE${nearby.length === 1 ? '' : 's'} undecided.` : '.');
+
+      // The queue: needs attention first, then follow-up, then nearby still open.
+      const queue = wses.filter((w) => w.kind === 'attention' || w.kind === 'follow-up').sort((a, b) => (a.kind === b.kind ? b.rows.length - a.rows.length : a.kind === 'attention' ? -1 : 1));
+      const openNearby = showNearby ? nearby.filter((n) => n.decision === 'open') : [];
+      const list = $('[data-map-queue]');
+      const max = 12;
+      const items: HTMLElement[] = [];
+      for (const w of queue.slice(0, max)) {
+        const li = document.createElement('li');
+        li.className = 'cluster cbf-biop-map__queue-item';
+        const a = Object.assign(document.createElement('a'), { href: `?wse=${w.wseId}`, className: 'typography-body-sm', textContent: `WSE ${w.wseId}: ${w.rows[0].population}` });
+        a.addEventListener('click', (e) => { e.preventDefault(); select({ type: 'wse', id: w.wseId }, true); });
+        li.append(a, flagCell([...new Set(w.rows.flatMap((r) => r.flags))]), ...(w.kind === 'follow-up' ? [statusCell('follow-up')] : []));
+        items.push(li);
+      }
+      for (const n of openNearby.slice(0, Math.max(0, max - items.length))) {
+        const li = document.createElement('li');
+        li.className = 'cluster cbf-biop-map__queue-item';
+        const a = Object.assign(document.createElement('a'), { href: '#', className: 'typography-body-sm', textContent: `WSE ${n.wseId}: near ${n.nearestPopulation}` });
+        a.addEventListener('click', (e) => { e.preventDefault(); select({ type: 'nearby', id: n.id }, true); });
+        const note = Object.assign(document.createElement('span'), { className: 'typography-meta cbf-biop-map__muted', textContent: `${n.distanceKm} km outside` });
+        li.append(a, note);
+        items.push(li);
+      }
+      const total = queue.length + openNearby.length;
+      if (total > items.length) {
+        const li = document.createElement('li');
+        const a = Object.assign(document.createElement('a'), {
+          href: withBase(`/biop-annual-review/metrics?view=attention${mpg !== 'all' ? `&mpg=${mpg}` : ''}`),
+          className: 'typography-body-sm', textContent: `${total - items.length} more in the review grid`,
+        });
+        li.append(a);
+        items.push(li);
+      }
+      list.replaceChildren(...items);
+      $('[data-map-queue-title]').textContent = `To look at (${total})`;
+      $('[data-map-queue-empty]').hidden = total > 0;
+      list.hidden = total === 0;
+    };
+
+    const renderWse = (w: Wse) => {
+      const r0 = w.rows[0];
+      $('[data-wse-eyebrow]').textContent = `WSE ${w.wseId} · ${KIND_LABEL[w.kind]}`;
+      $('[data-wse-title]').textContent = r0.wseTitle;
+      facts($('[data-wse-facts]'), [
+        ['Contract', `${r0.contractNumber} — ${r0.org}`],
+        ['Population', r0.population],
+        ['Counts toward', mpgNames(r0.mpgs)],
+        ['Contract HAL', r0.hal ? halName(r0.hal) : 'No HAL'],
+        ['COR', r0.cor],
+        ['Completed', r0.completed],
+      ]);
+      const list = $('[data-wse-metrics]');
+      list.replaceChildren(...w.rows.map((r) => {
+        const m = measureById(r.measureId);
+        const li = document.createElement('li');
+        li.className = 'cbf-biop-map__metric stack';
+        li.dataset.gap = '2xs';
+        const top = document.createElement('div');
+        top.className = 'repel';
+        top.append(Object.assign(document.createElement('span'), { className: 'typography-label-sm', textContent: m.name }), statusCell(r.status));
+        const vals = document.createElement('div');
+        vals.className = 'repel';
+        const actual = r.actual === null ? 'blank' : fmtMeasure(r.actual, r.measureId);
+        vals.append(Object.assign(document.createElement('span'), { className: 'typography-body-sm', textContent: `Planned ${fmtMeasure(r.planned, r.measureId)} · actual ${actual} ${m.short}` }));
+        if (r.flags.length || r.edited) vals.append(flagCell(r.flags, r.edited));
+        const parts: HTMLElement[] = [top, vals];
+        if (r.note) parts.push(Object.assign(document.createElement('span'), { className: 'typography-meta cbf-biop-map__muted', textContent: `Note: ${r.note}` }));
+        const link = Object.assign(document.createElement('a'), { href: withBase(`/biop-annual-review/metrics?row=${encodeURIComponent(r.id)}`), className: 'typography-body-sm', textContent: 'Open in review grid' });
+        parts.push(link);
+        li.append(...parts);
+        return li;
+      }));
+      const toConfirm = w.rows.filter((r) => r.status !== 'confirmed').length;
+      setLabel(confirmBtn, toConfirm ? `Confirm ${toConfirm} metric${toConfirm === 1 ? '' : 's'}` : 'All confirmed');
+      setButtonDisabled(confirmBtn, toConfirm === 0);
+      setButtonDisabled(followBtn, w.rows.filter((r) => r.status !== 'confirmed').every((r) => r.status === 'follow-up'));
+    };
+
+    const renderNearby = (n: Nearby) => {
+      $('[data-nearby-eyebrow]').textContent = `WSE ${n.wseId} · Nearby work`;
+      $('[data-nearby-title]').textContent = n.wseTitle;
+      $('[data-nearby-why]').textContent = `Not counted: its first worksite is ${n.distanceKm} km outside ${n.nearestPopulation} — ${n.why}.`;
+      const c = contractByKey(n.contract);
+      facts($('[data-nearby-facts]'), [
+        ['Contract', `${c.number} — ${c.org}`],
+        ['Would count toward', mpgNames(n.mpgs)],
+        ['Worksites inside', `${n.insideSites} of ${n.totalSites}`],
+        ['Would add', n.metrics.filter((m) => !measureById(m.measureId).cumulative).map((m) => `${fmtMeasure(m.actual, m.measureId)} ${measureById(m.measureId).short}`).join('; ')],
+        ['Contract HAL', n.hal ? halName(n.hal) : 'No HAL'],
+      ]);
+      // Only the coordinator can count a WSE by exception.
+      decision.options = NEARBY_DISPOSITIONS.filter((d) => d.key !== 'include' || currentLens() === 'all' || n.decision === 'include').map((d) => ({ value: d.key, label: d.label }));
+      decision.value = n.decision;
+      nearbyLink.href = withBase('/biop-annual-review/nearby');
+    };
+
+    const renderPanel = () => {
+      const w = selected?.type === 'wse' ? wses.find((x) => x.wseId === selected!.id) : undefined;
+      const n = selected?.type === 'nearby' && showNearby ? nearby.find((x) => x.id === selected!.id) : undefined;
+      if (selected && !w && !n) selected = null;
+      overview.hidden = !!(w || n);
+      wsePanel.hidden = !w;
+      nearbyPanel.hidden = !n;
+      if (w) renderWse(w);
+      else if (n) renderNearby(n);
+      else renderOverview();
+    };
+
+    function select(next: typeof selected, pan = false) {
+      selected = next;
+      const url = new URL(location.href);
+      if (next?.type === 'wse') url.searchParams.set('wse', String(next.id));
+      else url.searchParams.delete('wse');
+      history.replaceState(null, '', url);
+      renderPanel();
+      drawHalo();
+      const at = selectedPoint();
+      if (pan && at) map.setView(at, Math.max(map.getZoom(), 9));
+      if (next) ($(next.type === 'wse' ? '[data-wse-title]' : '[data-nearby-title]')).focus?.();
+    }
+
+    // --- actions -------------------------------------------------------------------
+    const currentWse = () => (selected?.type === 'wse' ? wses.find((x) => x.wseId === selected!.id) : undefined);
+    confirmBtn.addEventListener('click', () => {
+      const w = currentWse();
+      if (!w || confirmBtn.hasAttribute('disabled')) return;
+      const who = actingAs();
+      const todo = w.rows.filter((r) => r.status !== 'confirmed');
+      updateState((s) => { for (const r of todo) s.status[r.id] = { status: 'confirmed', by: who, note: r.note } as never; });
+      toast(`WSE ${w.wseId}: ${todo.length} metric${todo.length === 1 ? '' : 's'} confirmed.`);
+    });
+    followBtn.addEventListener('click', () => {
+      const w = currentWse();
+      if (!w || followBtn.hasAttribute('disabled')) return;
+      const who = actingAs();
+      updateState((s) => { for (const r of w.rows) if (r.status !== 'confirmed') s.status[r.id] = { status: 'follow-up', by: who, note: r.note } as never; });
+      toast(`WSE ${w.wseId} marked needs follow-up. Add what you're chasing in the review grid.`, 'info');
+    });
+    root.querySelectorAll<HTMLElement>('[data-map-close]').forEach((b) => b.addEventListener('click', () => select(null)));
+    decision.addEventListener('change', (e) => {
+      if (selected?.type !== 'nearby') return;
+      const id = selected.id;
+      const value = (e as CustomEvent).detail?.value ?? decision.value;
+      const n = nearby.find((x) => x.id === id);
+      if (!n || value === n.decision) return;
+      updateState((s) => { s.nearby[id] = value; });
+      const msg: Record<string, string> = {
+        'move-site': `WSE ${n.wseId}: the COR is asked to list an inside worksite first.`,
+        include: `WSE ${n.wseId} will count toward ${mpgNames(n.mpgs)}.`,
+        exclude: `WSE ${n.wseId} ruled out of the report.`,
+        open: `WSE ${n.wseId} back to not reviewed.`,
+      };
+      toast(msg[value] ?? 'Saved.', value === 'exclude' || value === 'open' ? 'info' : 'success');
+    });
+
+    // --- filters -----------------------------------------------------------------------
+    const chips = $<HTMLElement & { options: unknown[]; value: string }>('[data-map-view]');
+    chips.options = VIEWS;
+    chips.value = view;
+    chips.addEventListener('change', (e) => {
+      view = (e as CustomEvent).detail?.value ?? chips.value ?? 'all';
+      drawPoints();
+      renderPanel();
+    });
+    const measureSel = $<HTMLElement & { value: string }>('[data-map-measure]');
+    const mpgSel = $<HTMLElement & { value: string }>('[data-map-mpg]');
+    customElements.whenDefined('esa-select').then(() => {
+      measureSel.value = measure;
+      mpgSel.value = mpg;
+    });
+    measureSel.addEventListener('change', (e) => {
+      measure = (e as CustomEvent).detail?.value || 'all';
+      refresh();
+    });
+    mpgSel.addEventListener('change', (e) => {
+      mpg = (e as CustomEvent).detail?.value || 'all';
+      const url = new URL(location.href);
+      if (mpg === 'all') url.searchParams.delete('mpg');
+      else url.searchParams.set('mpg', mpg);
+      history.replaceState(null, '', url);
+      refresh();
+      drawAreas();
+      fitToView();
+    });
+    $('[data-map-nearby-toggle]').addEventListener('change', (e) => {
+      showNearby = !!(e as CustomEvent).detail?.checked;
+      drawPoints();
+      renderPanel();
+    });
+
+    // --- render ------------------------------------------------------------------------
+    function refresh() {
+      collect();
+      drawPoints();
+      renderPanel();
+    }
+    collect();
+    drawAreas();
+    fitToView();
+    drawPoints();
+    renderPanel();
+    if (selected) {
+      const at = selectedPoint();
+      if (at) map.setView(at, 10);
+    }
+    onReviewChange(refresh);
+  }
+</script>
