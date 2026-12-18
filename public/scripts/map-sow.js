@@ -13089,13 +13089,16 @@ function wzFPDrawRow(we, id, geo, label) {
     else if (geo === 'segment') displayVal = Math.round(d.valueM * 3.28084) + ' ft';
     else displayVal = (d.valueM * 0.000621371).toFixed(3) + ' mi';
   }
-  var h = '<div class="wz-metric-row">';
+  // Label and value on top; Draw/Redraw and Import from file below them, the same
+  // small buttons as the reach cards and lists.
+  var h = '<div class="wz-metric-row wz-draw-row">';
   h += '<span class="wz-metric-label">' + label + '</span>';
   h += '<span class="wz-metric-val' + (displayVal ? '' : ' missing') + '">' + (displayVal || 'not drawn') + '</span>';
-  h += '<button style="background:' + (displayVal ? '#f3f7fc' : '#1e5386') + ';color:' + (displayVal ? '#3d3d3d' : '#fff') + ';border:1px solid ' + (displayVal ? '#dcdcdc' : 'transparent') + ';padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;margin-left:8px" ';
-  h += 'onclick="startSOWDraw(&apos;' + id + '&apos;,&apos;' + geo + '&apos;,&apos;' + label + '&apos;)">' + (displayVal ? 'redo' : 'draw') + '</button>';
+  h += '<div class="wz-draw-row-actions">';
+  h += '<button class="pm-draw-btn' + (displayVal ? ' secondary' : '') + '" ';
+  h += 'onclick="startSOWDraw(&apos;' + id + '&apos;,&apos;' + geo + '&apos;,&apos;' + label + '&apos;)">&#128207; ' + (displayVal ? 'Redraw' : 'Draw') + '</button>';
   if (typeof gisRowImportHtml === 'function') h += gisRowImportHtml(id, geo, label);
-  h += '</div>';
+  h += '</div></div>';
   return h;
 }
 

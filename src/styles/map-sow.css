@@ -1038,3 +1038,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .wz-struct-num-badge { flex-shrink: 0; align-self: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 18px; }
 .wz-struct-totals { margin-top: 10px; }
 .wz-struct-link { font-size: 12px; }
+
+/* Import from file under a step's full-width Draw button: same small button as everywhere else. */
+.wz-import-line { margin-top: 8px; }
+/* A draw row (floodplain/riparian steps): label + value, then its Draw/Redraw and
+   Import from file on their own line so long labels don't squeeze them. */
+.wz-draw-row { flex-wrap: wrap; row-gap: 8px; }
+.wz-draw-row-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }

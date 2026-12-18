@@ -191,16 +191,15 @@ function gisLcFirst(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase(
 
 function gisTarget(key) { return GIS_TARGETS[key] || null; }
 
-// The button. 'step': full-width, under the step's Draw button. 'add': beside a
-// "+ Add …" button. 'row': the small one beside a row's draw/redo.
+// The button. Every import button looks the same (testers found the three earlier
+// sizes confusing): the panel's small outlined pm-draw-btn, "⇪ Import from file".
+// 'step': on its own line under the step's Draw button. 'add': beside a "+ Add …"
+// button. 'row': beside a row's Draw/Redraw.
 function gisImportButtonHtml(key, variant) {
   if (!gisTarget(key)) return '';
   var click = 'onclick="event.stopPropagation();openGisImport(\'' + key.replace(/'/g, '') + '\')"';
-  if (variant === 'row') {
-    return '<button title="Import from a GIS file" style="background:#f3f7fc;color:#3d3d3d;border:1px solid #dcdcdc;padding:3px 8px;border-radius:3px;font-size:10px;cursor:pointer;margin-left:4px" ' + click + '>import</button>';
-  }
-  if (variant === 'add') return '<button class="pm-draw-btn secondary" ' + click + '>&#8682; Import from file</button>';
-  return '<button class="wz-action-btn secondary" ' + click + '>&#8682; Import from file</button>';
+  var btn = '<button class="pm-draw-btn secondary" title="Import from a GIS file" ' + click + '>&#8682; Import from file</button>';
+  return (variant === 'add' || variant === 'row') ? btn : '<div class="wz-import-line">' + btn + '</div>';
 }
 
 // Rows labelled by what they measure, not what's drawn: name the shape instead.
