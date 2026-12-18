@@ -12615,9 +12615,14 @@ function wizardAutoActivateStep(step, we) {
     case 'pp_done':
       showInnerTab('pp');
       break;
+    case 'structures':
+      // Frame the reach whose structures are being placed — on entry, Next reach and
+      // picking one from the reach dropdown (all run this).
+      showInnerTab('work');
+      fitActiveReach(we, 40);
+      break;
     case 'chu_split':
     case 'chu_details':
-    case 'structures':
     case 'pc_channel_done':
     case 'fp_structures':
     case 'fp_reach_width':
