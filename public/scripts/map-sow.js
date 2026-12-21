@@ -12498,7 +12498,12 @@ function wizardStepBody(we, step, idx) {
       var scAvgW = scAvgWidthFt(we);
       h += '<div class="wz-step-desc">Floodplain width is measured across the pre-project floodplain boundary at each secondary channel — no separate drawing needed here.</div>';
       if (scAvgW === null) {
-        h += '<div class="wz-status warning">&#9888; Floodplain width unavailable — make sure the existing floodplain boundary (Existing floodplain step) is drawn and at least one secondary channel is entered and crosses it.</div>';
+        // Name what's actually missing rather than listing every possible reason.
+        var scFp = we && we.ppData['fp_poly'], scNeeds = [];
+        if (!scFp || !scFp.layer) scNeeds.push('Draw the existing floodplain in the pre-project Existing floodplain step.');
+        if (!drawnSecondaries(we).length) scNeeds.push('Draw at least one secondary channel in the Draw reaches step.');
+        if (!scNeeds.length) scNeeds.push('Width is measured at each secondary channel\'s midpoint, and none of those midpoints are inside the existing floodplain. Check both on the map.');
+        h += '<div class="wz-status warning">&#9888; Floodplain width can\'t be calculated yet. ' + scNeeds.join(' ') + '</div>';
       } else {
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Floodplain width at secondary channels (avg)</span><span class="wz-metric-val">'+Math.round(scAvgW)+' ft</span></div>';
         h += '<div class="wz-status done">&#10003; Calculated from secondary channel data.</div>';
