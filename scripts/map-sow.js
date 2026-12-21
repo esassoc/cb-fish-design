@@ -1835,10 +1835,24 @@ function ppAcres(we,id){var d=we.ppData[id];return(d&&d.valueM)?d.valueM*0.00024
 function ppMultiAvgFt(we,id){var d=we.ppData[id];if(!d||!d.lines)return null;var lines=d.lines.filter(function(l){return l&&l.lengthM;});return lines.length?lines.reduce(function(a,l){return a+l.lengthM;},0)/lines.length*3.28084:null;}
 function ppMultiAvgM(we,id){var d=we.ppData[id];if(!d||!d.lines)return null;var lines=d.lines.filter(function(l){return l&&l.lengthM;});return lines.length?lines.reduce(function(a,l){return a+l.lengthM;},0)/lines.length:null;}
 
+// Drop vertices closer to either end of a reach than its half width, keeping the end
+// points themselves. A buffer squares its end cap to the last segment, so a tiny stub
+// there (a double-click that drifted a pixel, a sliver left by clipping) would turn the
+// cap sideways and notch the polygon.
+function dropReachEndStubs(pts, halfWidthM) {
+  if (!pts || pts.length < 3) return pts;
+  var first = pts[0], last = pts[pts.length-1];
+  var from = 1, to = pts.length - 2;
+  while (from <= to && map.distance(first, pts[from]) < halfWidthM) from++;
+  while (to >= from && map.distance(last, pts[to]) < halfWidthM) to--;
+  return [first].concat(pts.slice(from, to + 1), [last]);
+}
+
 // Build an approximate rectangular buffer polygon around a polyline
 // halfWidthM = metres to offset perpendicular on each side
 function buildBufferPoly(pts, halfWidthM) {
   if (!pts || pts.length < 2) return null;
+  pts = dropReachEndStubs(pts, halfWidthM);
   var R = 6378137;
   var toRad = function(d){ return d * Math.PI / 180; };
 
@@ -1931,8 +1945,9 @@ function buildBufferPoly(pts, halfWidthM) {
 }
 
 // Extend reach pts slightly at both ends to prevent buffer cutoff at clipped boundaries
-function extendReachPts(arr) {
+function extendReachPts(arr, halfWidthM) {
   if (!arr || arr.length < 2) return arr;
+  arr = dropReachEndStubs(arr, halfWidthM); // before extending, so the ends extend along the reach
   var ext = 0.00002; // ~2m in degrees — just enough to close end caps
   function extPt(from, toward) {
     var dLat=from.lat-toward.lat, dLng=from.lng-toward.lng;
@@ -2341,7 +2356,7 @@ function updateAreaChBuffer(we) {
   var halfW = avgWidthM / 2;
   var pts = reachD.layer.getLatLngs();
   if (pts.length && Array.isArray(pts[0])) pts = pts[0];
-  pts = extendReachPts(pts);
+  pts = extendReachPts(pts, halfW);
   var ring = buildBufferPoly(pts, halfW);
   if (!ring) return;
   // No perimeter clipping — S-H fails on non-convex subject polygons (bent reach
@@ -4133,7 +4148,7 @@ function updatePCBuffer(we) {
   if (!halfWM) return;
   var pts = reachSL.layer.getLatLngs();
   if (pts.length && Array.isArray(pts[0])) pts = pts[0];
-  pts = extendReachPts(pts);
+  pts = extendReachPts(pts, halfWM);
   var ring = buildBufferPoly(pts, halfWM);
   if (!ring) return;
   // Remove old auto layer
@@ -10728,10 +10743,20 @@ function mapMove(e) {
   var geo=ppDrawing?PP_DEFS.filter(function(x){return x.id===ppDrawing.metricId;})[0].geo:sowDrawing?sowDrawing.geo:crDrawing?crDrawing.geo:null;
   if(!geo||geo==='point'||drawPts.length===0)return;redraw(e.latlng);
 }
+// A double-click also fires two ordinary clicks, so the shape being drawn ends in two
+// vertices at (nearly) the same spot. Keep the first, drop the repeat.
+var DBL_CLICK_SLOP_PX = 8;
+function dropDblClickRepeat() {
+  var n = drawPts.length;
+  if (n < 2) return;
+  var a = map.latLngToContainerPoint(drawPts[n-2]), b = map.latLngToContainerPoint(drawPts[n-1]);
+  if (a.distanceTo(b) <= DBL_CLICK_SLOP_PX) drawPts.pop();
+}
 function mapDbl(e) {
   L.DomEvent.stop(e);
   if(chuDrawing){chuMapDbl(e.latlng);return;}
   if(ppChuDrawing){ppChuMapDbl(e.latlng);return;}
+  dropDblClickRepeat();
   if(ppDrawing){finishPPDraw();return;}
   if(crDrawing&&crDrawing.geo!=='segment'){
     if(crDrawing.geo==='line'&&drawPts.length>=2)finishCRDraw();
@@ -12473,7 +12498,12 @@ function wizardStepBody(we, step, idx) {
       var scAvgW = scAvgWidthFt(we);
       h += '<div class="wz-step-desc">Floodplain width is measured across the pre-project floodplain boundary at each secondary channel — no separate drawing needed here.</div>';
       if (scAvgW === null) {
-        h += '<div class="wz-status warning">&#9888; Floodplain width unavailable — make sure the existing floodplain boundary (Existing floodplain step) is drawn and at least one secondary channel is entered and crosses it.</div>';
+        // Name what's actually missing rather than listing every possible reason.
+        var scFp = we && we.ppData['fp_poly'], scNeeds = [];
+        if (!scFp || !scFp.layer) scNeeds.push('Draw the existing floodplain in the pre-project Existing floodplain step.');
+        if (!drawnSecondaries(we).length) scNeeds.push('Draw at least one secondary channel in the Draw reaches step.');
+        if (!scNeeds.length) scNeeds.push('Width is measured at each secondary channel\'s midpoint, and none of those midpoints are inside the existing floodplain. Check both on the map.');
+        h += '<div class="wz-status warning">&#9888; Floodplain width can\'t be calculated yet. ' + scNeeds.join(' ') + '</div>';
       } else {
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Floodplain width at secondary channels (avg)</span><span class="wz-metric-val">'+Math.round(scAvgW)+' ft</span></div>';
         h += '<div class="wz-status done">&#10003; Calculated from secondary channel data.</div>';
