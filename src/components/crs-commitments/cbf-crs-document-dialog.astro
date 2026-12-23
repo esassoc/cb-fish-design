@@ -24,7 +24,7 @@
 // which entry point opened it.
 //
 // bcn-lego-checked: every field is a lego — esa-text-field (title),
-// esa-date-picker (due date), esa-textarea (description), esa-select (type,
+// bcn-date-picker (due date), esa-textarea (description), esa-select (type,
 // category), esa-file-upload (the optional attachment). esa-dialog is the
 // modal shell. No bespoke form control anywhere in this component.
 import EsaButton from '@esa/ecology/esa-button.astro';
@@ -50,14 +50,14 @@ const documentCategories = [
          operation, reached from the other direction. -->
     <div data-crs-doc-existing-wrap hidden>
       <esa-select
-        label="Existing Due Date (optional)"
+        label="Existing due date (optional)"
         placeholder="None — this document doesn't have one"
         data-field="existingDueDate"
       ></esa-select>
     </div>
 
     <esa-text-field
-      label="Document Title"
+      label="Document title"
       placeholder="e.g. Annual Count Summary — 2027"
       required
       data-field="title"
@@ -71,20 +71,20 @@ const documentCategories = [
          the form's height to open into before they'd ever hit that edge. -->
     <div class="cbf-crs-doc-form__row">
       <esa-select
-        label="Document Type"
+        label="Document type"
         placeholder="Choose one"
         options={JSON.stringify(documentTypes)}
         data-field="type"
       ></esa-select>
       <esa-select
-        label="Document Category"
+        label="Document category"
         placeholder="Choose one"
         options={JSON.stringify(documentCategories)}
         data-field="category"
       ></esa-select>
     </div>
 
-    <esa-date-picker label="Due Date" data-field="dueDate"></esa-date-picker>
+    <bcn-date-picker label="Due date" data-field="dueDate"></bcn-date-picker>
 
     <esa-textarea
       label="Description"
@@ -137,7 +137,7 @@ const documentCategories = [
 <script>
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-text-field';
-  import '@esa/ecology/esa-date-picker';
+  import '../bcn-date-picker';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-textarea';
   import '@esa/ecology/esa-file-upload';

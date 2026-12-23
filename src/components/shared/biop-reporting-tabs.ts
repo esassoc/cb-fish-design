@@ -44,7 +44,7 @@ export function biopReportingTabs(active: BiopReportTabKey) {
           active: active === 'dashboard',
         },
         {
-          label: 'Document Library',
+          label: 'Document library',
           href: withBase('/crs-commitments/documents'),
           active: active === 'documents',
         },

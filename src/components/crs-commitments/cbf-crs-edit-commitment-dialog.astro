@@ -27,7 +27,7 @@
 // (see that file's own note on why Responsible-parties fields are esa-select
 // `multiple` rather than plain text) plus one more esa-select per tracked year
 // for the status-by-year section. esa-dialog (modal chrome), esa-text-field
-// (single-line text), esa-textarea (long text), esa-date-picker (start/end
+// (single-line text), esa-textarea (long text), bcn-date-picker (start/end
 // date), esa-button (footer actions). No bespoke form control.
 import EsaButton from '@esa/ecology/esa-button.astro';
 import { YEARS } from '../../data/crs-commitments.mjs';
@@ -64,7 +64,7 @@ const yearStatusOptions = [
   ...['Not Started', 'In Progress', 'Delayed', 'Future', 'Complete', 'Closed'].map((s) => ({ label: s, value: s })),
 ];
 ---
-<esa-dialog heading="Edit CRS Commitment" show-close-button size="lg" data-crs-edit-commitment-dialog>
+<esa-dialog heading="Edit CRS commitment" show-close-button size="lg" data-crs-edit-commitment-dialog>
   <form class="cbf-crs-edit-commitment-form stack" data-gap="lg" data-crs-edit-commitment-form>
     <p class="typography-meta cbf-crs-edit-commitment-form__number" data-crs-edit-commitment-number></p>
 
@@ -152,8 +152,8 @@ const yearStatusOptions = [
       ></esa-text-field>
 
       <div class="cbf-crs-edit-commitment-form__row">
-        <esa-date-picker label="Start date" data-field="startDate"></esa-date-picker>
-        <esa-date-picker label="End date" data-field="endDate"></esa-date-picker>
+        <bcn-date-picker label="Start date" data-field="startDate"></bcn-date-picker>
+        <bcn-date-picker label="End date" data-field="endDate"></bcn-date-picker>
       </div>
 
       <div class="cbf-crs-edit-commitment-form__row">
@@ -168,7 +168,7 @@ const yearStatusOptions = [
 
       <esa-text-field
         label="Document due date"
-        placeholder="e.g. 3/1 or 12/31/2024"
+        placeholder="e.g. 03/01 or 12/31/2024"
         data-field="documentDueDate"
       ></esa-text-field>
     </section>
@@ -223,7 +223,7 @@ const yearStatusOptions = [
       <EsaButton variant="ghost" appearance="outline">Cancel</EsaButton>
     </span>
     <span data-crs-edit-commitment-save>
-      <EsaButton variant="primary">Save changes</EsaButton>
+      <EsaButton variant="primary">Save</EsaButton>
     </span>
   </div>
 </esa-dialog>
@@ -257,7 +257,7 @@ const yearStatusOptions = [
 <script>
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-text-field';
-  import '@esa/ecology/esa-date-picker';
+  import '../bcn-date-picker';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-textarea';
 </script>

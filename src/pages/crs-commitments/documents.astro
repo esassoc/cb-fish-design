@@ -1,5 +1,5 @@
 ---
-// /crs-commitments/documents — the "2020 CRS Commitments Document Library".
+// /crs-commitments/documents — the "2020 CRS Commitments Document library".
 // A cross-commitment grid of every document/due-date attached to any tracked
 // commitment, each row cross-referenced back to its parent commitment. Lift-
 // and-shift of the legacy CBFish BiologicalOpinionCommitmentDocumentsIndex page.
@@ -22,7 +22,7 @@ const homeIcon =
 const crumbs = [
   { label: 'Home', href: withBase('/home'), icon: homeIcon },
   { label: '2020 CRS Commitments', href: withBase('/crs-commitments') },
-  { label: 'Document Library' },
+  { label: 'Document library' },
 ];
 ---
 <!-- manifest:
@@ -35,14 +35,14 @@ const crumbs = [
     - sub-nav tabs  -> cbf-report-tabs
     - documents grid -> cbf-crs-documents-grid
 -->
-<BaseLayout title="Document Library — Columbia Basin Fish &amp; Wildlife Program">
+<BaseLayout title="Document library — Columbia Basin Fish &amp; Wildlife Program">
   <CbfPublicNav />
 
   <main class="cbf-page">
     <EsaContainer maxWidth="1920px">
       <CbfAppPanel crumbs={crumbs}>
         <CbfPasswordGate password={CRS_GATE_PASSWORD}>
-          <CbfPageHeading title="Document Library" />
+          <CbfPageHeading title="Document library" />
           <CbfReportTabs tabs={biopReportingTabs('documents')} ariaLabel="2020 CRS Commitments sections" />
           <CbfCrsDocumentsGrid />
         </CbfPasswordGate>

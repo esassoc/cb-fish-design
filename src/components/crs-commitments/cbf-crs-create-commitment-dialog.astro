@@ -29,7 +29,7 @@
 // Every control here IS a lego: esa-select (Category/Subcategory/Type/
 // Frequency/Deliverable frequency/Responsible parties), esa-textarea
 // (Description/Interpretation/Implementation/Notes), esa-dialog (modal chrome),
-// esa-text-field (single-line text), esa-date-picker (start/end date),
+// esa-text-field (single-line text), bcn-date-picker (start/end date),
 // esa-button (footer actions). esa-select and esa-textarea previously never
 // rendered in this spoke's dev server (esassoc/ecology#5 — a class-field-
 // shadowing bug in esa-select; esa-textarea was misdiagnosed as the same bug
@@ -62,7 +62,7 @@ const {
 
 const asOptions = (values: string[]) => values.map((v) => ({ label: v, value: v }));
 ---
-<esa-dialog heading="Create new CRS Commitment" show-close-button size="lg" data-crs-create-dialog>
+<esa-dialog heading="Create new CRS commitment" show-close-button size="lg" data-crs-create-dialog>
   <form class="cbf-crs-create-form stack" data-gap="lg" data-crs-create-form>
     <section class="stack" data-gap="md">
       <h3 class="typography-heading-md">Overview</h3>
@@ -148,8 +148,8 @@ const asOptions = (values: string[]) => values.map((v) => ({ label: v, value: v 
       ></esa-text-field>
 
       <div class="cbf-crs-create-form__row">
-        <esa-date-picker label="Start date" data-field="startDate"></esa-date-picker>
-        <esa-date-picker label="End date" data-field="endDate"></esa-date-picker>
+        <bcn-date-picker label="Start date" data-field="startDate"></bcn-date-picker>
+        <bcn-date-picker label="End date" data-field="endDate"></bcn-date-picker>
       </div>
 
       <div class="cbf-crs-create-form__row">
@@ -164,7 +164,7 @@ const asOptions = (values: string[]) => values.map((v) => ({ label: v, value: v 
 
       <esa-text-field
         label="Document due date"
-        placeholder="e.g. 3/1 or 12/31/2024"
+        placeholder="e.g. 03/01 or 12/31/2024"
         data-field="documentDueDate"
       ></esa-text-field>
     </section>
@@ -205,7 +205,7 @@ const asOptions = (values: string[]) => values.map((v) => ({ label: v, value: v 
       <EsaButton variant="ghost" appearance="outline">Cancel</EsaButton>
     </span>
     <span data-crs-create-submit>
-      <EsaButton variant="primary" icon="plus">Create commitment</EsaButton>
+      <EsaButton variant="primary">Save</EsaButton>
     </span>
   </div>
 </esa-dialog>
@@ -229,7 +229,7 @@ const asOptions = (values: string[]) => values.map((v) => ({ label: v, value: v 
 <script>
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-text-field';
-  import '@esa/ecology/esa-date-picker';
+  import '../bcn-date-picker';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-textarea';
 </script>

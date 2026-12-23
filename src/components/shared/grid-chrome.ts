@@ -28,14 +28,14 @@ export const cbfGridTheme = themeQuartz.withParams({
   borderRadius: 'var(--radius-100, 4px)',
 });
 
-/** Renders a Date back to a readable "Oct 1, 2020" form (more scannable than a raw slashed string). */
+/** Renders a Date as CBFish shows every date: "10/01/2020" (see .claude/skills/cbfish-patterns). */
 export const gridDateFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
   year: 'numeric',
 });
 
-/** Parses a source M/D/YYYY string to a Date so date columns sort chronologically; blank/invalid -> null. */
+/** Parses a source MM/DD/YYYY string to a Date so date columns sort chronologically; blank/invalid -> null. */
 export function asGridDate(s?: string): Date | null {
   if (!s) return null;
   const d = new Date(s);
@@ -47,6 +47,9 @@ export function escGridHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Column id of the row Actions menu (grid-actions.ts), which Download leaves out. */
+export const ACTIONS_COL_ID = 'actions';
+
 export interface DataGridWiring<T> {
   root: HTMLElement;
   /** Selector for the empty div AG Grid mounts into. */
@@ -54,12 +57,21 @@ export interface DataGridWiring<T> {
   /** Selector for the <script type="application/json"> element carrying serialized row data. */
   dataSelector: string;
   columnDefs: (ColDef | ColGroupDef)[];
-  /** Plural noun for the count footer, e.g. "commitments" -> "Showing 3 of 16 commitments". */
-  countNoun: string;
+  /** Plural noun for the count footer, e.g. "commitments" -> "Showing 3 of 16 commitments". Unused with `records`. */
+  countNoun?: string;
   csvFileName: string;
   searchSelector?: string;
   countSelector?: string;
   csvSelector?: string;
+  /**
+   * Opt in to the full CBFish grid chrome: render cbf-grid-toolbar and
+   * cbf-grid-footer inside `root` and name what a row is. Replaces the
+   * search/count/csv selectors and `countNoun`, adds a filter under each
+   * column header, and makes search cover every column.
+   */
+  records?: { singular: string; plural: string };
+  /** With `records`: filters the page owns outside the grid, such as chips, so Clear filters covers them too. */
+  pageFilters?: { active: () => boolean; clear: () => void };
   /** Read-only grids (no cell editing) suppress the cell focus ring; editable grids need it. */
   suppressCellFocus?: boolean;
   /** Extra grid-level callbacks a specific grid needs on top of the common
@@ -97,15 +109,19 @@ export function wireDataGrid<T = unknown>(opts: DataGridWiring<T>): DataGridHand
   const csvBtn = opts.csvSelector ? opts.root.querySelector<HTMLElement>(opts.csvSelector) : null;
 
   let gridApi: GridApi<T>;
+  let refreshChrome: (() => void) | null = null;
   gridApi = createGrid(gridHost, {
     theme: cbfGridTheme,
     rowData: data,
     domLayout: 'autoHeight',
     animateRows: false,
+    // Room for the Actions button (a small esa-button) with space around it.
+    ...(opts.records ? { rowHeight: 46 } : {}),
     suppressCellFocus: opts.suppressCellFocus ?? false,
-    defaultColDef: { sortable: true, resizable: true, suppressHeaderMenuButton: true, getQuickFilterText: () => '' },
+    defaultColDef: { sortable: true, resizable: true, suppressHeaderMenuButton: true, ...(opts.records ? (RECORDS_COL_DEF as ColDef<T>) : { getQuickFilterText: () => '' }) },
     columnDefs: opts.columnDefs,
     onModelUpdated: () => {
+      refreshChrome?.();
       let shown = 0;
       gridApi.forEachNodeAfterFilterAndSort(() => { shown += 1; });
       if (count) count.textContent = `Showing ${shown} of ${countState.total} ${opts.countNoun}`;
@@ -121,5 +137,96 @@ export function wireDataGrid<T = unknown>(opts: DataGridWiring<T>): DataGridHand
     gridApi.exportDataAsCsv({ fileName: opts.csvFileName });
   });
 
+  if (opts.records) {
+    refreshChrome = wireRecordsChrome(opts, opts.records, gridApi);
+    refreshChrome();
+  }
+
   return { gridApi, data, countState };
+}
+
+/** Column defaults for a grid with the full CBFish chrome. */
+const RECORDS_COL_DEF: ColDef = {
+  filter: true,
+  floatingFilter: true,
+  wrapHeaderText: true,
+  autoHeaderHeight: true,
+  // Search what the reader sees, so "03/01/2025" finds a date.
+  getQuickFilterText: (p) => (p.value instanceof Date ? gridDateFormatter.format(p.value) : String(p.value ?? '')),
+};
+
+/** Wires cbf-grid-toolbar and cbf-grid-footer; returns the function that refreshes their counts and state. */
+function wireRecordsChrome<T>(
+  opts: DataGridWiring<T>,
+  records: { singular: string; plural: string },
+  gridApi: GridApi<T>,
+): () => void {
+  const { root, pageFilters } = opts;
+  const find = <E extends HTMLElement = HTMLElement>(hook: string) => root.querySelector<E>(`[data-grid-${hook}]`);
+  const search = find<HTMLInputElement>('search');
+  const clear = find<HTMLButtonElement>('clear');
+  const expand = find<HTMLButtonElement>('expand');
+  const total = find('total');
+  const filtered = find('filtered');
+
+  const countText = (n: number) => `${n} ${n === 1 ? records.singular : records.plural}`;
+
+  const refresh = () => {
+    let all = 0;
+    gridApi.forEachLeafNode(() => { all += 1; });
+    const active = !!search?.value.trim() || gridApi.isColumnFilterPresent() || !!pageFilters?.active();
+    if (total) total.textContent = `Total records: ${countText(all)}`;
+    if (filtered) {
+      filtered.hidden = !active;
+      filtered.textContent = active ? `Filtered records: ${countText(gridApi.getDisplayedRowCount())}` : '';
+    }
+    if (clear) {
+      clear.disabled = !active;
+      // esa-button's dimmed look is a class on its wrapper, set at render time.
+      clear.closest('.esa-button')?.classList.toggle('esa-button--disabled', !active);
+    }
+  };
+
+  const clearFilters = () => {
+    if (search) search.value = '';
+    pageFilters?.clear();
+    gridApi.setGridOption('quickFilterText', '');
+    gridApi.setFilterModel(null);
+    gridApi.onFilterChanged();
+  };
+
+  search?.addEventListener('input', () => {
+    gridApi.setGridOption('quickFilterText', search.value.trim());
+    refresh();
+  });
+  clear?.addEventListener('click', clearFilters);
+  find('reset')?.addEventListener('click', () => {
+    gridApi.resetColumnState();
+    clearFilters();
+  });
+  find('download')?.addEventListener('click', () => {
+    gridApi.exportDataAsCsv({
+      fileName: opts.csvFileName,
+      exportedRows: 'all',
+      columnKeys: gridApi.getAllDisplayedColumns().filter((c) => c.getColId() !== ACTIONS_COL_ID),
+    });
+  });
+
+  const setExpanded = (on: boolean) => {
+    root.classList.toggle('cbf-data-grid--expanded', on);
+    document.documentElement.classList.toggle('cbf-data-grid-lock', on);
+    expand?.setAttribute('aria-pressed', String(on));
+    const label = expand?.querySelector('.esa-button__label') ?? expand;
+    const text = [...(label?.childNodes ?? [])].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    if (text) text.textContent = on ? 'Collapse' : 'Expand';
+  };
+  expand?.addEventListener('click', () => setExpanded(!root.classList.contains('cbf-data-grid--expanded')));
+  // Escape collapses, unless it is closing a dialog, menu or picker first.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !root.classList.contains('cbf-data-grid--expanded')) return;
+    if (document.querySelector('esa-dialog[open], esa-confirm-dialog[open], esa-dropdown-menu[open]')) return;
+    setExpanded(false);
+  });
+
+  return refresh;
 }

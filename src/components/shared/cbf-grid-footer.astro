@@ -1,0 +1,28 @@
+---
+// cbf-grid-footer — the bar below a CBFish data grid: "Reset grid to default" on
+// the left, record counts on the right. The counterpart of cbf-grid-toolbar;
+// wireDataGrid keeps the counts current.
+//
+// bcn-lego-checked: ecology has no grid footer lego (esa-pagination is paging,
+// which CBFish grids don't use). The button is esa-button on the repel primitive.
+import EsaButton from '@esa/ecology/esa-button.astro';
+import './cbf-data-grid-chrome.css';
+
+interface Props {
+  total: number;
+  /** What one row is, e.g. "CRS commitment". */
+  singular: string;
+  plural: string;
+}
+const { total, singular, plural } = Astro.props;
+---
+<footer class="cbf-data-grid__footer repel">
+  <EsaButton
+    variant="secondary" appearance="outline" size="sm" icon="rotate-ccw" data-grid-reset
+    title="Reset grid to default (column widths, order, sorting and filters)"
+  >Reset grid to default</EsaButton>
+  <div class="cbf-data-grid__counts typography-meta" role="status">
+    <div data-grid-total>Total records: {total} {total === 1 ? singular : plural}</div>
+    <div data-grid-filtered hidden></div>
+  </div>
+</footer>

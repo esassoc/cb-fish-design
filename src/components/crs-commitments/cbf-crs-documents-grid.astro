@@ -1,5 +1,5 @@
 ---
-// cbf-crs-documents-grid — the "2020 CRS Commitments Document Library": a
+// cbf-crs-documents-grid — the "2020 CRS Commitments document library": a
 // scannable, searchable, filterable table of every document uploaded against
 // any tracked CRS commitment, cross-referenced back to its parent commitment.
 // Only actually-uploaded documents are listed — a pending due date (a dueDate
@@ -19,13 +19,12 @@
 // is not on this machine. The tabular surface is AG Grid Community
 // (ag-grid-community), the same explicit dependency the sibling commitments grid
 // chose for sort/quick-search/CSV export over a hand-rolled <table>; this bcn-
-// component is its reusable home. Every other control is a lego: the search input
-// reuses cbf-search-field, the Category filter uses esa-chip-group, the CSV
-// download and each row's document download use esa-icon-button (the row one
-// server-rendered once in a hidden template and cloned into the cell — same
-// technique as cbf-crs-commitment-documents.astro's row actions).
-import CbfSearchField from '../search/cbf-search-field.astro';
-import EsaIconButton from '@esa/ecology/esa-button.astro';
+// component is its reusable home. Every other control is a lego or shared: the
+// Category filter uses esa-chip-group; search, Clear filters, Download, Expand,
+// Reset and the counts come from cbf-grid-toolbar / cbf-grid-footer; each row's
+// download is in the Actions menu (shared/grid-actions.ts).
+import CbfGridToolbar from '../shared/cbf-grid-toolbar.astro';
+import CbfGridFooter from '../shared/cbf-grid-footer.astro';
 import '../shared/cbf-data-grid-chrome.css';
 import { documents as defaultDocuments, findCommitment } from '../../data/crs-commitments.mjs';
 
@@ -67,10 +66,6 @@ const categoryFilters = [
 ];
 ---
 <section class="cbf-crs-docs stack" data-gap="md">
-  <header class="cbf-data-grid__header repel">
-    <span class="typography-meta cbf-data-grid__count-label">All documents</span>
-  </header>
-
   <div class="cbf-data-grid__controls repel">
     <div class="cbf-data-grid__filters cluster" data-gap="lg">
       <label class="cbf-data-grid__filter">
@@ -84,31 +79,15 @@ const categoryFilters = [
         ></esa-chip-group>
       </label>
     </div>
-    <div class="cbf-data-grid__search">
-      <CbfSearchField
-        placeholder="Search title, filename or commitment…"
-        iconSize={18}
-        size="md"
-        data-crs-search
-        aria-label="Search documents"
-      />
-    </div>
   </div>
+
+  <CbfGridToolbar searchLabel="Search documents" />
 
   <!-- AG Grid mounts here. autoHeight grows with rows so the page (not an inner
        pane) owns vertical scroll; the wrapper owns the framed surface. -->
   <div class="cbf-data-grid__grid" data-crs-grid></div>
 
-  <footer class="cbf-data-grid__footer repel">
-    <span class="typography-meta" data-crs-count>
-      Showing {rows.length} of {rows.length} documents
-    </span>
-    <EsaIconButton variant="chrome" iconOnly icon="download" label="Download CSV" size="sm" data-crs-csv />
-  </footer>
-
-  <template data-crs-docs-action-templates hidden aria-hidden="true">
-    <span data-action-template="download"><EsaIconButton variant="chrome" iconOnly icon="download" label="Download document" size="sm" /></span>
-  </template>
+  <CbfGridFooter total={rows.length} singular="document" plural="documents" />
 
   <!-- Row data for the grid (documents joined to their parent commitment),
        serialized so the client module (which imports ag-grid-community) hydrates
@@ -120,6 +99,7 @@ const categoryFilters = [
   import '@esa/ecology/esa-chip-group';
   import { withBase } from '../../lib/base';
   import { gridDateFormatter as dateFmt, asGridDate as asDate, escGridHtml as esc, wireDataGrid } from '../shared/grid-chrome';
+  import { actionsColumn } from '../shared/grid-actions';
   import { saveBlob } from '../../lib/placeholder-pdf';
   import { placeholderFor } from '../../lib/placeholder-file';
 
@@ -144,32 +124,28 @@ const categoryFilters = [
 
     // Seeded documents have no real file behind them (static prototype), so a
     // download is a placeholder of the right kind — see placeholder-file.ts.
-    const downloadButtonHTML = root
-      .querySelector<HTMLTemplateElement>('[data-crs-docs-action-templates]')
-      ?.content.querySelector('[data-action-template="download"]')?.outerHTML ?? '';
+    const download = (doc: DocRow) =>
+      saveBlob(placeholderFor(doc.filename, `${doc.title} — ${doc.commitmentNumber}`), doc.filename);
 
-    // Only title/filename/commitment-title feed quick search (Document category
-    // has its own chip filter) — defaultColDef opts every column out, the three
-    // opt back in.
     const handle = wireDataGrid<DocRow>({
       root,
       gridSelector: '[data-crs-grid]',
       dataSelector: '[data-crs-data]',
-      searchSelector: '[data-crs-search]',
-      countSelector: '[data-crs-count]',
-      csvSelector: '[data-crs-csv]',
-      countNoun: 'documents',
+      records: { singular: 'document', plural: 'documents' },
+      pageFilters: {
+        active: () => categoryValue !== '',
+        clear: () => {
+          categoryValue = '';
+          if (categoryFilter) categoryFilter.value = '';
+        },
+      },
       csvFileName: '2020-crs-commitment-documents.csv',
       suppressCellFocus: true,
       columnDefs: [
-        {
-          // Every row is an uploaded document (pending due dates are filtered
-          // out server-side); the filename guard is just defensive. Sized for
-          // the one icon button plus the cell's side padding.
-          headerName: 'Actions', colId: 'actions', minWidth: 90, width: 90, flex: 0,
-          sortable: false, resizable: false,
-          cellRenderer: (p: { data: DocRow }) => (p.data?.filename ? downloadButtonHTML : ''),
-        },
+        // Every row is an uploaded document (pending due dates are filtered out
+        // server-side); the filename guard is just defensive.
+        actionsColumn<DocRow>(root, (doc) =>
+          (doc.filename ? [{ label: 'Download document', run: () => download(doc) }] : [])),
         {
           headerName: 'Due date', field: 'dueDate', colId: 'dueDate', minWidth: 120,
           cellDataType: 'date',
@@ -182,14 +158,12 @@ const categoryFilters = [
         { headerName: 'Document type', field: 'type', colId: 'type', minWidth: 150 },
         {
           headerName: 'Document title', field: 'title', colId: 'title', flex: 2, minWidth: 240,
-          getQuickFilterText: (p) => p.data?.title ?? '',
         },
         {
           headerName: 'Description', field: 'description', colId: 'description', flex: 3, minWidth: 280,
         },
         {
           headerName: 'Filename', field: 'filename', colId: 'filename', minWidth: 200,
-          getQuickFilterText: (p) => p.data?.filename ?? '',
         },
         {
           headerName: 'Upload date', field: 'uploadDate', colId: 'uploadDate', minWidth: 130,
@@ -201,7 +175,6 @@ const categoryFilters = [
         {
           headerName: 'Commitment', colId: 'commitment', flex: 2, minWidth: 260,
           valueGetter: (p) => p.data?.commitment?.title ?? '',
-          getQuickFilterText: (p) => p.data?.commitment?.title ?? '',
           cellRenderer: (p: { value: string; data: DocRow }) => {
             const num = p.data.commitment?.number;
             if (!num) return esc(p.value ?? '');
@@ -226,13 +199,6 @@ const categoryFilters = [
         },
       ],
       gridOptions: {
-        onCellClicked: (event) => {
-          if (event.column.getColId() !== 'actions') return;
-          const target = (event.event as MouseEvent | null)?.target as HTMLElement | null;
-          const doc = event.data as DocRow | undefined;
-          if (!doc?.filename || !target?.closest('[data-action-template="download"]')) return;
-          saveBlob(placeholderFor(doc.filename, `${doc.title} — ${doc.commitmentNumber}`), doc.filename);
-        },
         isExternalFilterPresent: () => categoryValue !== '',
         doesExternalFilterPass: (node) => categoryValue === '' || node.data?.category === categoryValue,
       },
