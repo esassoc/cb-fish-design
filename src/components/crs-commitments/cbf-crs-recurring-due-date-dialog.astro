@@ -27,7 +27,7 @@
 // from the banner) removes every not-yet-satisfied occurrence and leaves any
 // satisfied one in place, untagged.
 //
-// bcn-lego-checked: esa-text-field (title, repeat-every-N-years), esa-date-picker
+// bcn-lego-checked: esa-text-field (title, repeat-every-N-years), bcn-date-picker
 // (first due date), esa-textarea (description), esa-select (type, category),
 // esa-dialog (modal shell) — no bespoke form control.
 import EsaButton from '@esa/ecology/esa-button.astro';
@@ -44,7 +44,7 @@ const documentCategories = [
 <esa-dialog heading="Add recurring due date" show-close-button size="lg" data-crs-recurring-dialog>
   <form class="cbf-crs-recurring-form stack" data-gap="md" data-crs-recurring-form>
     <esa-text-field
-      label="Document Title"
+      label="Document title"
       placeholder="e.g. Annual Count Summary"
       required
       data-field="title"
@@ -56,13 +56,13 @@ const documentCategories = [
          bottom edge, and there's no auto-flip-up to rely on. -->
     <div class="cbf-crs-recurring-form__row">
       <esa-select
-        label="Document Type"
+        label="Document type"
         placeholder="Choose one"
         options={JSON.stringify(documentTypes)}
         data-field="type"
       ></esa-select>
       <esa-select
-        label="Document Category"
+        label="Document category"
         placeholder="Choose one"
         options={JSON.stringify(documentCategories)}
         data-field="category"
@@ -70,7 +70,7 @@ const documentCategories = [
     </div>
 
     <div class="cbf-crs-recurring-form__row">
-      <esa-date-picker label="First Due Date" required data-field="firstDueDate"></esa-date-picker>
+      <bcn-date-picker label="First due date" required data-field="firstDueDate"></bcn-date-picker>
       <esa-text-field
         label="Repeat every"
         type="number"
@@ -116,7 +116,7 @@ const documentCategories = [
 <script>
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-text-field';
-  import '@esa/ecology/esa-date-picker';
+  import '../bcn-date-picker';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-textarea';
 </script>

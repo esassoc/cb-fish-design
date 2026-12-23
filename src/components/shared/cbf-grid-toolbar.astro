@@ -1,0 +1,46 @@
+---
+// cbf-grid-toolbar — the bar above a CBFish data grid: search and Clear filters
+// on the left; the grid's own buttons (default slot, e.g. "Create new"), then
+// Download and Expand, on the right. Matches the real app's grid header (see
+// .claude/skills/cbfish-patterns). Pair it with cbf-grid-footer and pass
+// `records` to wireDataGrid, which finds every data-grid-* hook here.
+//
+// Also carries the hidden "Actions" button that grid-actions.ts clones per row.
+//
+// bcn-lego-checked: ecology has no grid or toolbar lego (checked the catalog;
+// esa-filter-container is a panel for filter selects). Beacon isn't on this
+// machine; the pattern is the real CBFish grid header. Every control is a lego
+// (esa-button) or cbf-search-field, laid out with the repel/cluster primitives.
+import EsaButton from '@esa/ecology/esa-button.astro';
+import CbfSearchField from '../search/cbf-search-field.astro';
+import './cbf-data-grid-chrome.css';
+
+interface Props {
+  /** Accessible name for the search box, e.g. "Search commitments". */
+  searchLabel: string;
+  /** Show Expand, which fills the window with the grid. */
+  expand?: boolean;
+}
+const { searchLabel, expand = true } = Astro.props;
+---
+<div class="cbf-data-grid__toolbar repel">
+  <div class="cbf-data-grid__toolbar-group cluster" data-gap="sm">
+    <div class="cbf-data-grid__toolbar-search">
+      <CbfSearchField placeholder="Search grid..." iconSize={18} size="md" data-grid-search aria-label={searchLabel} />
+    </div>
+    <EsaButton variant="secondary" appearance="outline" size="sm" icon="filter" disabled data-grid-clear>Clear filters</EsaButton>
+  </div>
+  <div class="cluster" data-gap="sm">
+    <slot />
+    <EsaButton
+      variant="secondary" appearance="outline" size="sm" icon="download" data-grid-download
+      title="Download all rows as CSV, with the columns shown (ignores filters)"
+    >Download</EsaButton>
+    {expand && (
+      <EsaButton variant="secondary" appearance="outline" size="sm" icon="expand" aria-pressed="false" data-grid-expand>Expand</EsaButton>
+    )}
+  </div>
+  <template data-grid-actions-trigger>
+    <EsaButton variant="secondary" appearance="outline" size="sm" iconRight="chevron-down" aria-haspopup="menu" aria-expanded="false">Actions</EsaButton>
+  </template>
+</div>

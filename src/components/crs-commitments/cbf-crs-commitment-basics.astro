@@ -124,7 +124,7 @@ const notesEmpty = (commitment.notes ?? '') === '';
         removable={false}
       />
     </span>
-    <span data-crs-edit-commitment-open><EsaButton variant="secondary" appearance="outline" size="sm" icon="pencil">Edit</EsaButton></span>
+    <span data-crs-edit-commitment-open><EsaButton variant="secondary" appearance="outline" size="sm">Edit</EsaButton></span>
   </div>
 
   <div class="cbf-basics stack" data-gap="xl" data-crs-basics-number={commitment.number}>
@@ -248,8 +248,8 @@ const notesEmpty = (commitment.notes ?? '') === '';
     statusByYear: Record<string, string>;
   }
 
-  // The two record fields that go through esa-date-picker (ISO in the field,
-  // "M/D/YYYY" in storage/display) — everything else round-trips as plain text.
+  // The two record fields that go through bcn-date-picker (ISO in the field,
+  // "MM/DD/YYYY" in storage/display) — everything else round-trips as plain text.
   const DATE_FIELDS = new Set(['startDate', 'endDate']);
   // Responsible-parties fields are esa-select `multiple` (chip-mode) — their
   // `.value` is a string[], joined/split against the record's comma-list

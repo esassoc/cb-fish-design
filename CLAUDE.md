@@ -17,6 +17,19 @@ When ANY UI is needed, walk these tiers **in order**. Stop at the first hit.
 2. **Beacon next — the prod app.** `~/Dev/Beacon/Beacon.Web/src/app/shared/ui/components/` (Angular `ui-*`) and `~/Dev/Beacon/Beacon.Web/src/scss/`. Port the pattern faithfully (tokens, structure).
 3. **Only then a `bcn-` component.** If nothing exists, build a *real, reusable, documented* component prefixed `bcn-` — never a one-off page blob. Token-driven, reusable in isolation.
 
+## Match the real CBFish app
+
+The lookup order picks the **lego**; the real CBFish app decides **how it is
+used**. Beacon is a different product, so never take date formats, grid actions
+or button icons from it. **Load the `cbfish-patterns` skill before building or
+changing any prototype screen**, and check against it in `/new-prototype`,
+`/design-qa` and design reviews. It lives in this repo
+(`.claude/skills/cbfish-patterns/`) because, like the copy rules below, it
+applies to CBFish only.
+
+The two most often missed: dates are `MM/DD/YYYY`, and grid rows get one
+**Actions** dropdown, not edit/delete/download icons.
+
 ## Reinvented → use the lego (cautionary)
 
 Illustrative anti-patterns — don't hand-roll the left column; reach for the right.
@@ -44,12 +57,13 @@ CSS file: `/* bcn-lego-checked: ... */`. The token is a *claim that you did the 
 
 The component-first skill, the hook, /spoke-init, and the pre-commit review all
 ship from the **spoke-kit plugin** (`ecology` marketplace, hosted in the hub repo
-`esassoc/ecology`). Nothing is copied into this repo: `.claude/settings.json`
+`esassoc/ecology`). None of that is copied into this repo: `.claude/settings.json`
 declares the marketplace and enables the plugin, and a SessionStart check warns
 if it's missing. To update: `claude plugin marketplace update ecology`.
 
 - Skill: `component-first` (→ `lego-lookup.md`, `bcn-authoring.md`)
 - Hook: `check-component-first` (PreToolUse, from the plugin)
+- Skill: `cbfish-patterns` (CBFish only, in this repo's `.claude/skills/`)
 
 ## Copy & capitalization (CBFish-only — always in design/UX QA)
 

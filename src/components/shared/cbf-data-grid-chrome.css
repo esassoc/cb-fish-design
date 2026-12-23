@@ -63,6 +63,41 @@
   color: var(--color-content-default-tertiary);
 }
 
+/* bcn-lego-checked: layout for cbf-grid-toolbar / cbf-grid-footer; ecology has no
+   grid toolbar lego. The controls inside are esa-button and cbf-search-field. */
+.cbf-data-grid__toolbar {
+  align-items: center;
+  gap: var(--spacing-300);
+  flex-wrap: wrap;
+  padding: var(--spacing-300);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-100);
+  background: var(--color-background-elevation-sunken);
+}
+.cbf-data-grid__toolbar-group {
+  align-items: center;
+}
+.cbf-data-grid__toolbar-search {
+  width: 260px;
+  max-width: 100%;
+}
+.cbf-data-grid__counts {
+  text-align: end;
+}
+
+/* Expand: the grid's section fills the window. */
+.cbf-data-grid--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-header, 200);
+  overflow: auto;
+  padding: var(--spacing-500);
+  background: var(--color-background-elevation-raised);
+}
+.cbf-data-grid-lock {
+  overflow: hidden;
+}
+
 /* AG Grid status cell: a cloned esa-pill sits in a flex cell so it centers
    vertically without disturbing the lego's own box. */
 .cbf-data-grid__grid .cbf-grid-status {

@@ -9,8 +9,8 @@
 // uses, not a narrowed scan view.
 //
 // CBF-8592: prod filters Commitment title with a long checkbox list; here the
-// title is matched by typing into the search box (with number and source), which
-// is the behavior that story asks for. There is no per-column checkbox filter.
+// title is matched by typing into the search box or the title column's own
+// filter, which is the behavior that story asks for. No checkbox-list filter.
 //
 // bcn-lego-checked: ecology has NO table/grid/data-grid lego (checked the full
 // node_modules/@esa/ecology/src/components catalog — esa-card/esa-pill/esa-badge
@@ -21,13 +21,14 @@
 // bcn- component is its reusable home. Every other control is a lego: the Status
 // cell reuses the real esa-pill markup (server-rendered once per status into a
 // hidden template, cloned into grid cells so the design-system styling is
-// identical — never reinvented), the search input reuses cbf-search-field, the
-// Category + Status filters use esa-chip-group, the "Create new" CTA and the
-// CSV download use esa-button / esa-icon-button.
-import CbfSearchField from '../search/cbf-search-field.astro';
+// identical — never reinvented), the Category + Status filters use
+// esa-chip-group, the "Create new" CTA uses esa-button, and search, Clear
+// filters, Download, Expand, Reset and the counts come from the shared
+// cbf-grid-toolbar / cbf-grid-footer.
+import CbfGridToolbar from '../shared/cbf-grid-toolbar.astro';
+import CbfGridFooter from '../shared/cbf-grid-footer.astro';
 import EsaPill from '@esa/ecology/esa-pill.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
-import EsaIconButton from '@esa/ecology/esa-button.astro';
 import CbfCrsCreateCommitmentDialog from './cbf-crs-create-commitment-dialog.astro';
 import '../shared/cbf-data-grid-chrome.css';
 import { commitments as defaultCommitments, STATUS_TONE } from '../../data/crs-commitments.mjs';
@@ -87,11 +88,6 @@ const nmfsPOCs = uniqueSplitValues('nmfsPOC');
 const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
 ---
 <section class="cbf-crs-grid stack" data-gap="md">
-  <header class="cbf-data-grid__header repel">
-    <span class="typography-meta cbf-data-grid__count-label">All commitments</span>
-    <EsaButton variant="primary" icon="plus" data-crs-create-open>Create new CRS Commitment</EsaButton>
-  </header>
-
   <CbfCrsCreateCommitmentDialog
     categories={categories}
     subcategories={subcategories}
@@ -130,27 +126,17 @@ const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
         ></esa-chip-group>
       </label>
     </div>
-    <div class="cbf-data-grid__search">
-      <CbfSearchField
-        placeholder="Search number, title or source…"
-        iconSize={18}
-        size="md"
-        data-crs-search
-        aria-label="Search commitments"
-      />
-    </div>
   </div>
+
+  <CbfGridToolbar searchLabel="Search commitments">
+    <EsaButton variant="primary" size="sm" icon="plus" data-crs-create-open>Create new CRS commitment</EsaButton>
+  </CbfGridToolbar>
 
   <!-- AG Grid mounts here. autoHeight grows with rows so the page (not an inner
        pane) owns vertical scroll; the wrapper owns the framed surface. -->
   <div class="cbf-data-grid__grid" data-crs-grid></div>
 
-  <footer class="cbf-data-grid__footer repel">
-    <span class="typography-meta" data-crs-count>
-      Showing {commitments.length} of {commitments.length} commitments
-    </span>
-    <EsaIconButton variant="chrome" iconOnly icon="download" label="Download CSV" size="sm" data-crs-csv />
-  </footer>
+  <CbfGridFooter total={commitments.length} singular="CRS commitment" plural="CRS commitments" />
 
   <!-- The real esa-pill lego, server-rendered once per status with the design-
        system scope hash intact. The grid's Status cell renderer clones the
@@ -176,6 +162,8 @@ const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
   import '@esa/ecology/esa-chip-group';
   import { withBase } from '../../lib/base';
   import { gridDateFormatter as dateFmt, asGridDate as asDate, escGridHtml as esc, wireDataGrid } from '../shared/grid-chrome';
+  import { isoToUSDate } from '../../lib/dates';
+  import { CURRENT_YEAR } from '../../data/crs-commitments.mjs';
   import { joinMultiValue } from '../../lib/multi-value';
   import { wireCorPicker } from './cor-picker';
 
@@ -224,79 +212,80 @@ const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
     let categoryValue = '';
     let statusValue = '';
 
-    // Only number/title/source feed quick search (category/status have their own
-    // chip filters) — defaultColDef opts every column out, the three opt back in.
     const handle = wireDataGrid<Commitment>({
       root,
       gridSelector: '[data-crs-grid]',
       dataSelector: '[data-crs-data]',
-      searchSelector: '[data-crs-search]',
-      countSelector: '[data-crs-count]',
-      csvSelector: '[data-crs-csv]',
-      countNoun: 'commitments',
+      records: { singular: 'CRS commitment', plural: 'CRS commitments' },
+      pageFilters: {
+        active: () => categoryValue !== '' || statusValue !== '',
+        clear: () => {
+          categoryValue = '';
+          statusValue = '';
+          if (categoryFilter) categoryFilter.value = '';
+          if (statusFilter) statusFilter.value = '';
+        },
+      },
       csvFileName: '2020-crs-commitments.csv',
       suppressCellFocus: true,
       columnDefs: [
         {
-          headerName: 'Number', field: 'number', colId: 'number',
+          headerName: 'Commitment number', field: 'number', colId: 'number',
           cellClass: 'cbf-grid-id', minWidth: 130,
-          getQuickFilterText: (p) => p.data?.number ?? '',
           cellRenderer: (p: { value: string }) =>
             `<a class="cbf-grid-link" href="${esc(withBase('/crs-commitments/' + p.value))}">${esc(p.value)}</a>`,
         },
         {
-          headerName: 'Commitment', field: 'title', colId: 'title', flex: 3, minWidth: 260,
-          getQuickFilterText: (p) => p.data?.title ?? '',
+          headerName: 'Commitment title', field: 'title', colId: 'title', flex: 3, minWidth: 260,
           cellRenderer: (p: { value: string; data: Commitment }) =>
             `<a class="cbf-grid-link" href="${esc(withBase('/crs-commitments/' + p.data.number))}">${esc(p.value)}</a>`,
         },
         {
           headerName: 'Source', field: 'source', colId: 'source', flex: 2, minWidth: 200,
-          getQuickFilterText: (p) => p.data?.source ?? '',
         },
-        { headerName: 'Section', field: 'sectionNumber', colId: 'sectionNumber', minWidth: 100 },
-        { headerName: 'Page', field: 'pageNumber', colId: 'pageNumber', minWidth: 90 },
+        { headerName: 'Section number', field: 'sectionNumber', colId: 'sectionNumber', minWidth: 100 },
+        { headerName: 'Page number', field: 'pageNumber', colId: 'pageNumber', minWidth: 90 },
         { headerName: 'Category', field: 'category', colId: 'category', minWidth: 130 },
         { headerName: 'Subcategory', field: 'subcategory', colId: 'subcategory', minWidth: 140 },
-        { headerName: 'Type', field: 'commitmentType', colId: 'commitmentType', minWidth: 120 },
-        { headerName: 'Frequency', field: 'frequency', colId: 'frequency', minWidth: 120 },
-        { headerName: 'Description', field: 'description', colId: 'description', minWidth: 220 },
-        { headerName: 'Interpretation', field: 'interpretation', colId: 'interpretation', minWidth: 220 },
-        { headerName: 'Implementation', field: 'implementation', colId: 'implementation', minWidth: 220 },
+        { headerName: 'Commitment type', field: 'commitmentType', colId: 'commitmentType', minWidth: 120 },
+        { headerName: 'Commitment frequency', field: 'frequency', colId: 'frequency', minWidth: 120 },
+        { headerName: 'Commitment description', field: 'description', colId: 'description', minWidth: 220 },
+        { headerName: 'Commitment interpretation', field: 'interpretation', colId: 'interpretation', minWidth: 220 },
+        { headerName: 'Commitment implementation', field: 'implementation', colId: 'implementation', minWidth: 220 },
         { headerName: 'Notes', field: 'notes', colId: 'notes', minWidth: 180 },
         {
           headerName: 'Other associated commitments', field: 'otherAssociatedCommitments',
           colId: 'otherAssociatedCommitments', minWidth: 200,
         },
         {
-          headerName: 'Start', field: 'startDate', colId: 'startDate', minWidth: 120,
+          headerName: 'Start date', field: 'startDate', colId: 'startDate', minWidth: 120,
           cellDataType: 'date',
           valueGetter: (p) => asDate(p.data?.startDate),
           valueFormatter: (p) => (p.value instanceof Date ? dateFmt.format(p.value) : ''),
         },
         {
-          headerName: 'End', field: 'endDate', colId: 'endDate', minWidth: 120,
+          headerName: 'End date', field: 'endDate', colId: 'endDate', minWidth: 120,
           cellDataType: 'date',
           valueGetter: (p) => asDate(p.data?.endDate),
           valueFormatter: (p) => (p.value instanceof Date ? dateFmt.format(p.value) : ''),
         },
-        { headerName: 'Deliverable', field: 'deliverable', colId: 'deliverable', minWidth: 180 },
+        { headerName: 'CRS commitment deliverable', field: 'deliverable', colId: 'deliverable', minWidth: 180 },
         { headerName: 'Deliverable frequency', field: 'deliverableFrequency', colId: 'deliverableFrequency', minWidth: 160 },
         {
-          headerName: 'Document due', field: 'documentDueDate', colId: 'documentDueDate', minWidth: 120,
+          headerName: 'Document due date', field: 'documentDueDate', colId: 'documentDueDate', minWidth: 120,
           // CBF-8591: no dated document → "N/A", never a blank cell (or CSV field).
           valueFormatter: (p) => p.value || 'N/A',
         },
         { headerName: 'Lead agency', field: 'leadAgency', colId: 'leadAgency', minWidth: 130 },
         { headerName: 'Partner agency', field: 'partnerAgency', colId: 'partnerAgency', minWidth: 140 },
-        { headerName: 'Partner POC', field: 'partnerPOC', colId: 'partnerPOC', minWidth: 150 },
-        { headerName: 'Policy lead', field: 'policyLead', colId: 'policyLead', minWidth: 150 },
-        { headerName: 'BiOp SME', field: 'biopSME', colId: 'biopSME', minWidth: 150 },
-        { headerName: 'COR', field: 'cor', colId: 'cor', minWidth: 150 },
-        { headerName: 'NMFS POC', field: 'nmfsPOC', colId: 'nmfsPOC', minWidth: 150 },
-        { headerName: 'Associated projects', field: 'associatedProjects', colId: 'associatedProjects', minWidth: 180 },
+        { headerName: 'Partner action agency POC', field: 'partnerPOC', colId: 'partnerPOC', minWidth: 150 },
+        { headerName: 'BPA policy lead', field: 'policyLead', colId: 'policyLead', minWidth: 150 },
+        { headerName: 'BPA BiOp SME', field: 'biopSME', colId: 'biopSME', minWidth: 150 },
+        { headerName: 'BPA COR', field: 'cor', colId: 'cor', minWidth: 150 },
+        { headerName: 'NMFS or USFWS POC', field: 'nmfsPOC', colId: 'nmfsPOC', minWidth: 150 },
+        { headerName: 'Known associated projects', field: 'associatedProjects', colId: 'associatedProjects', minWidth: 180 },
         {
-          headerName: 'Status', field: 'status', colId: 'status', minWidth: 140,
+          headerName: `${CURRENT_YEAR} status`, field: 'status', colId: 'status', minWidth: 140,
           comparator: (a: string, b: string) => statusRank(a) - statusRank(b),
           cellRenderer: (p: { value: string }) =>
             `<span class="cbf-grid-status">${badgeHTML.get(p.value) ?? esc(p.value)}</span>`,
@@ -322,7 +311,7 @@ const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
       gridApi.onFilterChanged();
     });
 
-    // "Create new CRS Commitment" → open the dialog, add the row client-side on
+    // "Create new CRS commitment" → open the dialog, add the row client-side on
     // submit. This spoke has no backend to persist to (see the dialog's own
     // header note) — the row lives only in this grid's in-memory rowData.
     const createOpenBtn = root.querySelector<HTMLElement>('[data-crs-create-open]');
@@ -390,8 +379,9 @@ const associatedProjectsOptions = uniqueSplitValues('associatedProjects');
         implementation: createFieldValue('implementation'),
         notes: createFieldValue('notes'),
         otherAssociatedCommitments: createFieldValue('otherAssociatedCommitments'),
-        startDate: createFieldValue('startDate'),
-        endDate: createFieldValue('endDate'),
+        // The picker gives ISO; rows hold MM/DD/YYYY (see src/lib/dates.ts).
+        startDate: isoToUSDate(createFieldValue('startDate')) ?? '',
+        endDate: isoToUSDate(createFieldValue('endDate')) ?? '',
         deliverable: createFieldValue('deliverable'),
         deliverableFrequency: createFieldValue('deliverableFrequency') || 'N/A',
         documentDueDate: createFieldValue('documentDueDate'),
