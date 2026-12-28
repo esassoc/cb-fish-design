@@ -43,14 +43,10 @@ var GIS_TARGETS = {
   perimeter: { kind: 'pp', id: 'perimeter', geo: 'polygon', label: 'project boundary', role: 'boundary' },
   reach_len: { kind: 'pp', id: 'reach_len', geo: 'line', label: 'stream reach', role: 'reach' },
   fp_poly:   { kind: 'pp', id: 'fp_poly', geo: 'polygon', label: 'existing floodplain', role: 'floodplain' },
-  pc_fp:     { kind: 'pp', id: 'pc_fp', geo: 'polygon', label: 'designed floodplain', role: 'floodplain' },
-  ch_width:  { kind: 'chw', id: 'ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
-               help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
-  pc_ch_width: { kind: 'chw', id: 'pc_ch_width', geo: 'line', many: 3, label: 'channel width cross-sections', role: 'channel', noClip: true,
-               help: 'Each line’s width is the straight distance between its ends. They fill measurements 1 to 3, empty ones first.' },
+  pc_fp:     { kind: 'pp', id: 'pc_fp', geo: 'polygon', label: 'designed floodplain', role: 'floodplainDesigned' },
   // Each feature becomes a new reach (filling an empty one of its kind first).
   // Its kind comes from the dialog's "Import as" choice: read from the file, or all one kind.
-  reaches:   { kind: 'reachadd', geo: 'line', many: true, label: 'reaches', role: 'reach',
+  reaches:   { kind: 'reachadd', geo: 'line', many: true, label: 'reaches', role: 'primaryReach1',
                help: 'By default, lines named or tagged as secondary or side channels come in as secondary channels and the rest as primary. Use Import as to change that, or change any reach’s type on its card afterward.' },
   structures:{ kind: 'struct', family: 'channel', geo: 'point', many: true, label: 'wood structures', role: 'structCms',
                help: 'Each point goes on the nearest reach. Use Design to give the points their structure designs: from a field in the file (one design per value, matched to your designs by name or added as new ones), or all the same design. Large and small piece counts in the file are used too.' },
@@ -177,15 +173,14 @@ function gisLcFirst(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase(
 
 function gisTarget(key) { return GIS_TARGETS[key] || null; }
 
-// The button. Every import button looks the same (testers found the three earlier
-// sizes confusing): the panel's small outlined pm-draw-btn, "⇪ Import from file".
-// 'step': on its own line under the step's Draw button. 'add': beside a "+ Add …"
-// button. 'row': beside a row's Draw/Redraw.
+// The button. It matches the buttons it sits with. 'step' (the default): full width,
+// in a step's stack of Draw/Redraw/Edit buttons. 'add': small, beside a "+ Add …"
+// button. 'row': small, beside a row's Draw/Redraw.
 function gisImportButtonHtml(key, variant) {
   if (!gisTarget(key)) return '';
   var click = 'onclick="event.stopPropagation();openGisImport(\'' + key.replace(/'/g, '') + '\')"';
-  var btn = '<button class="pm-draw-btn secondary" title="Import from a GIS file" ' + click + '>&#8682; Import from file</button>';
-  return (variant === 'add' || variant === 'row') ? btn : '<div class="wz-import-line">' + btn + '</div>';
+  var cls = (variant === 'add' || variant === 'row') ? 'pm-draw-btn' : 'wz-action-btn';
+  return '<button class="' + cls + ' secondary" title="Import from a GIS file" ' + click + '>&#8682; Import from file</button>';
 }
 
 // Rows labelled by what they measure, not what's drawn: name the shape instead.
@@ -204,7 +199,7 @@ function gisRowImportHtml(id, geo, label) {
 // One designed reach's line, from its card on the Draw reaches step.
 // Styled like the card's other action buttons (attrs carries their shared inline style).
 function gisReachImportHtml(pc, attrs) {
-  GIS_TARGETS['reach:' + pc.id] = { kind: 'reachinto', pcId: pc.id, geo: 'line', label: gisLcFirst(pc.name), role: 'reach' };
+  GIS_TARGETS['reach:' + pc.id] = { kind: 'reachinto', pcId: pc.id, geo: 'line', label: gisLcFirst(pc.name), role: channelKind(pc) + 'Reach1' };
   return '<button class="pm-draw-btn secondary" ' + (attrs || '') + ' title="Import from a GIS file" onclick="event.stopPropagation();openGisImport(\'reach:' + pc.id + '\')">&#8682; Import from file</button>';
 }
 
@@ -212,8 +207,9 @@ function gisReachImportHtml(pc, attrs) {
 function gisMultiImportHtml(key, geo, label) {
   GIS_TARGETS['multi:' + key] = {
     kind: 'multi', key: key, geo: geo, many: true, label: gisLcFirst(label) + 's', drawLabel: label,
-    role: key === 'pp_wetland' ? 'wetlandExisting' : key === 'fp_wetland_enhance' ? 'wetlandEnhance' : null,
-    help: key === 'fp_wetland_enhance' ? 'Each area keeps only the part that overlaps an existing wetland, the same as a drawn one.' : ''
+    role: key === 'pp_wetland' ? 'wetlandExisting' : key === 'fp_wetland_enhance' ? 'wetlandEnhance' : key === 'wood' ? 'woodArea' : null,
+    help: key === 'fp_wetland_enhance' ? 'The part of each area inside an existing wetland counts as enhancement, and the rest as addition.'
+        : key === 'wood' ? 'Large and small piece counts in the file are used too.' : ''
   };
   return gisImportButtonHtml('multi:' + key, 'add');
 }
@@ -471,13 +467,12 @@ function gisAssess(f, t, we) {
   }
   if (t.geo === 'polygon' && f.pts.length < 3) { a.reason = 'Fewer than 3 points'; return a; }
   if (t.geo === 'line' && f.pts.length < 2) { a.reason = 'Fewer than 2 points'; return a; }
-  if (t.kind === 'chw') a.summary = Math.round(f.pts[0].distanceTo(f.pts[f.pts.length - 1]) * 3.28084).toLocaleString() + ' ft across';
   else if (t.geo === 'polygon') a.summary = (geoAreaM2(f.pts) * 0.000247105).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ac';
   else if (t.geo === 'line') a.summary = Math.round(geoLen(f.pts) * 3.28084).toLocaleString() + ' ft';
   if (t.geo === 'point') {
     // Points are placed the way a click is, which refuses one outside the boundary.
     if (!isPtInsidePerimeter(we, f.pts[0])) { a.reason = 'Outside the project boundary'; return a; }
-  } else if (t.id !== 'perimeter' && !t.noClip && gisHasPerim(we)) {
+  } else if (t.id !== 'perimeter' && gisHasPerim(we)) {
     // Everything but the boundary itself is clipped to the boundary on save, the
     // same as a drawn shape — so say so now, and rule out ones that would vanish.
     var clipped = clipPtsToPerimeter(we, f.pts.slice(), t.geo);
@@ -515,7 +510,7 @@ function gisRenderBody() {
   var t = gisTarget(gisImport.key);
   var body = document.getElementById('gis-import-body');
   var desc = t.many
-    ? 'Choose a GIS file, then pick the ' + t.label + ' in it' + (t.many === true ? ', as many as you need' : ' (up to ' + t.many + ')') + '. Each one goes in as if you’d drawn it, so you can still edit or delete it.'
+    ? 'Choose a GIS file, then pick the ' + t.label + ' in it, as many as you need. Each one goes in as if you’d drawn it, so you can still edit or delete it.'
     : 'Choose a GIS file, then pick the ' + t.label + ' in it. It goes in as if you’d drawn it, so you can still edit or redraw it.';
   if (t.help) desc += ' ' + t.help;
   body.innerHTML =
@@ -588,7 +583,6 @@ function gisFileStatus() {
   var msg = 'From <b>' + gisEsc(fileName) + '</b>: ' + usable + ' of ' + n + ' feature' + plural + ' can be used.';
   if (t.many) {
     var k = gisImport.selected.length;
-    if (typeof t.many === 'number' && k > t.many) return gisStatus('&#9888; ' + k + ' selected. This step takes up to ' + t.many + '.', 'warning');
     msg += ' ' + (k ? k + ' selected.' : 'Select the ones to import.');
   }
   gisStatus(msg + ' To use a different file, choose it above.', 'done');
@@ -671,7 +665,7 @@ function gisShowList(items) {
     opts = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
   }
   if (t.many) {
-    if (gisImport.usableCount > 1 && t.many === true) {
+    if (gisImport.usableCount > 1) {
       var all = document.createElement('esa-checkbox');
       all.setAttribute('size', 'sm');
       all.setAttribute('label', 'Select all that can be used');
@@ -728,8 +722,7 @@ function gisSetSelected(sel, fromChooser) {
   }
   gisStylePreview();
   gisFileStatus();
-  var tooMany = typeof t.many === 'number' && sel.length > t.many;
-  gisSetImportEnabled(sel.length > 0 && !tooMany);
+  gisSetImportEnabled(sel.length > 0);
 }
 
 // A click on the preview: pick it (one-feature steps) or tick/untick it.
@@ -822,25 +815,20 @@ var GIS_SAVE = {
     var d = ppOwner(getActiveWE(), t.id).ppData[t.id];
     return !!(d && d.layer);
   },
-  chw: function(t, pts, x, n, ctx) {
-    var slot = ctx.slots[n];
-    startPPDraw(t.id, slot);
-    drawPts = [pts[0], pts[pts.length - 1]]; // a width is end to end
-    finishPPDraw();
-    var d = ppOwner(getActiveWE(), t.id).ppData[t.id];
-    var lines = (d && d.lines) || [];
-    return !!(lines[slot] && lines[slot].lengthM);
-  },
   sow: function(t, pts) {
     startSOWDraw(t.id, t.geo, t.drawLabel); drawPts = pts; finishSOWDraw();
     var d = sowOwner(getActiveWE(), t.id).sowLayers[t.id];
     return !!(d && d.layer);
   },
-  multi: function(t, pts) {
+  multi: function(t, pts, x) {
     wizardAddFPMultiItem(t.key, t.geo, t.drawLabel);
     var id = sowDrawing && sowDrawing.id;
     drawPts = pts; finishSOWDraw();
     var d = id && getActiveWE().sowLayers[id];
+    if (d && t.key === 'wood') {
+      var c = gisCountsFrom(x.f.props), ref = findFPMultiRef(getActiveWE(), id);
+      if (ref) { ref.item.large = c.large || 0; ref.item.small = c.small || 0; }
+    }
     return !!d;
   },
   reachinto: function(t, pts) {
@@ -873,7 +861,6 @@ function confirmGisImport() {
   var t = gisTarget(gisImport.key); if (!t) return;
   var chosen = gisImport.features.filter(function(x){ return x.a.usable && gisImport.selected.indexOf(x.i) >= 0; });
   if (!chosen.length) { gisStatus('&#9888; Choose a feature to import.', 'warning'); return; }
-  if (typeof t.many === 'number' && chosen.length > t.many) { gisFileStatus(); return; }
   var we = getActiveWE(); if (!we) return;
   if (t.kind === 'pp') {
     var owner = ppOwner(we, t.id), d = owner.ppData[t.id];
@@ -882,21 +869,13 @@ function confirmGisImport() {
       if (owner.ppData[t.id] && owner.ppData[t.id].layer) return; // they said no — leave the dialog open
     }
   }
-  var ctx = {};
-  if (t.kind === 'chw') {
-    // Fill the empty measurements first, then replace drawn ones in order.
-    var chwD = ppOwner(we, t.id).ppData[t.id];
-    var lines = (chwD && chwD.lines) || [];
-    var has = function(i){ return lines[i] && lines[i].lengthM; };
-    ctx.slots = [0, 1, 2].filter(function(i){ return !has(i); }).concat([0, 1, 2].filter(has));
-  }
   closeGisImport();
   var keepReach = we.activePCId; // structure imports move between reaches; come back after
   var saved = [], failed = [], bounds = null;
   chosen.forEach(function(x, n) {
     if (n) gisNextMs();
     var pts = gisPts((x.a.asPolygon || x.f).pts);
-    if (GIS_SAVE[t.kind](t, pts, x, n, ctx)) {
+    if (GIS_SAVE[t.kind](t, pts, x)) {
       saved.push(x);
       var b = L.latLngBounds(pts);
       bounds = bounds ? bounds.extend(b) : b;

@@ -56,6 +56,7 @@ const fy = '2026';
 
 // Cache-bust the vanilla JS in dev so browsers don't serve stale versions
 const mapSowSrc = import.meta.env.BASE_URL + 'scripts/map-sow.js?v=' + Date.now();
+const regionsSrc = import.meta.env.BASE_URL + 'scripts/map-sow-regions.js?v=' + Date.now();
 const gisImportSrc = import.meta.env.BASE_URL + 'scripts/map-sow-gis-import.js?v=' + Date.now();
 ---
 <!-- manifest:
@@ -135,6 +136,7 @@ const gisImportSrc = import.meta.env.BASE_URL + 'scripts/map-sow-gis-import.js?v
     window.MSOW_WORK_ELEMENTS_HREF = workElementsHref;
   </script>
   <script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script is:inline src={regionsSrc}></script>
   <script is:inline src={mapSowSrc}></script>
   <script is:inline src={gisImportSrc}></script>
 

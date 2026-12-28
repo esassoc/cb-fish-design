@@ -574,12 +574,22 @@ esa-select.pm-input, esa-text-field.pm-input { width: 100%; border: none; paddin
    link — so nothing here re-implements a checkbox. Checked Beacon: its map pages
    have no layer-visibility legend to port. */
 .msow-shape-group { margin-bottom: 8px; }
-.msow-shape-group-cb { display: block; margin-bottom: 2px; }
+.msow-shape-group-cb { margin-bottom: 2px; }
+/* esa-checkbox is inline-block, so its height follows the text baseline, which moves
+   when the box is empty: unchecked rows came out 2px taller and the legend jumped. */
+#map-legend esa-checkbox { display: flex; }
 .msow-shape-row { padding-left: 14px; }
 .msow-shape-row esa-checkbox { flex: 1; min-width: 0; }
 .msow-shape-row .leg-poly, .msow-shape-row .leg-line, .msow-shape-row .leg-point { margin-left: auto; }
+/* bcn-lego-checked: a reach's name on the map, inside a Leaflet divIcon built at
+   runtime. esa-pill and esa-badge are compile-time .astro legos, so they can't be
+   used there. Checked Beacon: no map label to port. */
+.msow-reach-name { display: inline-flex; align-items: center; gap: 6px; transform: translate(-50%, calc(-100% - 12px)); padding: 2px 8px; border-radius: 4px; background: var(--color-background-elevation-raised); color: var(--color-content-default); font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.msow-reach-name > span { width: 14px; height: 4px; border-radius: 2px; flex: none; }
+.msow-reach-name.is-dim { opacity: .75; font-weight: 400; }
 .msow-shape-empty { color: var(--color-content-default-tertiary); max-width: 180px; white-space: normal; }
 .msow-shape-reset { cursor: pointer; color: var(--color-content-brand); text-decoration: underline; font-size: 11px; }
+.msow-shape-reset.is-idle { visibility: hidden; } /* keeps its line, so the legend doesn't jump when it appears */
 .leg-point { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
 /* Several pin colors in one legend row (structure types): a tight run of dots. */
 .leg-points { display: inline-flex; gap: 2px; flex-shrink: 0; margin-left: auto; }
@@ -1035,12 +1045,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .wz-struct-place { display: flex; align-items: center; gap: 10px; }
 .wz-struct-count { font-size: 11px; color: var(--color-content-default-tertiary); }
 .wz-struct-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.wz-struct-actions .pm-draw-btn + .pm-draw-btn { margin-inline-start: 0; } /* the gap spaces them, also when they wrap */
 .wz-struct-num-badge { flex-shrink: 0; align-self: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 18px; }
 .wz-struct-totals { margin-top: 10px; }
 .wz-struct-link { font-size: 12px; }
-
-/* Import from file under a step's full-width Draw button: same small button as everywhere else. */
-.wz-import-line { margin-top: 8px; }
 /* A draw row (floodplain/riparian steps): label + value, then its Draw/Redraw and
    Import from file on their own line so long labels don't squeeze them. */
 .wz-draw-row { flex-wrap: wrap; row-gap: 8px; }
