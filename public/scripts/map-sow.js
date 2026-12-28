@@ -19,7 +19,7 @@ var PP_DEFS = [
   {id:'valley_len',label:'Valley length',               geo:'line',    method:'calc',     multi:0, segment:false, desc:'Straight-line distance between reach start and end points (auto-calculated from reach).'},
   {id:'sinuosity', label:'Sinuosity',                   geo:null,      method:'calc',     multi:0, segment:false, desc:'Reach length divided by valley length.'},
   {id:'avg_slope', label:'Average reach slope',         geo:null,      method:'calc',     multi:0, segment:false, desc:'Auto-calculated from USGS 10M DEM elevation data.'},
-  {id:'ch_width',  label:'Average channel width',       geo:'line',    method:'measured', multi:3, segment:false, desc:'3 cross-section lines at representative riffle locations.'},
+  {id:'ch_width',  label:'Average channel width',       geo:'line',    method:'measured', multi:3, segment:false, desc:'3 cross-section lines, at the middle of the top, middle and bottom thirds of the reach.'},
   {id:'bank_ht',   label:'Average bank height',         geo:null,      method:'calc',     multi:0, segment:false, desc:'Auto-calculated as the average of bank heights entered with each channel width measurement.'},
   {id:'area_ch',   label:'Area of channel',             geo:'polygon', method:'measured', multi:0, segment:false, desc:'Digitize over data layers.'},
   {id:'fp_left',   label:'Left floodplain area',        geo:'line',    method:'measured', multi:0, segment:false, desc:'Draw the outer edge of the left floodplain — inner edge auto-completes along channel buffer.'},
@@ -28,7 +28,7 @@ var PP_DEFS = [
   {id:'area_fp',   label:'Total active floodplain area',geo:null,      method:'calc',     multi:0, segment:false, desc:'Auto-calculated: left + right floodplain areas.'},
   {id:'fp_poly',   label:'Existing floodplain area',    geo:'polygon', method:'measured', multi:0, segment:false, desc:'Draw the existing floodplain extent — the stream channel is subtracted automatically to give net floodplain area.'},
   {id:'pc_fp',     label:'Designed floodplain area',    geo:'polygon', method:'measured', multi:0, segment:false, desc:'Draw the designed floodplain extent — the primary channel area is subtracted automatically.'},
-  {id:'pc_ch_width', label:'Designed channel width',    geo:'line',    method:'measured', multi:3, segment:false, wizardOnly:true, desc:'3 cross-section lines across a designed reach, perpendicular to it.'},
+  {id:'pc_ch_width', label:'Designed channel width',    geo:'line',    method:'measured', multi:3, segment:false, wizardOnly:true, desc:'3 cross-section lines across a designed reach, perpendicular to it, at the middle of its top, middle and bottom thirds.'},
   {id:'substrate', label:'Reach-averaged substrate',    geo:null,      method:'entered',  multi:0, segment:false, desc:'Prioritization substrate data layer.', inputLabel:'Dominant substrate', inputType:'select', opts:['','Silt','Sand','Gravel','Cobble','Boulders','Bedrock']}
 ];
 
@@ -87,7 +87,11 @@ var MAP_COLOR_TOKENS = [
   'background-utility-danger',
   // A neutral for gravel placements: every dataviz hue above is already some other
   // feature's color, and gravel needs to read apart from the orange structure pins.
-  'content-default-secondary'
+  'content-default-secondary',
+  // Blues for the primary-reach shades (the greens for secondaries are the
+  // sequential tokens above), and a purple for the designed floodplain.
+  'blue-7', 'blue-8', 'blue-11', 'blue-12', 'plum-9',
+  'brown-11' // wood placement areas
 ];
 
 // Role -> token. This is the part meant to be tweaked (by hand here, or live via
@@ -101,13 +105,30 @@ var MAP_COLOR_ROLES = {
   // splitFpByReach()/doFpSplit()/doFpFlip()/the fp_left/fp_right/fp_split
   // wizard-step render cases, is unreachable, same dead shape as CHU
   // Glide/Run above). fp_left/fp_right/pc_fp/area_fp all resolve through
-  // the one 'floodplain' role now.
-  floodplain:       'background-dataviz-categorical-1', // fp_poly, pc_fp, fp_left, fp_right, area_fp
+  // the one 'floodplain' role now, except pc_fp (floodplainDesigned).
+  floodplain:       'background-dataviz-categorical-1', // fp_poly, fp_left, fp_right, area_fp
+  // Not the existing floodplain's green: the two are on the map together while the
+  // designed one is drawn, and dashed vs solid alone wasn't enough to tell them apart.
+  floodplainDesigned: 'plum-9',                         // pc_fp
   channel:          'background-dataviz-categorical-2', // area_ch, pc-area
-  reach:            'background-dataviz-categorical-3', // reach_len, pc-reach
+  reach:            'background-dataviz-categorical-3', // reach_len (pre-project)
+  // Designed reaches (line, area and labels): shades of blue for primary channels,
+  // shades of green for secondary ones, by position. Slots 1 and 2 are the most
+  // distinct pair, since most designs have only one or two of a kind. A fifth reach
+  // of a kind starts over at slot 1; its name on the map tells it apart.
+  primaryReach1:    'blue-11',
+  primaryReach2:    'blue-12',
+  primaryReach3:    'blue-8',
+  primaryReach4:    'blue-7',
+  secondaryReach1:  'background-dataviz-sequential-4',
+  secondaryReach2:  'background-dataviz-sequential-6',
+  secondaryReach3:  'background-dataviz-sequential-2',
+  secondaryReach4:  'background-dataviz-sequential-1',
   boundary:         'background-dataviz-categorical-4', // perimeter
-  wetlandEnhance:   'background-dataviz-categorical-5', // fp_wetland_enhance
+  wetlandEnhance:   'background-dataviz-categorical-5', // fp_wetland_enhance, inside an existing wetland
+  wetlandAdd:       'background-dataviz-categorical-3', // fp_wetland_enhance, outside every existing wetland
   wetlandExisting:  'background-dataviz-categorical-6', // pp_wetland
+  woodArea:         'brown-11',                         // fpMulti.wood
   chuRiffle:        'background-dataviz-categorical-7',
   chuPool:          'background-dataviz-categorical-8',
   // 'Glide'/'Run' CHU types (and the generic 'unassigned' fallback) are dead:
@@ -122,35 +143,14 @@ var MAP_COLOR_ROLES = {
   // to just reuse the dead 'chuRun' token with no honest name of its own —
   // it's real and live, so it gets a real role.
   widthSegments:    'background-dataviz-diverging-6',
-  secondaryChannel: 'background-dataviz-sequential-6',
   structCms:        'background-dataviz-categorical-3', // channel margin -> reach hue
   structMcs:        'background-dataviz-categorical-2', // mid-channel -> channel hue
   structFps:        'background-dataviz-categorical-1', // floodplain structure -> floodplain hue
-  structScs:        'background-dataviz-sequential-6',  // side-channel structure -> secondary-channel hue
+  structScs:        'background-dataviz-sequential-4',  // side-channel structure -> secondary-channel hue
   structCss:        'background-utility-danger',        // channel-spanning -> status accent
   gravel:           'content-default-secondary',        // gravel placement pins (stone gray)
-  // A work element only ever has ONE primary channel today — newWEData() creates
-  // exactly one (newPrimaryChannel(1)) and nothing anywhere pushes a second onto
-  // we.primaryChannels. pcChannelColor()'s per-index cycling (PC_CHANNEL_COLORS,
-  // just below) still exists in case that ever changes, but only slot 1 is
-  // reachable today.
-  //
-  // Slot 1 used to be its own role here ('pcChannel') pointed at the exact same
-  // token as 'reach' — meaning the color editor showed "Reach / Primary Channel"
-  // and "Primary Channel" as two separately-editable rows that happened to start
-  // out identical, but silently diverged the moment either one was changed alone
-  // (confirmed: the Design-section legend row reads mapColor('reach'), so editing
-  // "Primary Channel" alone changed the actual pc-reach/pc-area geometry on the
-  // map without updating what the legend showed for it). Removed the duplicate —
-  // slot 1 now reads 'reach' directly (see rebuildMapPalettes()), so pre-project
-  // reach and the design channel's unified reach+area color are one and the same
-  // role, editable in one place, exactly like floodplain already works.
 };
-// PC_CHANNEL_COLORS needs one entry per pcChannelColor() cycle slot regardless
-// of whether >1 primary channel is reachable today; slots 2-5 aren't user-facing
-// roles (see pcChannel above) so they're assigned directly here rather than via
-// MAP_COLOR_ROLES/the editor.
-var PC_CHANNEL_EXTRA_TOKENS = ['background-dataviz-categorical-7', 'background-dataviz-categorical-8', 'background-dataviz-categorical-5', 'background-dataviz-categorical-6'];
+var REACH_COLOR_SLOTS = 4; // primaryReach1–4 and secondaryReach1–4
 
 // Snapshot of the shipped mapping, for the editor's "Reset to default" — taken
 // once, before anything (including the editor itself) has a chance to mutate
@@ -182,14 +182,15 @@ function repaintAllMapColors() {
       if (d.layer) d.layer.setStyle({color: col, fillColor: col});
       if (d.bufferLayer) d.bufferLayer.setStyle({color: col, fillColor: col});
     });
-    ['pp_wetland', 'fp_wetland_enhance'].forEach(function(key) {
-      var role = key === 'pp_wetland' ? 'wetlandExisting' : 'wetlandEnhance';
-      var col = mapColor(role);
-      ((we.fpMulti && we.fpMulti[key]) || []).forEach(function(item) {
-        var d = we.sowLayers[item.id];
-        if (d && d.layer) d.layer.setStyle({color: col, fillColor: col});
-      });
+    ((we.fpMulti && we.fpMulti['pp_wetland']) || []).forEach(function(item) {
+      var d = we.sowLayers[item.id], col = mapColor('wetlandExisting');
+      if (d && d.layer) d.layer.setStyle({color: col, fillColor: col});
     });
+    ((we.fpMulti && we.fpMulti['wood']) || []).forEach(function(item) {
+      var d = we.sowLayers[item.id], col = mapColor('woodArea');
+      if (d && d.layer) d.layer.setStyle({color: col, fillColor: col});
+    });
+    refreshWetlandWork(we); // drawn in two colors, so rebuilt rather than restyled
     if (we.ppChuUnits && we.ppChuUnits.length) renderPPChuUnits(we);
     var savedActivePCId = we.activePCId;
     (we.primaryChannels || []).forEach(function(pc) {
@@ -205,7 +206,7 @@ function repaintAllMapColors() {
       var pcArea = pc.sowLayers['pc-area'];
       if (pcArea && pcArea.layer) pcArea.layer.setStyle({color: pcCol, fillColor: pcCol});
       var pcFp = pc.ppData && pc.ppData['pc_fp'];
-      if (pcFp && pcFp.layer) pcFp.layer.setStyle({color: mapColor('floodplain'), fillColor: mapColor('floodplain')});
+      if (pcFp && pcFp.layer) pcFp.layer.setStyle({color: mapColor('floodplainDesigned'), fillColor: mapColor('floodplainDesigned')});
       if (pc.chuUnits && pc.chuUnits.length) renderCHUUnits(we);
       (pc.gravelPlacements || []).forEach(function(gp, gi){ if (gp.marker) gp.marker.setIcon(fpMultiLabelIcon(gi + 1, GRAVEL_COLOR)); });
     });
@@ -457,18 +458,13 @@ function rebuildMapPalettes() {
   CHU_COLOR.unassigned = CHU_COLOR.riffle;
   WETLAND_COLOR.existing = mapColor('wetlandExisting');
   WETLAND_COLOR.enhance = mapColor('wetlandEnhance');
+  WETLAND_COLOR.add = mapColor('wetlandAdd');
   STRUCT_COLOR.cms = mapColor('structCms');
   STRUCT_COLOR.mcs = mapColor('structMcs');
   STRUCT_COLOR.css = mapColor('structCss');
   STRUCT_COLOR.fps = mapColor('structFps');
   STRUCT_COLOR.scs = mapColor('structScs');
   GRAVEL_COLOR = mapColor('gravel');
-  // Slot 1 reads the shared 'reach' role directly (no separate 'pcChannel' role —
-  // see the comment on MAP_COLOR_ROLES above) so pre-project reach and the design
-  // channel's unified reach+area color track together as one editable role.
-  PC_CHANNEL_COLORS = [mapColor('reach')].concat(PC_CHANNEL_EXTRA_TOKENS.map(resolveColorToken));
-  SC_COLOR = mapColor('secondaryChannel');
-  SC_CHANNEL_COLORS = [SC_COLOR].concat(SC_CHANNEL_EXTRA_TOKENS.map(resolveColorToken));
 }
 function clearColorTokenCache() { _colorTokenCache = {}; }
 
@@ -864,18 +860,13 @@ function ppOwner(we, id) {
   return (id === 'pc_fp' || id === 'pc_ch_width') ? getActivePC(we) : we;
 }
 
-// Distinct colors per channel so multiple channels stay visually distinguishable
-// on the map. Primaries cycle PC_CHANNEL_COLORS; secondaries cycle their own
-// set, starting from the 'secondaryChannel' role, so the two kinds read apart.
-var PC_CHANNEL_COLORS = []; // filled by rebuildMapPalettes() (slot 1 = the shared 'reach' role, see MAP_COLOR_ROLES) before window.onload finishes
-var SC_CHANNEL_COLORS = []; // filled by rebuildMapPalettes() (slot 1 = the 'secondaryChannel' role)
-var SC_CHANNEL_EXTRA_TOKENS = ['background-dataviz-sequential-4', 'background-dataviz-diverging-2', 'background-dataviz-sequential-7'];
+// Each reach's own color: a shade of blue for a primary channel, of green for a
+// secondary one, by its position among reaches of its kind (see MAP_COLOR_ROLES).
 function pcChannelColor(we, pcId) {
   var pc = (we.primaryChannels||[]).filter(function(c){ return c.id === pcId; })[0];
   var kind = channelKind(pc);
   var idx = Math.max(0, channelsOfKind(we, kind).indexOf(pc));
-  var pal = kind === 'secondary' ? SC_CHANNEL_COLORS : PC_CHANNEL_COLORS;
-  return pal[idx % pal.length] || SC_COLOR;
+  return mapColor(kind + 'Reach' + (idx % REACH_COLOR_SLOTS + 1));
 }
 
 function newWEData() {
@@ -889,7 +880,7 @@ function newWEData() {
     structures: {fps:[],scs:[]},
     channelReaches: [], // flat ordered list for channel structures (cms/mcs/css)
     inputVals: {},
-    fpMulti: {grade:[], road:[], berm:[], revet:[], tailings:[], pp_wetland:[], fp_wetland_enhance:[]}, // [{id, vol}] — id keys into sowLayers for the drawn geometry
+    fpMulti: {grade:[], road:[], berm:[], revet:[], tailings:[], wood:[], pp_wetland:[], fp_wetland_enhance:[]}, // [{id, vol}] — id keys into sowLayers for the drawn geometry
     fpStructs: [],
     primaryChannels: [pc1], // designed reaches, primary and secondary: [{id, kind, name, flowType, sowLayers, inputVals, chuUnits, structures, structs, gravelPlacements, ppData, sowElev}]
     activePCId: pc1.id,
@@ -1787,10 +1778,8 @@ function calcFpCrossWidthFt(we, t) { var v = calcFpCrossWidth(we, t); return v ?
 // Same calculation for the new (designed) floodplain against the primary channel.
 function calcPCFPCrossWidth(we, t) {
   var pcReach = getActivePC(we).sowLayers['pc-reach']; if (!pcReach || !pcReach.layer) return null;
-  var fpD = getActivePC(we).ppData['pc_fp']; if (!fpD) return null;
-  var fpPts = null;
-  if (fpD.layer) { var ll2 = fpD.layer.getLatLngs(); fpPts = (ll2.length && Array.isArray(ll2[0])) ? ll2[0] : ll2; }
-  if (!fpPts || fpPts.length < 3) fpPts = fpD._pts;
+  var fpD = getActivePC(we).ppData['pc_fp']; if (!fpD || !fpD.layer) return null;
+  var fpPts = fpD._pts; // the outline as drawn: the layer is what's left after trimming, maybe in pieces
   if (!fpPts || fpPts.length < 3) return null;
   return calcCrossWidthCore(pcReach.layer, fpPts, t);
 }
@@ -1935,12 +1924,17 @@ function buildBufferPoly(pts, halfWidthM) {
   right = dedupe(right);
   if (left.length < 2 || right.length < 2) return null;
   var ring = left.concat(right.slice().reverse());
-  ring._left  = right.slice();  // right-hand side = left bank looking downstream
-  ring._right = left.slice();   // left-hand side = right bank looking downstream
-  // Upstream cap = average of first left and first right point
-  // Downstream cap = average of last left and last right point
-  ring._upstreamCap   = L.latLng((left[0].lat + right[0].lat)/2,                   (left[0].lng + right[0].lng)/2);
-  ring._downstreamCap = L.latLng((left[left.length-1].lat + right[right.length-1].lat)/2, (left[left.length-1].lng + right[right.length-1].lng)/2);
+  // Where the reach turns sharply within its own width (a small jog, a tight hairpin),
+  // the two offset sides cross and the polygon folds over itself.
+  if (ringCrossesItself(ring)) {
+    var clean = lineBuffer(pts, halfWidthM);
+    if (clean) {
+      var o = clean[0], kLng = 111320 * Math.cos(toRad(o.lat));
+      // Round corners come as many short edges: thin them, so "edit" stays usable.
+      var thin = L.LineUtil.simplify(clean.concat([o]).map(function(p){ return L.point((p.lng - o.lng) * kLng, (p.lat - o.lat) * 111320); }), halfWidthM * 0.03);
+      ring = thin.slice(0, -1).map(function(p){ return L.latLng(o.lat + p.y / 111320, o.lng + p.x / kLng); });
+    }
+  }
   return ring;
 }
 
@@ -2332,12 +2326,15 @@ function reClipFpPolyToPerimeter(we) {
 
 // Re-clip the primary channel's new-floodplain polygon to the current perimeter.
 function reClipPCFPToPerimeter(we) {
-  var pc = we && getActivePC(we);
-  var d = pc && pc.ppData['pc_fp'];
-  if (!d || !d.layer) return;
-  var pts = d._pts || d.layer.getLatLngs();
-  if (pts.length && Array.isArray(pts[0])) pts = pts[0];
-  commitPCFP(we, pts);
+  if (!we) return;
+  var savedPC = we.activePCId;
+  (we.primaryChannels || []).forEach(function(pc){
+    var d = pc.ppData['pc_fp'];
+    if (!d || !d._pts) return;
+    we.activePCId = pc.id;
+    commitPCFP(we, d._pts);
+  });
+  we.activePCId = savedPC;
 }
 
 function updateAreaChBuffer(we) {
@@ -2578,35 +2575,72 @@ function commitPCFP(we, pts) {
       if (clipped && clipped.length >= 3) pts = clipped;
     }
   }
-  var pcFpOwner = getActivePC(we);
-  var d = pcFpOwner.ppData['pc_fp'] || {};
-  pcFpOwner.ppData['pc_fp'] = d;
+  var d = getActivePC(we).ppData['pc_fp'] || {};
+  getActivePC(we).ppData['pc_fp'] = d;
   if (d.layer) { map.removeLayer(d.layer); d.layer = null; }
   d._pts = pts;
+  // Drawn first keeps its area. Editing, redrawing and importing over it all keep its
+  // place in line, so fixing a shape doesn't hand its overlap to another reach.
+  if (!d._order) d._order = 1 + Math.max.apply(null, [0].concat((we.primaryChannels || []).map(function(pc){ return (pc.ppData['pc_fp'] || {})._order || 0; })));
   var perimD2 = we.ppData['perimeter'];
   if (perimD2 && perimD2.layer) {
     var pp2 = perimD2.layer.getLatLngs();
     if (pp2.length && Array.isArray(pp2[0])) pp2 = pp2[0];
     d._outsidePerim = pp2.length>=3 && pts.some(function(p){ return !ptOnOrInsidePoly(p, pp2); });
   } else { d._outsidePerim = false; }
-  var pcAD = getActivePC(we).sowLayers['pc-area'];
-  var chRing = null;
-  if (pcAD && pcAD.layer) {
-    var lls = pcAD.layer.getLatLngs();
-    chRing = (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
-  }
-  // pc_fp ("New Floodplain") is the design-phase counterpart of fp_poly — same
-  // floodplain hue, not its own separate teal, so pre-project vs. design reads
-  // as "the same kind of thing, different phase" rather than two unrelated ones.
-  var col = mapColor('floodplain');
-  var net = floodplainNetOfChannel(pts, chRing);
-  d.layer = L.polygon(net.latlngs, {
-    color:col, fillColor:col, fillOpacity:0.18, weight:2, interactive:true
-  }).bindTooltip('Designed floodplain').addTo(map);
-  d.valueM = net.netM2;
-  d._channelCoverage = net.channelCoverage;
+  refreshDesignedFloodplains(we);
   var m = PP_DEFS.filter(function(x){return x.id==='pc_fp';})[0];
   if (m) renderPMRow(m);
+}
+
+function layerOuterRing(layer) {
+  var lls = layer ? layer.getLatLngs() : [];
+  return (lls.length && Array.isArray(lls[0])) ? lls[0] : lls;
+}
+function regionM2(parts) {
+  return parts.reduce(function(sum, p){
+    return sum + geoAreaM2(p.outer.map(L.latLng)) - p.holes.reduce(function(a, h){ return a + geoAreaM2(h.map(L.latLng)); }, 0);
+  }, 0);
+}
+function regionLatLngs(parts) { return parts.map(function(p){ return [p.outer].concat(p.holes); }); }
+
+// Work out every reach's designed floodplain again from the outlines as drawn (_pts):
+// inside the project boundary, minus every reach's channel area, minus the outlines
+// drawn before it. So no ground is counted for two reaches, or as both channel and
+// floodplain, and an area freed by an edit goes to the next outline covering it.
+function refreshDesignedFloodplains(we) {
+  if (!we) return;
+  var perimD = we.ppData['perimeter'];
+  var perim = perimD && perimD.layer ? [layerOuterRing(perimD.layer)] : null;
+  var channels = (we.primaryChannels || []).map(function(pc){ var a = pc.sowLayers['pc-area']; return [layerOuterRing(a && a.layer)]; });
+  var all = (we.primaryChannels || []).filter(function(pc){ var d = pc.ppData['pc_fp']; return d && d._pts; })
+    .sort(function(a, b){ return a.ppData['pc_fp']._order - b.ppData['pc_fp']._order; });
+  // Net area of outline n; or, with k, the part of it that went to the earlier outline k.
+  function net(n, k) {
+    var before = all.slice(0, k === undefined ? n : k).map(function(pc){ return [pc.ppData['pc_fp']._pts]; });
+    var must = [[all[n].ppData['pc_fp']._pts]].concat(perim ? [perim] : [], k === undefined ? [] : [[all[k].ppData['pc_fp']._pts]]);
+    return mapRegion(must.concat(channels, before), function(inside){
+      return inside.every(function(v, i){ return i < must.length ? v : !v; });
+    });
+  }
+  all.forEach(function(pc){ pc.ppData['pc_fp']._lost = []; pc.ppData['pc_fp']._kept = []; });
+  all.forEach(function(pc, n) {
+    var d = pc.ppData['pc_fp'], parts = net(n);
+    d.valueM = regionM2(parts);
+    for (var k = 0; k < n; k++) {
+      var m2 = regionM2(net(n, k)); if (m2 < REGION_MIN_M2) continue;
+      d._lost.push({name: all[k].name, m2: m2});
+      all[k].ppData['pc_fp']._kept.push({name: pc.name, m2: m2});
+    }
+    if (d._editingBoundary) return; // its outline is on the map with edit handles
+    var hidden = d.layer && !map.hasLayer(d.layer), col = mapColor('floodplainDesigned');
+    if (d.layer) map.removeLayer(d.layer);
+    // Nothing left of it: show the bare outline, so there's something to edit.
+    d.layer = L.polygon(parts.length ? regionLatLngs(parts) : d._pts.slice(), {
+      color:col, fillColor:col, fillOpacity:parts.length ? 0.18 : 0, weight:2, interactive:true
+    }).bindTooltip('Designed floodplain' + (we.primaryChannels.length > 1 ? ' (' + gisEscSafe(pc.name) + ')' : ''));
+    if (!hidden) d.layer.addTo(map);
+  });
 }
 
 function commitFpSide(we, id, poly, side) {
@@ -3492,6 +3526,10 @@ function addPCReachArrow(we) {
   clearFlowArrows(sl);
   if (!sl || !sl.layer) return;
   sl._arrowMarkers = buildFlowArrowMarkers(sl.layer, getActivePC(we).sowLayers['pc-area'], pcChannelColor(we, we.activePCId));
+  // As for addReachArrow: a reach hidden in the legend keeps its arrows hidden, and a
+  // faded one keeps them faded, when a zoom rebuilds them.
+  var op = sl.layer.options.opacity;
+  sl._arrowMarkers.forEach(function(mk){ if (!map.hasLayer(sl.layer)) map.removeLayer(mk); else if (op < 1) mk.setOpacity(op); });
 }
 
 // Pixel width depends on zoom even when the geometry hasn't changed — re-fan
@@ -3515,6 +3553,7 @@ function clearPPGeom(id) {
   if(id==='reach_len' && d.layer && !confirmReachChange(we)) return;
   if(d.layer){map.removeLayer(d.layer);d.layer=null;d.valueM=0;}
   if(id==='reach_len') clearFlowArrows(d);
+  if(id==='pc_fp'){d._pts=null;d._editingBoundary=false;refreshDesignedFloodplains(we);} // others may get ground back
   if(id==='area_ch'){d.userDrawn=false;updateAreaChBuffer(we);updateAreaFpBuffer(we);}
   if(id==='area_fp'){
     d.userDrawn=false;
@@ -3668,8 +3707,6 @@ function buildPCPanelHTML(we) {
 function buildFPPanelHTML(we) {
   var h='';
   h+=secOpen('Wood placement');
-  h+=fRow('Floodplain area — large log placement','fp-logs-area','polygon','&#9646; Draw polygon');
-  h+=fInput('# Individual large logs placed','fp-large-logs');
   h+='<div id="fp-structs-list"></div>';
   h+='<button class="add-entry-btn" onclick="addFPStructure()">+ Add structure</button>';
   h+=secEnd();
@@ -3749,78 +3786,79 @@ function orientPtsLikeReach(pts, refPts) {
   return revOrient < sameOrient ? pts.slice().reverse() : pts;
 }
 
-// "Wetland Enhancement" polygons must represent habitat improved WITHIN existing
-// wetland, not just anywhere the user draws — clip the drawn ring against every
-// pre-project Existing Wetland Area polygon (there may be several, possibly
-// disjoint) and keep only the overlapping piece(s). Reuses the same
-// Weiler-Atherton clip already proven out for floodplain/perimeter clipping.
-// Existing wetlands can have islands (holes, from NWI auto-detect); those are
-// not wetland, so they're cut out of each piece too.
-// Returns [{outer:[LatLng], holes:[[LatLng]]}] (empty if nothing overlapped).
-function clipDrawnPolygonToExistingWetlands(we, pts) {
-  var wetItems = (we.fpMulti && we.fpMulti['pp_wetland']) || [];
-  var pieces = [];
-  wetItems.forEach(function(item) {
-    var wd = we.sowLayers[item.id];
-    if (!wd) return;
-    var wetPts = null;
-    if (wd.layer) { var ll = wd.layer.getLatLngs(); wetPts = (ll.length && Array.isArray(ll[0])) ? ll[0] : ll; }
-    if ((!wetPts || wetPts.length < 3) && wd._pts) wetPts = wd._pts;
-    if (!wetPts || wetPts.length < 3) return;
-    var clipped = clipConcave(pts, wetPts);
-    var islands = wd.layer ? polyHoleRings(wd.layer) : [];
-    if (clipped) clipped.forEach(function(piece){
-      if (piece && piece.length >= 3) pieces.push.apply(pieces, subtractIslands(piece, islands));
-    });
+// Existing wetlands as [outline, island, island…]; an island isn't wetland.
+function existingWetlandShapes(we) {
+  return ((we.fpMulti && we.fpMulti['pp_wetland']) || []).map(function(item){
+    var d = we.sowLayers[item.id];
+    return d && d.layer ? [layerOuterRing(d.layer)].concat(polyHoleRings(d.layer)) : [];
   });
-  return pieces;
+}
+// Split drawn outlines by the existing wetlands: enhancement is the part inside one,
+// addition the part outside them all (an island in a wetland isn't wetland).
+// Overlapping outlines, and overlapping existing wetlands, are counted once.
+function splitByExistingWetlands(we, rings) {
+  var shapes = rings.map(function(r){ return [r]; }).concat(existingWetlandShapes(we)), n = rings.length;
+  function part(inWetland) {
+    return mapRegion(shapes, function(inside){ return inside.slice(0, n).some(Boolean) && inside.slice(n).some(Boolean) === inWetland; });
+  }
+  return {enhance: part(true), add: part(false)};
+}
+function buildWetlandEnhancement(we, id, ring, label, num) {
+  var s = splitByExistingWetlands(we, [ring]);
+  function poly(parts, col) { return L.polygon(regionLatLngs(parts), {color:col, fillColor:col, fillOpacity:.2, weight:2, interactive:true}); }
+  var polys = [];
+  if (s.add.length) polys.push(poly(s.add, WETLAND_COLOR.add));
+  if (s.enhance.length) polys.push(poly(s.enhance, WETLAND_COLOR.enhance));
+  if (!polys.length) polys.push(L.polygon(ring.slice(), {color:WETLAND_COLOR.add, weight:2, fillOpacity:0}));
+  var layer = L.featureGroup(polys).bindTooltip(label).addTo(map);
+  var addM2 = regionM2(s.add), enhM2 = regionM2(s.enhance);
+  we.sowLayers[id] = {layer:layer, valueM:addM2 + enhM2, acres:(addM2 + enhM2) * 0.000247105, addM2:addM2, enhM2:enhM2,
+    geo:'polygon', label:label, _pts:null, _drawnPts: ring.slice()};
+  we.sowLayers[id]._labelMarker = addFPMultiLabelMarker(layer, num, WETLAND_COLOR.enhance);
+}
+// Existing wetlands or the map colors changed: split every drawn area again.
+function refreshWetlandWork(we) {
+  ((we && we.fpMulti && we.fpMulti['fp_wetland_enhance']) || []).forEach(function(item, i){
+    var d = we.sowLayers[item.id];
+    if (!d || !d._drawnPts) return;
+    var hidden = !map.hasLayer(d.layer), labelHidden = d._labelMarker && !map.hasLayer(d._labelMarker);
+    map.removeLayer(d.layer);
+    if (d._labelMarker) map.removeLayer(d._labelMarker);
+    buildWetlandEnhancement(we, item.id, d._drawnPts, d.label, i + 1);
+    d = we.sowLayers[item.id];
+    if (hidden) map.removeLayer(d.layer);
+    if (labelHidden && d._labelMarker) map.removeLayer(d._labelMarker);
+  });
+}
+// Project totals, with ground covered by two drawn areas counted once.
+function wetlandWorkTotals(we) {
+  var rings = ((we.fpMulti && we.fpMulti['fp_wetland_enhance']) || []).map(function(item){ return (we.sowLayers[item.id] || {})._drawnPts; }).filter(Boolean);
+  if (!rings.length) return null;
+  var s = splitByExistingWetlands(we, rings), k = 0.000247105;
+  return {add: regionM2(s.add) * k, enhance: regionM2(s.enhance) * k};
 }
 
-// Cut each island ring out of a polygon piece. An island wholly inside a piece
-// becomes a hole; one that crosses the piece's edge is subtracted from the
-// outline (clipConcave difference mode); a piece wholly on an island is dropped.
-function subtractIslands(outer, islands) {
-  var parts = [{outer: outer, holes: []}];
-  islands.forEach(function(isl) {
-    if (!isl || isl.length < 3) return;
-    var next = [];
-    parts.forEach(function(p) {
-      if (p.outer.every(function(pt){ return ptOnOrInsidePoly(pt, isl); })) return; // all island
-      if (isl.every(function(pt){ return ptInsidePoly(pt, p.outer); })) { p.holes.push(isl); next.push(p); return; }
-      var diff = clipConcave(p.outer, isl, true);
-      if (!diff) { next.push(p); return; } // degenerate crossing: keep the piece rather than lose it
-      diff.forEach(function(r) {
-        if (r.length < 3) return;
-        next.push({outer: r, holes: p.holes.filter(function(h){ return ptInsidePoly(h[0], r); })});
-      });
-    });
-    parts = next;
-  });
-  return parts;
+// Wood placement areas: scattered large and small pieces, not built structures.
+function woodPerAcre(pieces, acres) {
+  if (!(acres > 0)) return '—';
+  var v = pieces / acres;
+  return v > 0 && v < 0.1 ? 'less than 0.1' : v.toFixed(1); // "0.0" would read as no wood
 }
-
-// Build (or rebuild) a Wetland Enhancement item from the ring the user drew:
-// clip it to the existing wetlands minus their islands, put the pieces on the
-// map as one multipolygon, and store the drawn ring as _drawnPts so "edit" can
-// reshape what the user drew rather than the clipped pieces (which can be
-// several separate shapes with holes, not one editable outline).
-// Returns the number of pieces (0 = no overlap).
-function buildWetlandEnhancement(we, id, ring, label, col, num) {
-  var pieces = clipDrawnPolygonToExistingWetlands(we, ring);
-  var totalValueM = 0;
-  pieces.forEach(function(p){
-    var m2 = geoAreaM2(p.outer);
-    p.holes.forEach(function(h){ m2 -= geoAreaM2(h); });
-    totalValueM += Math.max(0, m2);
+function woodAreaTotals(we) {
+  var t = {large:0, small:0, count:0}, rings = [];
+  ((we.fpMulti && we.fpMulti['wood']) || []).forEach(function(item){
+    var d = we.sowLayers[item.id];
+    if (!d || !d.layer || !d.valueM) return;
+    t.count++; t.large += +item.large || 0; t.small += +item.small || 0;
+    rings.push([layerOuterRing(d.layer)]);
   });
-  var enhLayer = pieces.length
-    ? L.polygon(pieces.map(function(p){ return [p.outer].concat(p.holes); }), {color:col, fillColor:col, fillOpacity:.2, weight:2, interactive:true}).bindTooltip(label).addTo(map)
-    : null;
-  var owner = sowOwner(we, id);
-  owner.sowLayers[id] = {layer:enhLayer, valueM:totalValueM, acres:totalValueM * 0.000247105, geo:'polygon', label:label,
-    _pts:null, _noOverlap: pieces.length===0, _drawnPts: ring.slice()};
-  if (enhLayer) owner.sowLayers[id]._labelMarker = addFPMultiLabelMarker(enhLayer, num, col);
-  return pieces.length;
+  t.acres = regionM2(mapRegion(rings, function(inside){ return inside.some(Boolean); })) * 0.000247105;
+  return t;
+}
+function setWoodCount(id, which, val) {
+  var we = getActiveWE(), ref = we && findFPMultiRef(we, id); if (!ref) return;
+  ref.item[which] = Math.max(0, Math.round(+val || 0));
+  wizardRefreshIfActive();
 }
 
 function finishSOWDraw() {
@@ -3839,7 +3877,7 @@ function finishSOWDraw() {
   // generic pre-project/habitat-work colors.
   var enhRef = findFPMultiRef(we, d.id);
   if (enhRef && enhRef.key === 'pp_wetland') col = WETLAND_COLOR.existing;
-  else if (enhRef && enhRef.key === 'fp_wetland_enhance') col = WETLAND_COLOR.enhance;
+  else if (enhRef && enhRef.key === 'wood') col = mapColor('woodArea');
   var pts=drawPts.slice();drawPts=[];clearPreview();
   var NO_CLIP_SOW = {pcw1:1,pcw2:1,pcw3:1};
   if(!NO_CLIP_SOW[d.id]) pts=clipPtsToPerimeter(we,pts,d.geo);
@@ -3864,13 +3902,12 @@ function finishSOWDraw() {
     return;
   }
 
-  // Wetland Enhancement polygons get clipped to existing wetland extent instead of
-  // being committed as a plain drawn polygon — handle that here and return early.
+  // Kept whole, and split into addition and enhancement by the existing wetlands.
   if (enhRef && enhRef.key === 'fp_wetland_enhance' && d.geo === 'polygon') {
-    var enhPieces = buildWetlandEnhancement(we, d.id, pts, d.label, col, enhRef.idx + 1);
+    buildWetlandEnhancement(we, d.id, pts, d.label, enhRef.idx + 1);
     sowDrawing = null;
     document.getElementById('mapwrap').classList.remove('drawing');
-    setMapHint(enhPieces ? '' : 'That area didn\'t overlap any existing wetland area');
+    setMapHint('');
     updateSOWCalcs(); renderLegend();
     if (wizardMode) wizardRefreshIfActive();
     return;
@@ -3919,6 +3956,7 @@ function finishSOWDraw() {
   if (fpRef && layer) {
     owner.sowLayers[d.id]._labelMarker = addFPMultiLabelMarker(layer, fpRef.idx + 1, col);
   }
+  if (fpRef && fpRef.key === 'pp_wetland') refreshWetlandWork(we);
   var el=document.getElementById('dr-'+d.id);
   if(el){
     var val=d.geo==='polygon'?acres.toFixed(2)+' acres':Math.round(valueM*3.28084).toLocaleString()+' ft';
@@ -3928,6 +3966,7 @@ function finishSOWDraw() {
   var btn=document.getElementById('dbtn-'+d.id);if(btn)btn.classList.remove('active');
   sowDrawing=null;document.getElementById('mapwrap').classList.remove('drawing');setMapHint('');
   updateSOWCalcs();renderLegend();
+  if(d.id==='pc-reach') { delete reachHidden[we.activePCId]; if (shapeVisOverride['d-channel'] === false) delete shapeVisOverride['d-channel']; } // show what was just drawn
   if(d.id==='pc-reach') { addPCReachArrow(getWE(d.weId)); updatePCBuffer(getWE(d.weId)); setTimeout(function(){ fetchSOWElevationProfile(getWE(d.weId)); }, 300); }
   if (wizardMode) wizardRefreshIfActive();
 }
@@ -3991,8 +4030,6 @@ function copyPPFloodplainToDesign() {
   var fp = we.ppData['fp_poly'];
   var pts = fp && fp._pts;
   if (!pts || pts.length < 3) return;
-  var pcfp = getActivePC(we).ppData['pc_fp'];
-  if (pcfp && pcfp.layer) { map.removeLayer(pcfp.layer); pcfp.layer = null; }
   commitPCFP(we, pts.map(function(ll){ return L.latLng(ll.lat, ll.lng); })); // copy points, not a live reference
   if (wizardMode) wizardRefreshIfActive();
 }
@@ -4102,6 +4139,23 @@ function pcAvgBankHt(pc) {
   var hts = pcWidthLines(pc).filter(function(l){ return l.bankHt > 0; }).map(function(l){ return l.bankHt; });
   return hts.length ? Math.round(hts.reduce(function(a,b){return a+b;},0) / hts.length * 10) / 10 : null;
 }
+// Numbers (from 1) of the width lines the reach no longer crosses, after it was
+// edited or redrawn somewhere else.
+function pcStrayWidthLines(pc) {
+  if (!channelDrawn(pc)) return [];
+  var reach = layerOuterRing(pc.sowLayers['pc-reach'].layer), out = [];
+  function side(a, b, p) { return (b.lng - a.lng) * (p.lat - a.lat) - (b.lat - a.lat) * (p.lng - a.lng); }
+  (((pc.ppData['pc_ch_width'] || {}).lines) || []).forEach(function(l, i){
+    if (!l || !l.lengthM || !l.pts) return;
+    var a = l.pts[0], b = l.pts[l.pts.length - 1];
+    var crosses = reach.some(function(p, j){
+      var q = reach[j + 1];
+      return q && side(a, b, p) * side(a, b, q) <= 0 && side(p, q, a) * side(p, q, b) <= 0;
+    });
+    if (!crosses) out.push(i + 1);
+  });
+  return out;
+}
 // Average the active reach's measured cross-sections into its width/bank height.
 // skipRefresh: bank-height edits update in place (see pcSetBankHt).
 function syncPCWidthFromLines(we, skipRefresh) {
@@ -4115,6 +4169,7 @@ function syncPCWidthFromLines(we, skipRefresh) {
     if (!pc.inputVals['pc-width']) {
       var oldArea = pc.sowLayers['pc-area'];
       if (oldArea && oldArea._auto) { if (oldArea.layer) map.removeLayer(oldArea.layer); delete pc.sowLayers['pc-area']; }
+      refreshDesignedFloodplains(we);
       addPCReachArrow(we);
     } else updatePCBuffer(we);
   }
@@ -4162,6 +4217,7 @@ function updatePCBuffer(we) {
   }).bindTooltip(areaTip).addTo(map);
   var areaM2 = geoAreaM2(ring);
   getActivePC(we).sowLayers['pc-area'] = {layer:bufLayer, valueM:areaM2, acres:areaM2*0.000247105, geo:'polygon', label:'Area of restored channel', _auto:true};
+  refreshDesignedFloodplains(we); // the channel area comes out of every floodplain
   renderLegend();
   addPCReachArrow(we); // channel width just changed — re-fan flow arrows if now wide enough
 }
@@ -5241,7 +5297,7 @@ function startPolyEdit(id) {
   if (id === 'pc_fp' && d._pts) {
     if (d.layer) { map.removeLayer(d.layer); d.layer = null; }
     d.layer = L.polygon(d._pts.slice(), {
-      color:mapColor('floodplain'), fillColor:mapColor('floodplain'), fillOpacity:0.18, weight:2, interactive:false
+      color:mapColor('floodplainDesigned'), fillColor:mapColor('floodplainDesigned'), fillOpacity:0.18, weight:2, interactive:false
     }).bindTooltip('Designed floodplain (editing)').addTo(map);
     d._editingBoundary = true;
     lineEditing = {type:'pp-poly', id:id, weId:activeWEId, layer:d.layer};
@@ -5295,22 +5351,19 @@ function startFPMultiPolyEdit(key, id) {
   var we = getActiveWE(); if (!we) return;
   var owner = sowOwner(we, id);
   var d = owner.sowLayers[id];
-  // An enhancement edited off every wetland has no clipped layer left, but its
-  // drawn outline (_drawnPts) is still there to edit back.
-  if (!d || (!d.layer && !(key === 'fp_wetland_enhance' && d._drawnPts))) return;
+  if (!d || !d.layer) return;
   if (lineEditing) cancelLineEdit();
   ppDrawing = null; sowDrawing = null; pendingStructPoint = null; drawPts = []; clearPreview();
   document.getElementById('mapwrap').classList.remove('drawing');
   setMapHint('');
   if (key === 'fp_wetland_enhance') {
-    // The enhancement on the map is the clipped result (a multipolygon, maybe with
-    // holes), which the vertex handles can't edit. Edit the outline the user drew
-    // instead, as a dashed stand-in; commitLineEdit re-clips it on finish.
-    var drawn = d._drawnPts || d.layer.getLatLngs()[0][0];
-    var stand = L.polygon(drawn.slice(), {color: WETLAND_COLOR.enhance, weight: 2, dashArray: '6 4', fillOpacity: 0.05, interactive: false}).addTo(map);
+    // On the map it's split into addition and enhancement, which the vertex handles
+    // can't edit. Edit the outline the user drew instead, as a dashed stand-in;
+    // commitLineEdit splits it again on finish.
+    var stand = L.polygon(d._drawnPts.slice(), {color: WETLAND_COLOR.enhance, weight: 2, dashArray: '6 4', fillOpacity: 0.05, interactive: false}).addTo(map);
     lineEditing = {type: 'sow-poly', id: id, weId: activeWEId, layer: stand, fpMultiKey: key, enhanceRedo: true};
     buildPolyEditHandles(stand, stand.getLatLngs()[0]);
-    setMapHint('Editing the outline you drew. It\'s trimmed to existing wetlands, without islands, when you finish');
+    setMapHint('Editing the outline you drew. Addition and enhancement are worked out again when you finish.');
     document.getElementById('edit-done-bar').style.display = 'flex'; document.getElementById('mapwrap').classList.add('editing'); repositionMapOverlays();
     if (wizardMode) renderWizardStep();
     return;
@@ -6082,23 +6135,19 @@ function commitLineEdit(skipReachConfirm) {
   } else if (type === 'sow-poly') {
     // Multi-entry fpMulti polygon (existing wetland, wetland enhancement, grading,
     // road removal, etc.) — recompute area/acres from the edited ring, same as
-    // finishSOWDraw() does for a freshly drawn one. Note: editing an Existing
-    // Wetland Area shape does NOT retroactively re-clip any already-drawn Wetland
-    // Enhancement polygons against the new boundary (see
-    // clipDrawnPolygonToExistingWetlands) — those keep whatever extent they had
-    // when they were drawn/last redone.
+    // finishSOWDraw() does for a freshly drawn one. Editing an existing
+    // wetland also splits the wetland work drawn over it again.
     var sowPolyOwner = sowOwner(we, id);
     var sd = sowPolyOwner.sowLayers[id];
     if (sd && enhanceRedo) {
-      // Wetland Enhancement: swap the old clipped result for one re-clipped from
-      // the edited outline (see startFPMultiPolyEdit / buildWetlandEnhancement).
+      // Wetland work: split the edited outline again (see startFPMultiPolyEdit / buildWetlandEnhancement).
       map.removeLayer(layer);
       if (sd.layer) map.removeLayer(sd.layer);
       if (sd._labelMarker) map.removeLayer(sd._labelMarker);
       var enhEditRef = findFPMultiRef(we, id);
       var editedRing = clipPtsToPerimeter(we, pts, 'polygon') || pts;
-      var nPieces = buildWetlandEnhancement(we, id, editedRing, sd.label, WETLAND_COLOR.enhance, enhEditRef ? enhEditRef.idx + 1 : 1);
-      setMapHint(nPieces ? '' : 'That area doesn\'t overlap any existing wetland area');
+      buildWetlandEnhancement(we, id, editedRing, sd.label, enhEditRef ? enhEditRef.idx + 1 : 1);
+      setMapHint('');
     } else if (sd) {
       sd.valueM = polyNetAreaM2(sd.layer, pts);
       sd.acres = sd.valueM * 0.000247105;
@@ -6111,6 +6160,7 @@ function commitLineEdit(skipReachConfirm) {
       if (sd._labelMarker && layer.getCenter) {
         sd._labelMarker.setLatLng(layer.getCenter());
       }
+      refreshWetlandWork(we);
     }
     updateSOWCalcs(); renderLegend();
     wizardRefreshIfActive();
@@ -6180,7 +6230,12 @@ function commitLineEdit(skipReachConfirm) {
         '<span class="drawn-redo" onclick="startLineEdit(\'sow\',\''+id+'\')">edit</span> ' +
         '<span class="drawn-redo" onclick="startSOWDraw(\''+id+'\',\''+(sl.geo||'line')+'\',\''+sl.label+'\')">redo</span>';
     }
-    if (id === 'pc-reach') addPCReachArrow(we);
+    if (id === 'pc-reach') {
+      // Everything measured from the line follows it, the same as after drawing it.
+      addPCReachArrow(we);
+      updatePCBuffer(we);
+      setTimeout(function(){ fetchSOWElevationProfile(we); }, 300);
+    }
     updateSOWCalcs(); renderLegend();
   }
 }
@@ -6548,7 +6603,6 @@ function renderPPChuUnits(we) {
 
 // ── Secondary Channels ────────────────────────────────────────────────────
 var GRAVEL_COLOR = '#525252'; // overwritten by rebuildMapPalettes() (MAP_COLOR_ROLES.gravel)
-var SC_COLOR = '#2a6a9c'; // overwritten by rebuildMapPalettes() (see MAP_COLOR_ROLES.secondaryChannel)
 
 // ── Designed reaches (the Draw reaches step) ──────────────────────────────
 // Every reach is an entry in we.primaryChannels with kind 'primary' or
@@ -6638,6 +6692,7 @@ function removeReach(pcId) {
   if (!we.primaryChannels.length) we.primaryChannels.push(newPrimaryChannel(1, 'primary'));
   renumberChannels(we);
   we.activePCId = we.primaryChannels[0].id;
+  refreshDesignedFloodplains(we);
   repaintAllMapColors();
   renderLegend();
   if (wizardMode) renderWizardStep();
@@ -8747,7 +8802,7 @@ function wetlandAutoClickFeature(part, previewLyr) {
     (clipConcave(h, pts) || []).forEach(function(piece){ if (piece && piece.length >= 3) holes.push(piece); });
   });
 
-  if (!we.fpMulti) we.fpMulti = {grade:[], road:[], berm:[], revet:[], tailings:[], pp_wetland:[], fp_wetland_enhance:[]};
+  if (!we.fpMulti) we.fpMulti = {grade:[], road:[], berm:[], revet:[], tailings:[], wood:[], pp_wetland:[], fp_wetland_enhance:[]};
   if (!we.fpMulti['pp_wetland']) we.fpMulti['pp_wetland'] = [];
   var n = we.fpMulti['pp_wetland'].length + 1;
   var id = 'fp-pp_wetland-' + Date.now();
@@ -8762,6 +8817,7 @@ function wetlandAutoClickFeature(part, previewLyr) {
   var valueM = polyNetAreaM2(layer, pts), acres = valueM * 0.000247105;
   we.sowLayers[id] = {layer:layer, valueM:valueM, acres:acres, geo:'polygon', label:'Wetland area', _pts:null};
   we.sowLayers[id]._labelMarker = addFPMultiLabelMarker(layer, n, col);
+  refreshWetlandWork(we);
 
   if (previewLyr) {
     map.removeLayer(previewLyr);
@@ -10770,7 +10826,13 @@ function mapDbl(e) {
 }
 function redraw(cursor) {
   clearPreview();
-  var col = ppDrawing ? (PP_COLOR[PP_DEFS.filter(function(x){return x.id===ppDrawing.metricId;})[0].geo]||'#c07820')
+  var sowRef = sowDrawing && getActiveWE() && findFPMultiRef(getActiveWE(), sowDrawing.id);
+  var col = (ppDrawing && ppDrawing.metricId === 'pc_fp') ? mapColor('floodplainDesigned')
+           : ppDrawing ? (PP_COLOR[PP_DEFS.filter(function(x){return x.id===ppDrawing.metricId;})[0].geo]||'#c07820')
+           : (sowDrawing && sowDrawing.id === 'pc-reach') ? pcChannelColor(getActiveWE(), getActiveWE().activePCId)
+           : (sowRef && sowRef.key === 'fp_wetland_enhance') ? WETLAND_COLOR.enhance
+           : (sowRef && sowRef.key === 'wood') ? mapColor('woodArea')
+           : (sowRef && sowRef.key === 'pp_wetland') ? WETLAND_COLOR.existing
            : sowDrawing ? (SOW_COLOR[sowDrawing.geo]||'#999')
            : crDrawing ? '#2a7abf'
            : '#999';
@@ -10856,19 +10918,27 @@ document.querySelectorAll('.msow-crumb-strip .esa-breadcrumbs__item:nth-last-chi
 // someone needed something the blanket rule hid). So the legend lists every kind
 // of shape actually drawn, with a checkbox each:
 //   - a step's own shapes are always shown (checkbox locked) — hiding what you're
-//     working on is never useful;
+//     working on is never useful. Designed reaches are the exception (canHide):
+//     with several, hiding some is how you see the one you're drawing;
 //   - every other kind starts at the step's default, and a box the user ticks or
 //     unticks wins from then on, across steps (shapeVisOverride), until
 //     "Reset to step defaults" or Clear all.
-// Kinds are classified by where a shape is stored, not by individual key, with a
-// catch-all row per group so a shape type added later can't escape the picker.
+//   - kinds flagged stepOnly (the width cross-sections) exist only while measuring:
+//     off their own step they're never on the map and have no row to turn them on.
+// Kinds are classified by where a shape is stored, not by individual key. A shape
+// type added later needs a row in shapeKinds() (there used to be a catch-all "Other
+// design shapes" row, which only told people that something had no name).
+//
+// Designed reaches also have a checkbox each (reachHidden), which hides everything
+// belonging to that reach, whatever the kind.
 var shapeVisOverride = {}; // kind id -> true/false: the user's explicit choice
+var reachHidden = {};      // reach id -> true: hidden with its own legend checkbox
 
 function shapeKindPush(arr, l) { if (l) arr.push(l); }
 
-// Every design-phase sowLayers id that a named kind claims, so the catch-all
-// "Other design shapes" row gets only what's left.
+// Floodplain work drawn as a list of shapes (we.fpMulti[key]), one legend row each.
 var FP_WORK_KINDS = [
+  {key:'wood',     label:'Wood placement areas', steps:['fp_structures']},
   {key:'grade',    label:'Floodplain grading',  steps:['fp_grading']},
   {key:'road',     label:'Road removal',        steps:['fp_road']},
   {key:'berm',     label:'Berm removal',        steps:['fp_berm']},
@@ -10887,6 +10957,8 @@ function fpMultiLayers(we, key, out) {
 // [{id, group:'pp'|'design', label, steps:[step ids that work on it], swatch, get(we, out)}]
 // get() fills out.shapes (always follow the checkbox) and out.labels (also need
 // "Show labels" on).
+// Off the map and out of the legend on this step (see stepOnly above).
+function shapeKindAbsent(k, stepId) { return !!k.stepOnly && k.steps.indexOf(stepId) < 0; }
 function shapeKinds() {
   var dash = 'background:repeating-linear-gradient(90deg,{c} 0 5px,transparent 5px 8px)';
   function poly(role, dashed) { var c = mapColor(role); return {cls:'leg-poly', style: dashed ? dash.replace('{c}', c) : 'background:' + c}; }
@@ -10910,7 +10982,7 @@ function shapeKinds() {
         var d = we.ppData['reach_len']; if (d) { shapeKindPush(o.shapes, d.layer); (d._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); }
         var v = we.ppData['valley_len']; shapeKindPush(o.shapes, v && v.layer);
       }},
-    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
+    {id:'pp-width', group:'pp', label:'Channel width lines', steps:['ch_width'], stepOnly:true, swatch:line(mapColor('widthSegments')),
       get:function(we, o){ var d = we.ppData['ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) { shapeKindPush(o.shapes, l.layer); shapeKindPush(o.labels, l.labelMarker); } }); }},
     {id:'pp-channel', group:'pp', label:'Channel area', steps:['ch_width'], swatch:poly('channel', true),
       get:function(we, o){ var d = we.ppData['area_ch']; if (d) { shapeKindPush(o.shapes, d.layer); shapeKindPush(o.shapes, d.bufferLayer); } }},
@@ -10928,14 +11000,14 @@ function shapeKinds() {
     {id:'pp-pool-labels', group:'pp', label:'Existing pool & riffle labels', steps:['pp_pools', 'pp_pool_details'], onlyOnSteps:true, swatch:chips(),
       get:function(we, o){ (we.ppChuUnits || []).forEach(function(u){ shapeKindPush(o.labels, u.labelMarker); }); }},
     // ── Design ──
-    {id:'d-channel', group:'design', label:'Designed reaches', steps:['reaches', 'pc_metrics'], swatch:line(mapColor('reach')),
+    {id:'d-channel', group:'design', label:'Designed reaches', steps:['reaches', 'pc_metrics'], canHide:true, swatch:pair(mapColor('primaryReach1'), mapColor('secondaryReach1')),
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-reach']; if (!sl) return;
         shapeKindPush(o.shapes, sl.layer); (sl._arrowMarkers || []).forEach(function(m){ shapeKindPush(o.shapes, m); }); shapeKindPush(o.labels, sl._labelMarker); }); }},
-    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:area(mapColor('reach')), // drawn in its reach's color, like the reach line
+    {id:'d-channel-area', group:'design', label:'Designed channel area', steps:['pc_width'], swatch:area(mapColor('primaryReach1')), // drawn in its reach's color, like the reach line
       get:function(we, o){ pcs(we, function(pc){ var sl = pc.sowLayers['pc-area']; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } }); }},
-    {id:'d-width', group:'design', label:'Channel width lines', steps:['pc_width'], onlyOnSteps:true, swatch:line(mapColor('widthSegments')),
+    {id:'d-width', group:'design', label:'Channel width lines', steps:['pc_width'], stepOnly:true, swatch:line(mapColor('widthSegments')),
       get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_ch_width']; ((d && d.lines) || []).forEach(function(l){ if (l) shapeKindPush(o.shapes, l.layer); }); }); }},
-    {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplain'),
+    {id:'d-floodplain', group:'design', label:'Designed floodplain', steps:['pc_fp'], swatch:poly('floodplainDesigned'),
       get:function(we, o){ pcs(we, function(pc){ var d = pc.ppData['pc_fp']; shapeKindPush(o.shapes, d && d.layer); }); }},
     {id:'d-gravel', group:'design', label:'Gravel placements', steps:['pc_gravel'], swatch:point(mapColor('gravel')),
       get:function(we, o){ pcs(we, function(pc){ (pc.gravelPlacements || []).forEach(function(p){ shapeKindPush(o.shapes, p.marker); }); }); }},
@@ -10954,27 +11026,13 @@ function shapeKinds() {
       }}
   ];
   FP_WORK_KINDS.forEach(function(k){
-    kinds.push({id:'d-fp-' + k.key, group:'design', label:k.label, steps:k.steps, swatch:poly('floodplain'),
+    kinds.push({id:'d-fp-' + k.key, group:'design', label:k.label, steps:k.steps, swatch:poly(k.key === 'wood' ? 'woodArea' : 'floodplain'),
       get:function(we, o){ fpMultiLayers(we, k.key, o); }});
   });
-  kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland enhancement', steps:['fp_wetland_enhance'], swatch:poly('wetlandEnhance'),
+  kinds.push({id:'d-wetland-enh', group:'design', label:'Wetland addition & enhancement', steps:['fp_wetland_enhance'], swatch:pair(mapColor('wetlandAdd'), mapColor('wetlandEnhance')),
     get:function(we, o){ fpMultiLayers(we, 'fp_wetland_enhance', o); }});
   kinds.push({id:'d-riparian', group:'design', label:'Riparian fencing & planting', steps:['rr_fencing', 'rr_planting'], swatch:line(mapColor('channel')), // SOW_COLOR.line
     get:function(we, o){ Object.keys(we.sowLayers).forEach(function(k){ if (k.indexOf('rr-') === 0) { var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); } } }); }});
-  // Catch-all: any design sowLayers entry no kind above claims.
-  kinds.push({id:'d-other', group:'design', label:'Other design shapes', steps:[], swatch:poly('floodplain'),
-    get:function(we, o){
-      var claimed = {};
-      Object.keys(we.fpMulti || {}).forEach(function(key){ (we.fpMulti[key] || []).forEach(function(item){ claimed[item.id] = 1; }); });
-      Object.keys(we.sowLayers).forEach(function(k){
-        if (claimed[k] || k.indexOf('rr-') === 0) return;
-        var sl = we.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
-      });
-      pcs(we, function(pc){ Object.keys(pc.sowLayers).forEach(function(k){
-        if (k === 'pc-reach' || k === 'pc-area') return;
-        var sl = pc.sowLayers[k]; if (sl) { shapeKindPush(o.shapes, sl.layer); shapeKindPush(o.labels, sl._labelMarker); }
-      }); });
-    }});
   return kinds;
 }
 
@@ -10990,6 +11048,9 @@ function setShapeKindShown(we, kind, show) {
   o.labels.forEach(function(l){ var on = show && labelsVisible; if (on) { if (!map.hasLayer(l)) map.addLayer(l); } else if (map.hasLayer(l)) map.removeLayer(l); });
 }
 
+// Whether the step needs this kind on the map, so its checkbox is locked on.
+function shapeKindLocked(k, stepId) { return !k.canHide && k.steps.indexOf(stepId) >= 0; }
+
 function currentWizardStep() { return getVisibleSteps()[wizardStep] || null; }
 
 // The step's own guess at what to show — the rules wizardAutoActivate always
@@ -11001,7 +11062,7 @@ function applyStepDefaultVisibility(we, step) {
   if (step.phase === 'pp') setPPLayersVisible(true);
   else if (step.phase === 'work') setPPLayersVisible(false);
   updateFpPolyVisibilityForStep(we, step); // after setPPLayersVisible(true), which would otherwise re-show it
-  // Kinds flagged onlyOnSteps (the width cross-sections) are working lines: shown
+  // Kinds flagged onlyOnSteps (the pool and riffle labels) are working marks: shown
   // on their own step, hidden elsewhere unless turned on in the legend. After
   // setPPLayersVisible(true), which re-adds every pre-project layer.
   shapeKinds().forEach(function(k){ if (k.onlyOnSteps && k.steps.indexOf(step.id) < 0) setShapeKindShown(we, k, false); });
@@ -11022,12 +11083,18 @@ function applyStepDefaultVisibility(we, step) {
 function applyShapeVisibility() {
   var we = getActiveWE(); if (!we || !map) return;
   var step = currentWizardStep();
-  var locked = (step && step.id) || '';
+  var stepId = (step && step.id) || '';
+  styleReachesForStep(we, step);
   shapeKinds().forEach(function(k){
-    if (k.steps.indexOf(locked) >= 0) setShapeKindShown(we, k, true);
+    if (shapeKindAbsent(k, stepId)) setShapeKindShown(we, k, false);
+    else if (shapeKindLocked(k, stepId)) setShapeKindShown(we, k, true);
     else if (shapeVisOverride.hasOwnProperty(k.id)) setShapeKindShown(we, k, shapeVisOverride[k.id]);
   });
   enforceCHULabels(we);
+  // Last, so it wins over anything above that re-added part of a hidden reach.
+  drawnReaches(we).forEach(function(pc){
+    if (reachHidden[pc.id] && !reachInUse(we, step, pc)) reachLayers(pc).forEach(function(l){ if (map.hasLayer(l)) map.removeLayer(l); });
+  });
   renderLegend();
 }
 
@@ -11036,19 +11103,57 @@ function setShapeKindVisible(id, show) {
   applyShapeVisibility();
 }
 
+// The reach a per-reach step is on, or one being drawn or edited, stays visible.
+function reachInUse(we, step, pc) {
+  if (pc.id !== we.activePCId) return false;
+  return !!(step && step.perReach) || !!(sowDrawing && sowDrawing.id === 'pc-reach') || !!(lineEditing && lineEditing.id === 'pc-reach');
+}
+function setReachVisible(pcId, show) {
+  if (show) { delete reachHidden[pcId]; applyStepDefaultVisibility(getActiveWE(), currentWizardStep()); }
+  else reachHidden[pcId] = true;
+  applyShapeVisibility();
+}
+
+// Which reach is which. On a step done reach by reach, the one being worked on is
+// drawn heavier and the others fade back; wherever reaches are drawn or worked on,
+// each carries its name. Only when there's more than one.
+var REACH_NAME_STEPS = {reaches:1, structures:1, pc_channel_done:1};
+function styleReachesForStep(we, step) {
+  var rs = drawnReaches(we), several = rs.length > 1;
+  var focus = several && step && step.perReach;
+  var named = several && step && (step.perReach || REACH_NAME_STEPS[step.id]);
+  rs.forEach(function(pc){
+    var active = pc.id === we.activePCId, dim = focus && !active;
+    var sl = pc.sowLayers['pc-reach'], area = pc.sowLayers['pc-area'], widths = pc.ppData['pc_ch_width'];
+    sl.layer.setStyle({weight: focus && active ? 5 : 2.5, opacity: dim ? 0.45 : 1});
+    (sl._arrowMarkers || []).forEach(function(m){ m.setOpacity(dim ? 0.45 : 1); });
+    if (area && area.layer) area.layer.setStyle({opacity: dim ? 0.35 : 1, fillOpacity: dim ? 0.06 : 0.2});
+    ((widths && widths.lines) || []).forEach(function(l){ if (l && l.layer) l.layer.setStyle({opacity: dim ? 0.25 : 1, weight: dim ? 1.5 : 3}); });
+    if (sl._labelMarker) { map.removeLayer(sl._labelMarker); sl._labelMarker = null; }
+    if (!named) return;
+    sl._labelMarker = L.marker(reachPtAt(sl.layer, 0.5), {interactive: false, zIndexOffset: 150, icon: L.divIcon({
+      className: '', iconSize: null,
+      html: '<div class="msow-reach-name' + (dim ? ' is-dim' : '') + '"><span style="background:' + pcChannelColor(we, pc.id) + '"></span>' + gisEscSafe(pc.name) + '</div>'
+    })});
+    if (labelsVisible) sl._labelMarker.addTo(map);
+  });
+}
+
 function setShapeGroupVisible(group, show) {
   var step = currentWizardStep(), stepId = step ? step.id : '';
   var we = getActiveWE();
   shapeKinds().forEach(function(k){
-    if (k.group !== group || k.steps.indexOf(stepId) >= 0) return;
+    if (k.group !== group || shapeKindLocked(k, stepId) || shapeKindAbsent(k, stepId)) return;
     if (!shapeKindLayers(we, k).shapes.length && !shapeKindLayers(we, k).labels.length) return;
     shapeVisOverride[k.id] = !!show;
   });
+  if (group === 'design' && show) reachHidden = {};
   applyShapeVisibility();
 }
 
 function resetShapeVisibility() {
   shapeVisOverride = {};
+  reachHidden = {};
   applyStepDefaultVisibility(getActiveWE(), currentWizardStep());
   applyShapeVisibility();
 }
@@ -11060,6 +11165,7 @@ function shapePickerHtml() {
   var step = currentWizardStep(), stepId = step ? step.id : '';
   var groups = {pp:{title:'Pre-project', rows:[]}, design:{title:'Design', rows:[]}};
   shapeKinds().forEach(function(k){
+    if (shapeKindAbsent(k, stepId)) return;
     var o = shapeKindLayers(we, k);
     var all = o.shapes.length ? o.shapes : o.labels;
     if (!all.length) return;
@@ -11067,7 +11173,7 @@ function shapePickerHtml() {
     // Label-only kinds (structure pins) read as shown when their box is on but
     // "Hide labels" has them off — the box is about this kind, not labels.
     if (!o.shapes.length && !labelsVisible) shown = shapeVisOverride.hasOwnProperty(k.id) ? shapeVisOverride[k.id] : (!k.onlyOnSteps || k.steps.indexOf(stepId) >= 0);
-    groups[k.group].rows.push({k:k, shown:shown, locked:k.steps.indexOf(stepId) >= 0});
+    groups[k.group].rows.push({k:k, shown:shown, locked:shapeKindLocked(k, stepId)});
   });
   var h = '';
   ['pp', 'design'].forEach(function(g){
@@ -11083,8 +11189,20 @@ function shapePickerHtml() {
     });
     h += '</div>';
   });
-  if (h && Object.keys(shapeVisOverride).length) {
-    h += '<div class="leg-row msow-shape-reset" role="button" tabindex="0" onclick="resetShapeVisibility()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();resetShapeVisibility();}">Reset to step defaults</div>';
+  var rs = drawnReaches(we);
+  if (rs.length > 1) {
+    h += '<div class="leg-section msow-shape-group"><div class="leg-sec-title">Reaches</div>';
+    rs.forEach(function(pc){
+      var locked = reachInUse(we, step, pc);
+      h += '<div class="leg-row msow-shape-row"' + (locked ? ' title="Shown while you work on this reach"' : '') + '>'
+         + '<esa-checkbox size="xs" data-reach="' + pc.id + '" label="' + pc.name + '"' + (locked || !reachHidden[pc.id] ? ' checked' : '') + (locked ? ' disabled' : '') + '></esa-checkbox>'
+         + '<span class="leg-line" style="background:' + pcChannelColor(we, pc.id) + '"></span></div>';
+    });
+    h += '</div>';
+  }
+  if (h) {
+    var changed = Object.keys(shapeVisOverride).length || Object.keys(reachHidden).length;
+    h += '<div class="leg-row msow-shape-reset' + (changed ? '' : ' is-idle') + '" role="button" tabindex="0" onclick="resetShapeVisibility()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();resetShapeVisibility();}">Reset to step defaults</div>';
   }
   return h;
 }
@@ -11098,6 +11216,7 @@ function wireShapePicker() {
     var cb = e.target; if (!cb || cb.tagName !== 'ESA-CHECKBOX') return;
     var checked = e.detail ? e.detail.checked : cb.checked;
     if (cb.dataset.kind) setShapeKindVisible(cb.dataset.kind, checked);
+    else if (cb.dataset.reach) setReachVisible(cb.dataset.reach, checked);
     else if (cb.dataset.group) setShapeGroupVisible(cb.dataset.group, checked);
   });
 }
@@ -11110,14 +11229,6 @@ function renderLegend() {
   // Drawn shapes, with show/hide checkboxes and their colours (shapePickerHtml).
   var h = shapePickerHtml();
   if (!h) h = '<div class="leg-section"><div class="leg-row msow-shape-empty">Shapes you draw are listed here, so you can show or hide them.</div></div>';
-  var activeWEForLeg = getActiveWE();
-  if (activeWEForLeg && activeWEForLeg.primaryChannels && activeWEForLeg.primaryChannels.filter(channelDrawn).length > 1) {
-    h+='<div class="leg-section"><div class="leg-sec-title">Reaches</div>';
-    activeWEForLeg.primaryChannels.filter(channelDrawn).forEach(function(pc){
-      h+='<div class="leg-row"><span class="leg-line" style="background:'+pcChannelColor(activeWEForLeg, pc.id)+'"></span>'+pc.name+'</div>';
-    });
-    h+='</div>';
-  }
   if (streamnetLayer && map.hasLayer(streamnetLayer)) {
     var snId = streamnetLayer.options.layerId;
     h+='<div class="leg-section"><div class="leg-sec-title">StreamNet: '+streamnetSpeciesLabel(snId)+'</div>';
@@ -11134,9 +11245,8 @@ function renderLegend() {
 
 // ── Map color editor (prototyping tool, opened from the legend) ───────────
 // Lets you try different token assignments live against the real map instead
-// of guessing in code — every swatch is one of Ecology's already brand-derived,
-// colorblind-validated tokens (see MAP_COLOR_ROLES), never an arbitrary hex,
-// so nothing you pick here can land outside the accessible palette. "Copy
+// of guessing in code — every swatch is one of Ecology's tokens (see
+// MAP_COLOR_TOKENS), never an arbitrary hex. "Copy
 // mapping" prints the resulting MAP_COLOR_ROLES object to paste back into
 // map-sow.js once a combination is settled — this edits the running page's
 // in-memory assignment, not the source file. Lives in its own esa-dialog
@@ -11144,22 +11254,16 @@ function renderLegend() {
 // legend — with 17 roles x 22 swatches each it ran to hundreds of pixels
 // tall and cramped the map far more than a legend entry should.
 var MAP_COLOR_ROLE_LABELS = {
-  floodplain: 'Floodplain', channel: 'Channel area',
-  reach: 'Reach / primary channel', boundary: 'Project boundary', wetlandEnhance: 'Wetland enhancement',
-  wetlandExisting: 'Existing wetland', chuRiffle: 'CHU: Riffle', chuPool: 'CHU: Pool',
-  widthSegments: 'Width segments', secondaryChannel: 'Secondary channel', structCms: 'Structure: channel margin',
+  boundary: 'Project boundary', reach: 'Pre-project reach', channel: 'Pre-project channel area',
+  primaryReach1: 'Primary channel 1', primaryReach2: 'Primary channel 2', primaryReach3: 'Primary channel 3', primaryReach4: 'Primary channel 4',
+  secondaryReach1: 'Secondary channel 1', secondaryReach2: 'Secondary channel 2', secondaryReach3: 'Secondary channel 3', secondaryReach4: 'Secondary channel 4',
+  floodplain: 'Existing floodplain', floodplainDesigned: 'Designed floodplain',
+  wetlandExisting: 'Existing wetland', wetlandEnhance: 'Wetland enhancement', wetlandAdd: 'Wetland addition', woodArea: 'Wood placement area', chuRiffle: 'CHU: Riffle', chuPool: 'CHU: Pool',
+  widthSegments: 'Width segments', structCms: 'Structure: channel margin',
   structMcs: 'Structure: mid-channel', structFps: 'Structure: floodplain', structScs: 'Structure: secondary channel',
   structCss: 'Structure: channel-spanning', gravel: 'Gravel placement'
-  // No separate "Primary Channel" role — see the comment on MAP_COLOR_ROLES
-  // (the block above 'reach' was removed): it used to be its own role pointed
-  // at the exact same token as 'reach', so the two could silently diverge if
-  // edited separately even though the legend only ever showed one of them.
-  // "Reach / Primary Channel" above now covers both pre-project reach and the
-  // design channel's unified reach+area color.
-  // No separate "Floodplain (right bank)" role either — see the comment on
-  // MAP_COLOR_ROLES.floodplain: fp_left/fp_right are never both reached (the
-  // L/R split wizard step doesn't exist in WIZARD_STEPS), so fp_right just
-  // shares the plain floodplain role.
+  // No "Floodplain (right bank)" role: fp_left/fp_right are never both reached (the
+  // L/R split wizard step doesn't exist in WIZARD_STEPS), so they share 'floodplain'.
   // Glide/Run CHU types have no row either — see the comment on
   // MAP_COLOR_ROLES (~line 103): they're dead, never assigned by either the
   // pre-project or design CHU workflows.
@@ -11187,7 +11291,7 @@ function exportMapColorRoles() {
 function renderMapColorEditor() {
   var body = document.getElementById('map-color-modal-body');
   if (!body) return;
-  var h = '<div style="font-size:11px;color:var(--color-text-muted,#888);margin-bottom:10px">Click a swatch to try it — updates the map immediately. Every swatch is one of Ecology\'s brand-derived, colorblind-validated design tokens, so nothing here can land outside the accessible palette.</div>';
+  var h = '<div style="font-size:11px;color:var(--color-text-muted,#888);margin-bottom:10px">Click a swatch to try it — updates the map immediately. Each designed reach has its own color: blues for primary channels, greens for secondary channels. A fifth channel of either kind reuses the first color.</div>';
   Object.keys(MAP_COLOR_ROLE_LABELS).forEach(function(role) {
     var current = MAP_COLOR_ROLES[role];
     h += '<div style="margin-bottom:10px">';
@@ -11308,14 +11412,14 @@ var WIZARD_STEPS = [
   { id:'pc_fp',      label:'Designed floodplain', title:'Draw designed floodplain',    phase:'work', section:'reaches', perReach:true },
   { id:'structures', label:'Structures',       title:'Wood structures',                phase:'work', section:'reaches' }, // whole project: each structure goes on its nearest reach
   { id:'pc_channel_done', label:'Reaches complete', title:'Reaches complete!',         phase:'work', section:'reaches' },
-  { id:'fp_structures',  label:'Structures',      title:'Floodplain structures',        phase:'work', types:['fp'] },
+  { id:'fp_structures',  label:'Floodplain wood', title:'Floodplain wood placement',        phase:'work', types:['fp'] },
   { id:'fp_reach_width', label:'Floodplain width',   title:'Floodplain width at secondary channels', phase:'work', types:['fp'] },
   { id:'fp_grading',     label:'Grading',         title:'Floodplain grading',           phase:'work', types:['fp'] },
   { id:'fp_road',        label:'Road removal',    title:'Road removed/setback',         phase:'work', types:['fp'] },
   { id:'fp_berm',        label:'Berm removal',    title:'Berm/levee removed',           phase:'work', types:['fp'] },
   { id:'fp_revetment',   label:'Revetment removal', title:'Revetment removed',          phase:'work', types:['fp'] },
   { id:'fp_tailings',    label:'Mine tailings',   title:'Mine tailings removed',        phase:'work', types:['fp'] },
-  { id:'fp_wetland_enhance', label:'Wetland enhancement', title:'Existing wetland habitat enhanced', phase:'work', types:['fp'] },
+  { id:'fp_wetland_enhance', label:'Wetland addition & enhancement', title:'Wetland habitat added or enhanced', phase:'work', types:['fp'] },
   { id:'rr_fencing',  label:'Fencing',           title:'Riparian protection — fencing',      phase:'work', types:['rr'] },
   { id:'rr_planting', label:'Planting & invasive', title:'Riparian planting & regeneration', phase:'work', types:['rr'] },
   { id:'rr_totals',   label:'Bank & totals',     title:'Riparian totals',                    phase:'work', types:['rr'] },
@@ -11436,9 +11540,7 @@ function wizardStepStatus(we, stepId, oneReach) {
       return corePC.every(function(id){ return wizardStepStatus(we, id) === 'done'; }) ? 'done' : 'pending';
     }
     case 'fp_structures': {
-      var logsDrawn = we.sowLayers['fp-logs-area'] && we.sowLayers['fp-logs-area'].valueM;
-      var logsCount = we.sowLayers['fp-large-logs'] && we.sowLayers['fp-large-logs'].value;
-      return (logsDrawn || logsCount || (we.fpStructs && we.fpStructs.length > 0)) ? 'done' : 'pending';
+      return (fpMultiHasAny(we, 'wood') || (we.fpStructs && we.fpStructs.length > 0)) ? 'done' : 'pending';
     }
     case 'fp_reach_width': {
       // Nothing to enter here (the post-project connectivity fields were removed
@@ -11538,8 +11640,26 @@ function wzInsertHelpBox(bodyHtml, topic) {
   return helpBox + bodyHtml;
 }
 
+// Leaving a field by pressing a button (Next, most often) saves the field first,
+// and saving re-renders the panel. That replaced the button between press and
+// release, so the browser never fired its click and Next had to be clicked twice.
+// Renders asked for while a press is under way wait until its click has fired.
+var wzPressing = false, wzRenderWaiting = false;
+document.addEventListener('pointerdown', function(e){
+  wzPressing = !!(e.target.closest && e.target.closest('#wizard-panel, #wizard-body-panel'));
+}, true);
+['pointerup', 'pointercancel'].forEach(function(type){
+  document.addEventListener(type, function(){
+    if (!wzPressing) return;
+    wzPressing = false;
+    if (wzRenderWaiting) setTimeout(function(){ if (wzRenderWaiting) renderWizardStep(); }, 50);
+  }, true);
+});
+
 function renderWizardStep() {
   if (!wizardMode) return;
+  if (wzPressing) { wzRenderWaiting = true; return; }
+  wzRenderWaiting = false;
   var panel = document.getElementById('wizard-panel');
   if (!panel) return;
   var we = getActiveWE();
@@ -11800,7 +11920,7 @@ function wizardStepBody(we, step, idx) {
       break;
 
     case 'ch_width':
-      h += '<div class="wz-step-desc">Draw 3 channel width cross-sections at different points along the reach. These are used to calculate the average channel width.</div>';
+      h += '<div class="wz-step-desc">Draw 3 channel width cross-sections along the reach: one in the middle of the top (upstream) third, one in the middle of the middle third, and one in the middle of the bottom (downstream) third. These are used to calculate the average channel width.</div>';
       var chLines = we && we.ppData['ch_width'] && we.ppData['ch_width'].lines ? we.ppData['ch_width'].lines.filter(function(l){return l&&l.lengthM;}) : [];
       h += '<div class="wz-status '+(chLines.length>=3?'done':chLines.length>0?'warning':'pending')+'">';
       h += chLines.length >= 3 ? '&#10003; 3 measurements recorded.' : '&#9654; '+chLines.length+' of 3 measurements drawn.';
@@ -11821,7 +11941,6 @@ function wizardStepBody(we, step, idx) {
           h += '</div>';
         }
       }
-      h += (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('ch_width'):'');
       if (chLines.length > 0) {
         var avgFt = Math.round(chLines.reduce(function(a,l){return a+l.lengthM;},0)/chLines.length*3.28084);
         h += '<div class="wz-tip">Average channel width: <b>'+avgFt+' ft</b></div>';
@@ -12133,7 +12252,7 @@ function wizardStepBody(we, step, idx) {
     case 'pc_gravel': {
       h += '<div class="wz-step-desc">Drop a pin for each gravel placement, then enter its length and depth.</div>';
       var gPlacements = getActivePC(we).gravelPlacements || [];
-      h += '<div style="margin:2px 0 10px"><button class="pm-draw-btn" onclick="wizardAddGravelPlacement()">&#43; Add gravel placement</button>' + (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('gravel','add'):'') + '</div>';
+      h += '<div class="wz-struct-actions"><button class="pm-draw-btn" onclick="wizardAddGravelPlacement()">&#43; Add gravel placement</button>' + (typeof gisImportButtonHtml==='function'?gisImportButtonHtml('gravel','add'):'') + '</div>';
       if (!gPlacements.length) {
         h += '<div class="wz-status pending">&#9654; No placements yet.</div>';
       }
@@ -12181,9 +12300,13 @@ function wizardStepBody(we, step, idx) {
       var dPCFP = we && getActivePC(we).ppData['pc_fp'];
       var pcFPDone = dPCFP && dPCFP.layer;
       var isEditingPCFP = lineEditing && lineEditing.type==='pp-poly' && lineEditing.id==='pc_fp';
-      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain for this reach. It can be on one or both sides of the reach; any channel area inside it is subtracted automatically to give the net designed floodplain area. Your pre-project floodplain is shown on the map for reference.</div>';
+      h += '<div class="wz-step-desc">Draw a polygon covering the designed floodplain for this reach. It can be on one or both sides of the reach; any channel area inside it is subtracted automatically to give the net designed floodplain area.' + (drawnReaches(we).length > 1 ? ' Where it overlaps another reach\'s designed floodplain, the overlap counts only for the one drawn first.' : '') + ' Your pre-project floodplain is the dashed green outline on the map.</div>';
       if (pcFPDone) {
         h += '<div class="wz-status done">&#10003; Designed floodplain: <b>'+((dPCFP.valueM||0)*0.000247105).toFixed(2)+' ac (net)</b></div>';
+        var fpAc = function(m2){ return (m2 * 0.000247105).toFixed(2) + ' ac'; };
+        (dPCFP._lost || []).forEach(function(o){ h += '<div class="wz-tip">' + fpAc(o.m2) + ' of what you drew is already counted in the floodplain for ' + gisEscSafe(o.name) + ', so it\'s left out here.</div>'; });
+        (dPCFP._kept || []).forEach(function(o){ h += '<div class="wz-tip">' + fpAc(o.m2) + ' overlaps the floodplain drawn for ' + gisEscSafe(o.name) + '. It\'s counted here, not there.</div>'; });
+        if (!dPCFP.valueM) h += '<div class="wz-status warning">&#9888; Nothing is left after the overlap and channel area are taken out. Edit or redraw it.</div>';
         if (dPCFP._outsidePerim) {
           h += '<div class="wz-status warning">&#9888; Some vertices are outside the project boundary — edit or redraw to correct.</div>';
         }
@@ -12302,14 +12425,19 @@ function wizardStepBody(we, step, idx) {
       var wDrawn = channelDrawn(wPc);
       var wLinesAll = (wPc.ppData['pc_ch_width'] && wPc.ppData['pc_ch_width'].lines) || [];
       var wLines = pcWidthLines(wPc);
-      h += '<div class="wz-step-desc">Draw 3 width cross-sections at representative riffles along this reach, the same way as the pre-project channel width. Each line stays perpendicular to the reach: click one bank, then the other. The average width sets the channel area used for pools and gravel volume.</div>';
+      h += '<div class="wz-step-desc">Draw 3 width cross-sections along this reach: one in the middle of the top (upstream) third, one in the middle of the middle third, and one in the middle of the bottom (downstream) third. Each line stays perpendicular to the reach: click one bank, then the other. The average width sets the channel area used for pools and gravel volume.' + (drawnReaches(we).length > 1 ? ' The reach you\'re measuring is the bold one on the map.' : '') + '</div>';
       if (!wDrawn) {
         h += '<div class="wz-status warning">&#9888; Draw this reach first, in the Draw reaches step.</div>';
         break;
       }
+      h += '<div class="wz-struct-reach-head"><span class="wz-struct-reach-swatch" style="background:' + pcChannelColor(we, wPc.id) + '"></span><span class="wz-struct-reach-name">' + gisEscSafe(wPc.name) + '</span></div>';
       h += '<div class="wz-status ' + (wLines.length >= 3 ? 'done' : wLines.length > 0 ? 'warning' : 'pending') + '">';
       h += wLines.length >= 3 ? '&#10003; 3 measurements recorded.' : '&#9654; ' + wLines.length + ' of 3 measurements drawn.';
       h += '</div>';
+      var wStray = pcStrayWidthLines(wPc);
+      if (wStray.length) {
+        h += '<div class="wz-status warning">&#9888; This reach doesn\'t cross measurement' + (wStray.length > 1 ? 's ' : ' ') + wStray.join(' and ').replace(/ and (?=.* and )/g, ', ') + '. Redo ' + (wStray.length > 1 ? 'them' : 'it') + ' where the reach is now. Until then the recorded width' + (wStray.length > 1 ? 's are' : ' is') + ' still used in the average.</div>';
+      }
       var wDrawingIdx = (ppDrawing && ppDrawing.metricId === 'pc_ch_width') ? ppDrawing.idx : -1;
       for (var wi = 0; wi < 3; wi++) {
         var wl = wLinesAll[wi] && wLinesAll[wi].lengthM ? wLinesAll[wi] : null;
@@ -12327,7 +12455,6 @@ function wizardStepBody(we, step, idx) {
           h += '</div>';
         }
       }
-      h += (typeof gisImportButtonHtml === 'function' ? gisImportButtonHtml('pc_ch_width') : '');
       if (wLines.length) {
         var wAvg = wPc.inputVals['pc-width'], wBh = pcAvgBankHt(wPc);
         h += '<div class="wz-metric-row"><span class="wz-metric-label">Average channel width</span><span class="wz-metric-val">' + Math.round(wAvg) + ' ft</span></div>';
@@ -12475,10 +12602,26 @@ function wizardStepBody(we, step, idx) {
     }
 
     case 'fp_structures': {
-      h += '<div class="wz-step-desc">Draw large-log placement and add any floodplain structures. Wood in secondary channels is counted separately in the Wood counts step.</div>';
-      h += wzFPDrawRow(we, 'fp-logs-area', 'polygon', 'Large-log placement area');
-      h += wzFPInputRow(we, 'fp-large-logs', '# Large logs placed');
+      h += '<div class="wz-step-desc">Record floodplain wood in two ways: areas where loose wood is spread, and engineered structures at a point. Use either or both, and count each piece in only one. Wood in secondary channels is counted in the wood structures step.</div>';
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Floodplain wood placement areas</div>';
+      h += '<div class="wz-struct-hint">Draw a polygon around each area where wood is spread, then enter its large and small pieces. Add as many areas as you need.</div>';
+      h += wzFPMultiSection(we, 'wood', 'polygon', 'Wood placement area', false);
+      var woodT = woodAreaTotals(we);
+      if (woodT.count) {
+        h += '<div class="wz-struct-totals">';
+        [['Total area', woodT.acres.toFixed(2) + ' ac'], ['Total large pieces (&gt;12&quot;)', woodT.large], ['Total small pieces (&lt;12&quot;)', woodT.small],
+         ['Wood pieces per acre', woodPerAcre(woodT.large + woodT.small, woodT.acres)]].forEach(function(r){
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">' + r[0] + '</span><span class="wz-metric-val">' + r[1] + '</span></div>';
+        });
+        h += '</div>';
+      }
+      h += '</div>';
 
+      h += '<div class="wz-struct-section">';
+      h += '<div class="wz-struct-section-title">Floodplain wood structure placement</div>';
+      h += '<div class="wz-struct-hint">For built structures such as log jams. Each one is a point on the map with its own piece counts.</div>';
+      h += '</div>';
       h += wzStructDesignsHtml(we, 'fp', null);
       var fpStructs = (we && we.fpStructs) || [];
       h += '<div class="wz-struct-section">';
@@ -12537,16 +12680,18 @@ function wizardStepBody(we, step, idx) {
       break;
 
     case 'fp_wetland_enhance': {
-      var existingWetItems = (we.fpMulti && we.fpMulti['pp_wetland']) || [];
-      h += '<div class="wz-step-desc">Draw the area(s) of existing wetland habitat that were constructed, restored, or enhanced. Each area is automatically clipped to your pre-project existing wetland areas, shown on the map for reference — only the overlapping portion counts.</div>';
-      if (!existingWetItems.length) {
-        h += '<div class="wz-status warning">&#9888; No pre-project existing wetland areas identified yet — go back to that step first, or anything drawn here will clip to zero.</div>';
+      h += '<div class="wz-step-desc">Draw the full extent of each area of wetland habitat constructed, restored, or enhanced. The part inside your existing wetlands counts as enhancement, and the rest counts as addition.</div>';
+      if (!existingWetlandShapes(we).some(function(s){ return s.length; })) {
+        h += '<div class="wz-status warning">&#9888; No existing wetlands are recorded, so everything drawn here counts as addition. If there are some, add them in the pre-project wetlands step.</div>';
       }
-      h += wzFPMultiSection(we, 'fp_wetland_enhance', 'polygon', 'Enhancement area', false);
-      var enhItems = (we.fpMulti && we.fpMulti['fp_wetland_enhance']) || [];
-      var anyNoOverlap = enhItems.some(function(item){ var d = we.sowLayers[item.id]; return d && d._noOverlap; });
-      if (anyNoOverlap) {
-        h += '<div class="wz-status warning">&#9888; One or more drawn areas didn\'t overlap any existing wetland area — check placement and redraw.</div>';
+      h += wzFPMultiSection(we, 'fp_wetland_enhance', 'polygon', 'Wetland area', false);
+      var wetT = wetlandWorkTotals(we);
+      if (wetT) {
+        h += '<div class="wz-struct-totals">';
+        [['Total enhancement', wetT.enhance], ['Total addition', wetT.add], ['Total wetland area', wetT.enhance + wetT.add]].forEach(function(r){
+          h += '<div class="wz-metric-row"><span class="wz-metric-label">' + r[0] + '</span><span class="wz-metric-val">' + r[1].toFixed(2) + ' ac</span></div>';
+        });
+        h += '</div>';
       }
       break;
     }
@@ -12985,7 +13130,10 @@ function wizardAutoActivateStep(step, we) {
     case 'reach':
       setMapHint('Click Auto-detect or Draw manually to add your reach line');
       break;
-    case 'ch_width': case 'fp_left': case 'fp_right': case 'fp_poly':
+    case 'ch_width':
+      fitPPReach(we, 20);
+      break;
+    case 'fp_left': case 'fp_right': case 'fp_poly':
       if (we && we.ppData['reach_len'] && we.ppData['reach_len'].layer) map.fitBounds(we.ppData['reach_len'].layer.getBounds(), {padding:[60,60]});
       break;
     case 'chu_details':
@@ -13023,9 +13171,8 @@ function wizardAutoActivateStep(step, we) {
       if (we && getActivePC(we).sowLayers['pc-reach'] && getActivePC(we).sowLayers['pc-reach'].layer) map.fitBounds(getActivePC(we).sowLayers['pc-reach'].layer.getBounds(), {padding:[40,40]});
       break;
     case 'pc_width': {
-      var pwReach = we && getActivePC(we) && getActivePC(we).sowLayers['pc-reach'];
-      if (pwReach && pwReach.layer) map.fitBounds(pwReach.layer.getBounds(), {padding:[60,60]});
       showInnerTab('work');
+      fitActiveReach(we, 20);
       break;
     }
     case 'reaches':
@@ -13246,7 +13393,7 @@ function wzFPInputRow(we, id, label) {
 
 function wizardAddFPMultiItem(key, geo, label) {
   var we = getActiveWE(); if (!we) return;
-  if (!we.fpMulti) we.fpMulti = {grade:[], road:[], berm:[], revet:[], tailings:[], pp_wetland:[], fp_wetland_enhance:[]};
+  if (!we.fpMulti) we.fpMulti = {grade:[], road:[], berm:[], revet:[], tailings:[], wood:[], pp_wetland:[], fp_wetland_enhance:[]};
   if (!we.fpMulti[key]) we.fpMulti[key] = [];
   var n = we.fpMulti[key].length + 1;
   var id = 'fp-' + key + '-' + Date.now();
@@ -13264,6 +13411,7 @@ function wizardDelFPMultiItem(key, id) {
   delete we.sowLayers[id];
   we.fpMulti[key] = we.fpMulti[key].filter(function(x){ return x.id !== id; });
   renumberFPMultiLabels(we, key);
+  if (key === 'pp_wetland') refreshWetlandWork(we);
   renderWizardStep();
 }
 
@@ -13277,8 +13425,8 @@ function wizardSetFPMultiVol(key, id, val) {
 // we.sowLayers entry keyed by a generated id and tracked in we.fpMulti[key].
 function wzFPMultiSection(we, key, geo, label, hasVolume) {
   var items = (we && we.fpMulti && we.fpMulti[key]) || [];
-  var h = '<div style="margin:2px 0 10px">';
-  h += '<button class="pm-draw-btn" onclick="wizardAddFPMultiItem(\'' + key + '\',\'' + geo + '\',\'' + label + '\')">&#43; Add ' + label + '</button>';
+  var h = '<div class="wz-struct-actions">';
+  h += '<button class="pm-draw-btn" onclick="wizardAddFPMultiItem(\'' + key + '\',\'' + geo + '\',\'' + label + '\')">&#43; Add ' + gisLcFirst(label) + '</button>';
   if (typeof gisMultiImportHtml === 'function') h += gisMultiImportHtml(key, geo, label);
   h += '</div>';
   if (!items.length) {
@@ -13308,6 +13456,16 @@ function wzFPMultiSection(we, key, geo, label, hasVolume) {
     }
     h += '<span style="cursor:pointer;color:#ef4444;font-size:12px;margin-left:6px" onclick="event.stopPropagation();wizardDelFPMultiItem(\'' + key + '\',\'' + item.id + '\')">&#10005;</span>';
     h += '</div>';
+    if (key === 'fp_wetland_enhance' && displayVal) {
+      h += '<div class="wz-struct-hint">' + (d.enhM2 * 0.000247105).toFixed(2) + ' ac enhancement, ' + (d.addM2 * 0.000247105).toFixed(2) + ' ac addition</div>';
+    }
+    if (key === 'wood' && displayVal) {
+      var pieces = (+item.large || 0) + (+item.small || 0);
+      h += '<div class="wz-struct-nums">';
+      h += wzNumField('Large pieces (&gt;12&quot;)', item.large, 'setWoodCount(\'' + item.id + '\',\'large\',this.value)');
+      h += wzNumField('Small pieces (&lt;12&quot;)', item.small, 'setWoodCount(\'' + item.id + '\',\'small\',this.value)');
+      h += '</div><div class="wz-struct-hint">' + (pieces ? woodPerAcre(pieces, d.acres) + ' pieces per acre' : 'Enter the pieces to get wood per acre.') + '</div>';
+    }
     if (hasVolume) {
       h += '<div style="display:flex;align-items:center;gap:8px;padding:2px 0 10px 0">';
       h += '<label style="flex:1;font-size:11px;color:var(--color-text-muted)">Volume removed (CY)</label>';
@@ -13333,9 +13491,27 @@ function wizardRefreshIfActive() {
     // root, so a focused esa-select's internal input reports as ESA-SELECT here.
     if (active && bp && bp.contains(active) &&
         (active.tagName==='INPUT'||active.tagName==='TEXTAREA'||active.tagName==='SELECT'||active.tagName==='ESA-SELECT')) return;
+    // esa-text-field reports a change on every keystroke, and a re-render would replace
+    // the field mid-number. Update the figures around it; the full render waits for blur.
+    if (active && bp && bp.contains(active) && active.tagName==='ESA-TEXT-FIELD') { refreshWizardFigures(bp); return; }
     renderWizardStep();
   }, 80);
 }
+// Calculated text in the step panel, updated without touching its fields.
+function refreshWizardFigures(bp) {
+  var we = getActiveWE(), step = currentWizardStep(); if (!we || !step) return;
+  var sel = '.wz-metric-val, .wz-struct-hint, .wz-status', tpl = document.createElement('template');
+  tpl.innerHTML = wizardStepBody(we, step, wizardStep);
+  var now = bp.querySelectorAll(sel), next = tpl.content.querySelectorAll(sel);
+  if (now.length !== next.length) return; // the panel's layout changed: leave it for the full render
+  next.forEach(function(n, i){
+    if (now[i].innerHTML !== n.innerHTML) now[i].innerHTML = n.innerHTML;
+    if (now[i].className !== n.className) now[i].className = n.className;
+  });
+}
+document.addEventListener('focusout', function(e){
+  if (e.target.tagName === 'ESA-TEXT-FIELD' && e.target.closest('#wizard-body-panel')) wizardRefreshIfActive();
+});
 
 // "Clear all" = start over, as if the page had just loaded: every drawn shape off
 // the map, then a fresh work element at step 1.
@@ -13354,6 +13530,7 @@ function wizardRefreshIfActive() {
 function clearAll() {
   if(!confirm('Clear all drawn features and start over at step 1?'))return;
   shapeVisOverride = {};
+  reachHidden = {};
   // Leave any draw/edit/auto-detect mode first, while the work element it acts on
   // still exists (several of these read getActiveWE()).
   cancelAllDrawModes();
@@ -13497,9 +13674,9 @@ function buildSOWMiniMap(containerId, we, mode) {
     (we.primaryChannels || []).forEach(function(pc) {
       var pcFpD = pc.ppData['pc_fp'];
       if (pcFpD && pcFpD.layer) {
-        var pcFpPts = flat(pcFpD.layer.getLatLngs());
-        L.polygon(pcFpPts, {color: '#1a7a6c', fillColor: '#1a7a6c', fillOpacity: 0.18, weight: 1.5, interactive: false}).addTo(mm);
-        extend(pcFpPts);
+        var fpRole = mapColor('floodplainDesigned');
+        L.polygon(pcFpD.layer.getLatLngs(), {color: fpRole, fillColor: fpRole, fillOpacity: 0.18, weight: 1.5, interactive: false}).addTo(mm);
+        extend(pcFpD._pts);
       }
     });
     (we.primaryChannels || []).forEach(function(pc) {
@@ -13769,13 +13946,12 @@ function openSOW() {
       // enhancement), the counterpart to the "Pre-Project Conditions" header above,
       // not a general/neutral "Floodplain" label.
       h+='<h3>New floodplain and secondary channels</h3>'+'<table><thead><tr><th>Metric</th><th>Method</th><th>Value</th></tr></thead><tbody>';
-      h+='<tr><td>Floodplain large-log placement area</td><td>measured</td><td>'+wAc2('fp-logs-area')+'</td></tr>';
-      h+='<tr><td># Large logs placed</td><td>entered</td><td>'+wVal2('fp-large-logs')+'</td></tr>';
-      ['fps','scs'].forEach(function(t){
-        var tLarge=0, tSmall=0;
-        we.structures[t].forEach(function(s,i){ tLarge+=+s.large||0; tSmall+=+s.small||0; h+='<tr><td>'+STRUCT_LABEL[t]+' '+(i+1)+': '+(s.designId?structDesignCell(we,s):gisEscSafe(s.desc))+'</td><td>entered</td><td>Large: '+(s.large||0)+', Small: '+(s.small||0)+'</td></tr>'; });
-        if (we.structures[t].length) h+='<tr style="font-weight:700"><td>Total '+STRUCT_LABEL[t].toLowerCase()+' large/small pieces</td><td>calc</td><td>Large: '+tLarge+', Small: '+tSmall+'</td></tr>';
-      });
+      var woodX = woodAreaTotals(we), woodN = function(v){ return woodX.count ? v : '—'; };
+      h+='<tr><td># Floodplain wood placement areas</td><td>measured</td><td>'+(woodX.count||'—')+'</td></tr>';
+      h+='<tr><td>Floodplain wood placement area</td><td>measured</td><td>'+woodN(woodX.acres.toFixed(2)+' acres')+'</td></tr>';
+      h+='<tr><td># Large pieces placed (&gt;12&quot;)</td><td>entered</td><td>'+woodN(woodX.large)+'</td></tr>';
+      h+='<tr><td># Small pieces placed (&lt;12&quot;)</td><td>entered</td><td>'+woodN(woodX.small)+'</td></tr>';
+      h+='<tr><td>Wood pieces per acre</td><td>calc</td><td>'+woodN(woodPerAcre(woodX.large+woodX.small, woodX.acres))+'</td></tr>';
       var scWidthFt = scAvgWidthFt(we);
       h+='<tr><td>Floodplain width at secondary channels (avg)</td><td>calc</td><td>'+(scWidthFt!==null ? Math.round(scWidthFt)+' ft' : wAvg2(['fpw1','fpw2','fpw3']))+'</td></tr>';
       h+='<tr><td>Floodplain grading area</td><td>measured</td><td>'+fpMultiDisplay('grade','polygon','fp-grade')+'</td></tr>';
@@ -13796,8 +13972,32 @@ function openSOW() {
       var scSMi = scS.length ? scLenMi(scS) : wMi2('fp-ephsc');
       h+='<tr><td>Perennial secondary channel</td><td>measured</td><td>'+scPMi+'</td></tr>';
       h+='<tr><td>Seasonal secondary channel</td><td>measured</td><td>'+scSMi+'</td></tr>';
-      h+='<tr><td>Acres of existing wetland habitat constructed/restored/enhanced</td><td>measured</td><td>'+fpMultiDisplay('fp_wetland_enhance','polygon','fp-wetland-enhance')+'</td></tr>';
+      var wetX = wetlandWorkTotals(we), wetAc = function(v){ return wetX ? v(wetX).toFixed(2)+' acres' : '—'; };
+      h+='<tr><td>Acres of existing wetland habitat constructed/restored/enhanced</td><td>calc</td><td>'+wetAc(function(t){ return t.enhance; })+'</td></tr>';
+      h+='<tr><td>Acres of wetland habitat added outside existing wetlands</td><td>calc</td><td>'+wetAc(function(t){ return t.add; })+'</td></tr>';
+      h+='<tr><td>Total wetland habitat added or enhanced</td><td>measured</td><td>'+wetAc(function(t){ return t.enhance + t.add; })+'</td></tr>';
       h+='</tbody></table>';
+
+      // Wood detail: every placement area, then every structure.
+      var woodRows = ((we.fpMulti && we.fpMulti['wood']) || []).filter(function(it){ return sl[it.id] && sl[it.id].valueM; });
+      if (woodRows.length) {
+        h+='<h3>Floodplain wood placement areas</h3><table><thead><tr><th>Area</th><th>Acres</th><th>Large pieces</th><th>Small pieces</th><th>Pieces per acre</th></tr></thead><tbody>';
+        woodRows.forEach(function(it, i){
+          var lg = +it.large || 0, sm = +it.small || 0, ac = sl[it.id].acres;
+          h+='<tr><td>Wood placement area '+(i+1)+'</td><td>'+ac.toFixed(2)+'</td><td>'+lg+'</td><td>'+sm+'</td><td>'+woodPerAcre(lg+sm, ac)+'</td></tr>';
+        });
+        h+='</tbody></table>';
+      }
+      var fpStructRows = ['fps','scs'].reduce(function(a, t){ return a.concat(we.structures[t].map(function(s, i){ return {t:t, s:s, n:i+1}; })); }, []);
+      if (fpStructRows.length) {
+        var fpL = 0, fpS = 0;
+        h+='<h3>Floodplain wood structures</h3><table><thead><tr><th>Structure</th><th>Design</th><th>Large pieces</th><th>Small pieces</th></tr></thead><tbody>';
+        fpStructRows.forEach(function(r){
+          fpL += +r.s.large || 0; fpS += +r.s.small || 0;
+          h+='<tr><td>'+STRUCT_LABEL[r.t]+' '+r.n+'</td><td>'+(r.s.designId ? structDesignCell(we, r.s) : (gisEscSafe(r.s.desc) || '—'))+'</td><td>'+(r.s.large||0)+'</td><td>'+(r.s.small||0)+'</td></tr>';
+        });
+        h+='<tr style="font-weight:700"><td>Total ('+fpStructRows.length+')</td><td></td><td>'+fpL+'</td><td>'+fpS+'</td></tr></tbody></table>';
+      }
       // Each secondary reach's own width, pools, wood and metrics are reported in
       // its section above, alongside the primary reaches.
     }
