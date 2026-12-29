@@ -492,6 +492,7 @@ function openGisImport(key) {
   gisImport.key = key;
   gisImport.reachAs = 'auto';
   gisImport.structDesign = null;
+  gisImport.structDesignPicked = false;
   gisImport.selected = [];
   gisImport.features = [];
   var dlg = document.getElementById('gis-import-modal');
@@ -644,7 +645,11 @@ function gisShowList(items) {
   }
   if (gisIsStructTarget(t)) {
     var dOpts = gisStructDesignOptions(t);
-    if (!gisImport.structDesign || !dOpts.some(function(o){ return o.value === gisImport.structDesign; })) gisImport.structDesign = gisDefaultStructDesign(t);
+    // Each file gets its own default; only a choice the person made carries over to the next file.
+    if (!gisImport.structDesignPicked || !dOpts.some(function(o){ return o.value === gisImport.structDesign; })) {
+      gisImport.structDesign = gisDefaultStructDesign(t);
+      gisImport.structDesignPicked = false;
+    }
     var ds = document.createElement('esa-select');
     ds.setAttribute('label', 'Design');
     ds.setAttribute('size', 'sm');
@@ -654,6 +659,7 @@ function gisShowList(items) {
     ds.value = gisImport.structDesign;
     ds.addEventListener('change', function(){
       gisImport.structDesign = ds.value || 'none';
+      gisImport.structDesignPicked = true;
       if (gisImport.chooser) {
         var keep = gisImport.selected.slice();
         gisImport.chooser.options = ordered.map(function(x){ return { label: gisOptionLabel(x), value: String(x.i), disabled: !x.a.usable }; });
