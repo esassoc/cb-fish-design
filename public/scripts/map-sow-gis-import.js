@@ -872,10 +872,11 @@ function confirmGisImport() {
   closeGisImport();
   var keepReach = we.activePCId; // structure imports move between reaches; come back after
   var saved = [], failed = [], bounds = null;
+  var ctx = {}; // one per import, so points naming the same new design share it
   chosen.forEach(function(x, n) {
     if (n) gisNextMs();
     var pts = gisPts((x.a.asPolygon || x.f).pts);
-    if (GIS_SAVE[t.kind](t, pts, x)) {
+    if (GIS_SAVE[t.kind](t, pts, x, n, ctx)) {
       saved.push(x);
       var b = L.latLngBounds(pts);
       bounds = bounds ? bounds.extend(b) : b;
