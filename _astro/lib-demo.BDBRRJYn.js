@@ -1,0 +1,1 @@
+const t="cbf-lib-blank",n="cbf-lib-all-subs",e=()=>{try{return window.sessionStorage?.getItem(n)==="1"}catch{return!1}};function s(){return typeof document>"u"?!1:"cbfLibBlank"in document.documentElement.dataset}export{t as B,n as S,e as a,s as i};
