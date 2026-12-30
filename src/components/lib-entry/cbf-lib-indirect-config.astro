@@ -32,14 +32,13 @@
  * subtotal, and the indirect base / indirect dollars recompute in front of the
  * vendor as they toggle. That visible recomputation is the whole point.
  *
- * WHY A DRAWER, NOT INLINE
- * The picker alone is nine rows on top of four fields and a rate-structure choice.
- * Inline it would sit between the context header and the cost grid and push the
- * grid — the actual work surface — below the fold. So the page carries a compact,
- * ALWAYS-VISIBLE summary (rate, reference document, effective period, scope count,
- * indirect base, indirect dollars) and the configuration itself opens in an
- * esa-side-dialog. The audit-critical facts are never hidden, and they repaint live
- * while the drawer is open, so the strip and the picker can never disagree.
+ * WHERE IT LIVES (2026-12)
+ * Inside Budget settings (cbf-lib-settings slots this component in as its
+ * "Indirect rate" section), on both line item budget pages. It used to be a strip
+ * on the page with a panel of its own, which made one setting reachable through
+ * two panels. The rate, its scope and its base are still on the page at a glance,
+ * in the budget summary beside the total. Changes repaint the budget as they are
+ * made, and leaving the settings without saving puts them back.
  *
  * ON-SITE / OFF-SITE DUAL RATES ARE STILL OUT OF SCOPE
  * A rate that changes mid-contract is handled now (coverage, above). A dual rate
@@ -75,11 +74,11 @@
  * cbf-lib-pi-documents) and the inline computation band in the drawer footer.
  * Beacon is not cloned on this machine.
  */
-import EsaCard from '@esa/ecology/esa-card.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaStat from '@esa/ecology/esa-stat.astro';
 import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
 import {
   indirectConfig,
   indirectScopes,
@@ -110,6 +109,14 @@ const {
   open = false,
 } = Astro.props;
 
+const breakdownText = (t: any) => {
+  const by = t.excludedBy ?? {};
+  const parts = [
+    by.rule ? `${usd(by.rule)} by default` : '',
+    by.person ? `${usd(by.person)} by override` : '',
+  ].filter(Boolean).join(', ');
+  return `Direct costs ${usd(t.direct)}, less ${usd(t.excluded)} excluded${parts ? ` (${parts})` : ''}, leaves an indirect base of ${usd(t.indirectBase)}.`;
+};
 const resolved = resolveIndirect(config);
 const priced = priceLines(costLines, config);
 const inScope = new Set(config.appliesTo);
@@ -131,56 +138,22 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
 
 <section
   class="cbf-lic stack"
-  data-gap="sm"
+  data-gap="lg"
   data-lic
   data-config={JSON.stringify({ rateIds: config.rateIds, appliesTo: config.appliesTo, mode: config.mode })}
   aria-label="Indirect rate"
 >
-  {/* ── The always-visible summary, in one line ────────────────────────────
-       WHICH rate, from WHICH agreement, on WHAT base — the facts only this block
-       states. It used to add the indirect base and the indirect dollars as two
-       large stats, which made it a 156px card, and both numbers are already in
-       the grid's totals and the reconciliation rail beside the running total.
-       They stay in the drawer's base × rate = indirect band, where the scope that
-       moves them is changed. ── */}
-  <EsaCard variant="outlined" padding="compact">
-  <div class="cbf-lic__strip repel">
-    <p class="cbf-lic__authority typography-body-md">
-      <span class="cbf-lic__label">Indirect rate</span>
-      <strong data-lic-rate>{pct(config.rate)}</strong>
-      <span data-lic-blended hidden={resolved.segments.filter((s) => s.rateId).length < 2}> blended</span>
-      <span class="cbf-lic__sep" aria-hidden="true">·</span>
-      <span data-lic-doc>{config.referenceDoc || 'No indirect rate picked'}</span>
-      <span class="cbf-lic__sep" aria-hidden="true">·</span>
-      <span class="cbf-lic__meta">
-        <span data-lic-base-badge hidden={!base}><EsaBadge value={base?.short ?? ''} variant="info" size="sm" /></span>
-        on <span data-lic-scope>{scopeLabel}</span> cost groups<span data-lic-cap hidden={!config.subawardCap}>, first {usd(SUBAWARD_CAP)} of each subaward</span>
-      </span>
-    </p>
-    <span class="cluster" data-gap="sm">
-      <span data-lic-gap-strip hidden={!resolved.gapMonths}>
-        <EsaBadge value="Rate gap in the contract period" variant="warning" size="sm" />
-      </span>
-      <EsaButton variant="secondary" appearance="outline" size="sm" icon="settings" data-lic-open>
-        Configure…
-      </EsaButton>
-    </span>
-  </div>
-  </EsaCard>
-
-  {/* `open` must be ABSENT when closed, not `open="false"`: esa-side-dialog's
-      `open` is a Lit Boolean property that keys off attribute PRESENCE, so the
-      string "false" would render the drawer open. `undefined` is omitted. */}
-  <esa-side-dialog data-lic-dialog heading="Indirect rate" size="lg" open={open || undefined}>
+  {/* The form lives inside Budget settings (cbf-lib-settings slots this whole
+      component in). The page no longer carries a strip of its own: the rate, its
+      scope and its base are in the budget summary beside the total. */}
     <div class="stack" data-gap="lg">
       <p class="cbf-lic__lede typography-body-md">
-        Pick your organization’s approved rate. Rates, their agreements and dates are managed under
-        Data management → Vendor indirect rates.
+        Rates, their agreements and dates are managed under Data management → Vendor indirect rates.
       </p>
 
       {/* ── 1. Which approved rate(s) apply ─────────────────────────────── */}
       <div class="stack" data-gap="sm">
-        <h3 class="typography-title">Rates</h3>
+        <h4 class="typography-title">Rates</h4>
         <ul class="cbf-lic__picker" data-lic-rates>
           {rateRows.map((r) => (
             <li class="cbf-lic__row repel" data-lic-rate-row={r.id} data-in={String(picked.has(r.id))} data-usable={String(RATE_STATUS[r.status].usable)} data-lic-older={tuckedAway(r) ? '' : undefined} hidden={tuckedAway(r)}>
@@ -225,9 +198,12 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
         </p>
       </div>
 
+      {/* Beyond the first release (docs/lib-mvp-scope.md, deferred): one rate for the
+          whole period is the first release, so which rate prices which month is not. */}
+      <CbfMvpPlus>
       {/* ── 2. Coverage: which rate prices which months ─────────────────── */}
       <div class="stack" data-gap="sm">
-        <h3 class="typography-title">Rate by month</h3>
+        <h4 class="typography-title">Rate by month</h4>
         <ul class="cbf-lic__picker" data-lic-coverage>
           {resolved.segments.map((sg) => (
             <li class="cbf-lic__row repel" data-in={String(!!sg.rateId)}>
@@ -263,22 +239,29 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
           </EsaAlertBox>
         </span>
       </div>
+      </CbfMvpPlus>
 
       {/* ── 3. What the rate is applied to — preset from the base ──────── */}
       <div class="stack" data-gap="sm">
-        <h3 class="typography-title">What this rate applies to</h3>
+        <h4 class="typography-title">What this rate applies to</h4>
         <p class="cbf-lic__hint typography-body-sm" data-lic-base-hint>
           {base
             ? `Preset to ${base.label.toLowerCase()} (${base.short}), the base in your agreement. Change it only if your agreement says otherwise. The COR sees any difference.`
             : 'Pick a rate first. Its base sets what the rate applies to.'}
         </p>
+        <p class="cbf-lic__hint typography-body-sm">
+          To include or exclude one line, open that line in the budget and say why. A subcontract counts
+          up to its first {usd(SUBAWARD_CAP)} when your agreement says so.
+        </p>
         <ul class="cbf-lic__picker" data-lic-picker>
           {indirectScopes.map((scope) => (
             <li
-              class="cbf-lic__row repel"
+              class="cbf-lic__row stack"
+              data-gap="sm"
               data-lic-row={scope.key}
               data-in={String(inScope.has(scope.key))}
             >
+              <div class="cbf-lic__row-head repel">
               <span class="stack" data-gap="3xs">
                 <esa-checkbox
                   data-lic-cat={scope.key}
@@ -288,18 +271,31 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
                 ></esa-checkbox>
                 <span class="cbf-lic__hint typography-body-sm" data-lic-row-note>
                   {inScope.has(scope.key) !== preset.has(scope.key) && base
-                    ? (preset.has(scope.key) ? `In ${base.short}, left out` : `Outside ${base.short}, added`)
+                    ? (preset.has(scope.key) ? `In ${base.short}, excluded` : `Outside ${base.short}, added`)
                     : scope.key === 'subcontracts' && config.subawardCap ? `First ${usd(SUBAWARD_CAP)} of each subaward` : ''}
                 </span>
               </span>
               <span class="cbf-lic__amount" data-lic-row-amount>{usd(priced.baseByScope[scope.key] ?? 0)}</span>
+              </div>
+              {/* A group is a shortcut, not the answer: an exclusion can be one
+                  line inside a group the rate reaches (fish food among the
+                  supplies), or one line kept in a group it does not. That is set
+                  on the line itself; here each group opens to show where its
+                  lines stand. The list is built by the script. */}
+              <span data-lic-lines-toggle={scope.key} hidden>
+                <EsaButton variant="ghost" size="sm" icon="chevron-down">Show lines</EsaButton>
+              </span>
+              <ul class="cbf-lic__lines stack" data-gap="sm" data-lic-lines={scope.key} hidden></ul>
             </li>
           ))}
         </ul>
       </div>
     </div>
 
-    <div slot="footer" class="cbf-lic__footer stack" data-gap="sm">
+    <div class="cbf-lic__footer stack" data-gap="sm">
+      {/* The breakdown a reviewer checks: direct, what is left out and on whose
+          say, the base that remains. */}
+      <p class="cbf-lic__hint typography-body-sm" data-lic-breakdown>{breakdownText(priced.totals)}</p>
       <div class="cbf-lic__equation cluster" data-gap="md">
         <div class="cbf-lic__num" data-lic-eq="base">
           <EsaStat value={usd(priced.totals.indirectBase)} label="Indirect base" sub={`${scopeLabel} cost groups`} />
@@ -314,20 +310,23 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
         </div>
       </div>
       <div class="cbf-lic__actions repel">
-        <EsaButton variant="ghost" size="md" data-lic-reset>
+        <EsaButton variant="ghost" size="sm" data-lic-reset>
           Reset scope to the rate’s base
         </EsaButton>
-        <EsaButton variant="primary" size="md" data-lic-done>Done</EsaButton>
       </div>
     </div>
-  </esa-side-dialog>
 </section>
 
 <script>
-  import '@esa/ecology/esa-side-dialog';
   import '@esa/ecology/esa-checkbox';
   import '@esa/ecology/esa-select';
+  import '@esa/ecology/esa-text-field';
+  import { displayLabel } from '../../lib/lib-entry-view';
   import {
+    indirectScopeOf,
+    indirectOverrideOf,
+    treatmentAmountText,
+    TREATMENT_BASIS,
     indirectScopes,
     costLines,
     priceLines,
@@ -340,8 +339,7 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
     pct,
     contractMonthList, setRatesOnFile,
   } from '../../data/lib-entry.mjs';
-  import { isBlank, blankConfig } from '../../data/lib-demo.mjs';
-  import { fixSideDialog } from '../../lib/side-dialog-fix';
+  import { isBlank } from '../../data/lib-demo.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-lic]');
   if (root) init(root);
@@ -355,22 +353,27 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
     };
     const show = (el: Element | null, on: boolean) => { if (el) (el as HTMLElement).hidden = !on; };
 
-    /* The demo's "Clear all entries": a cleared form has nothing picked and
-       nothing in scope. */
+    /* A budget with no lines yet (the demo's "Clear all entries") still has its
+       indirect rate: the system knows the organization's rates on file
+       (decision 3), so a new budget starts with them picked, never with none. */
     const BLANK = isBlank();
-    const APPROVED = BLANK ? blankConfig() : JSON.parse(root.dataset.config || '{}');
+    const APPROVED = JSON.parse(root.dataset.config || '{}');
     const config: any = withResolvedIndirect({
       ...APPROVED,
       rateIds: [...(APPROVED.rateIds ?? [])],
       appliesTo: [...(APPROVED.appliesTo ?? [])],
     });
-    const baseLines = BLANK ? [] : costLines;
+    /* The lines priced here are the GRID's live ones once it has spoken (they
+       ride its totals event); until then, the seed. Setting one line's
+       treatment writes to that same object and tells the grid to reprice. */
+    let baseLines: any[] = BLANK ? [] : costLines;
+    const openGroups = new Set<string>();
     const MONTH_OPTIONS = contractMonthList().map((m: Date, i: number) => ({
       label: m.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
       value: String(i),
     }));
-    const dialog = $('[data-lic-dialog]') as any;
-    fixSideDialog(dialog);
+    /* The form sits in Budget settings now; nothing here opens or closes. */
+    const dialog: any = null;
 
     const fire = () => {
       document.dispatchEvent(
@@ -382,7 +385,61 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
 
     const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
-    const render = () => {
+    const breakdownText = (t: any) => {
+      const by = t.excludedBy ?? {};
+      const parts = [
+        by.rule ? `${usd(by.rule)} by default` : '',
+        by.person ? `${usd(by.person)} by override` : '',
+      ].filter(Boolean).join(', ');
+      return `Direct costs ${usd(t.direct)}, less ${usd(t.excluded)} excluded${parts ? ` (${parts})` : ''}, leaves an indirect base of ${usd(t.indirectBase)}.`;
+    };
+
+    /* ── One cost group's lines, each answering for itself ───────────────── */
+    const el = (tag: string, cls = '', text = '') => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    };
+    const lineRow = (line: any, priced: any) => {
+      const amt = priced.amounts[line.id] ?? 0;
+      const t = priced.treatments[line.id];
+      const pending = !!line.indirectOverride?.mode && !indirectOverrideOf(line);
+      const li = el('li', 'cbf-lic__line stack');
+      li.dataset.gap = '2xs';
+      li.dataset.licLine = line.id;
+      const head = el('div', 'repel');
+      head.append(
+        el('span', 'typography-body-sm', displayLabel(line, baseLines) || 'Untitled line'),
+        el('span', 'cbf-lic__amount', t.state === 'applies' ? usd(amt) : treatmentAmountText(t, amt)),
+      );
+      li.append(head);
+      /* Say where the answer came from whenever it is not simply the group's. */
+      if (pending) li.append(el('p', 'cbf-lic__hint typography-body-sm', 'Give a reason to apply this override.'));
+      else if (t.basis === 'person' || t.state === 'partial') {
+        li.append(el('p', 'cbf-lic__hint typography-body-sm', `${(TREATMENT_BASIS as any)[t.basis].label}: ${t.detail}`));
+      }
+      return li;
+    };
+    const paintLines = (priced: any) => {
+      indirectScopes.forEach((sc: any) => {
+        const inGroup = baseLines.filter((l: any) => indirectScopeOf(l) === sc.key);
+        const toggle = $(`[data-lic-lines-toggle="${sc.key}"]`);
+        const list = $(`[data-lic-lines="${sc.key}"]`);
+        show(toggle, inGroup.length > 0);
+        const isOpen = openGroups.has(sc.key) && inGroup.length > 0;
+        const label = toggle?.querySelector('.esa-button__label');
+        if (label) label.textContent = isOpen ? 'Hide lines' : `Show ${inGroup.length} line${inGroup.length === 1 ? '' : 's'}`;
+        show(list, isOpen);
+        if (list) list.replaceChildren(...(isOpen ? inGroup.map((l: any) => lineRow(l, priced)) : []));
+      });
+    };
+    /* How many lines in a group are treated differently from the group. */
+    const exceptionsIn = (key: string, priced: any) =>
+      baseLines.filter((l: any) => indirectScopeOf(l) === key && l.category !== 'subcontracts'
+        && (!!indirectOverrideOf(l))).length;
+
+    const render = (announce = true) => {
       withResolvedIndirect(config);
       const r = resolveIndirect(config);
       const priced = priceLines(baseLines, config);
@@ -469,11 +526,17 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
         if (amount) amount.textContent = usd(priced.baseByScope?.[sc.key] ?? 0);
         const note = row.querySelector('[data-lic-row-note]');
         if (note) {
-          note.textContent = base && on !== preset.includes(sc.key)
-            ? (preset.includes(sc.key) ? `In ${base.short}, left out` : `Outside ${base.short}, added`)
-            : sc.key === 'subcontracts' && config.subawardCap ? `First ${usd(SUBAWARD_CAP)} of each subaward` : '';
+          const n = exceptionsIn(sc.key, priced);
+          note.textContent = [
+            base && on !== preset.includes(sc.key)
+              ? (preset.includes(sc.key) ? `In ${base.short}, excluded` : `Outside ${base.short}, added`)
+              : sc.key === 'subcontracts' && config.subawardCap ? `First ${usd(SUBAWARD_CAP)} of each subaward` : '',
+            n ? `${n} override${n === 1 ? '' : 's'}` : '',
+          ].filter(Boolean).join(' · ');
         }
       });
+      paintLines(priced);
+      setText('[data-lic-breakdown]', breakdownText(totals));
 
       // Equation band.
       setText('[data-lic-eq="base"] .esa-stat__value', usd(totals.indirectBase));
@@ -482,9 +545,21 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
       setText('[data-lic-eq="rate"] .esa-stat__sub', used.length > 1 ? 'blended across the period' : 'for the period');
       setText('[data-lic-eq="indirect"] .esa-stat__value', usd(totals.indirect));
 
-      fire();
+      if (announce) fire();
     };
 
+    /* The grid repriced: take its live lines and repaint, without answering
+       back (it already has this configuration). */
+    document.addEventListener('cbf-lib:totals', (e: any) => {
+      if (!Array.isArray(e.detail?.lines)) return;
+      baseLines = e.detail.lines;
+      render(false);
+    });
+
+    const keepOne = () => {
+      const sb = document.querySelector('[data-snackbar]') as any;
+      sb?.info?.('A budget needs an indirect rate. Pick another rate before removing this one.', { duration: 6000 });
+    };
     root.addEventListener('change', (e: Event) => {
       const el = e.target as HTMLElement & { checked?: boolean };
       const scopeKey = el.dataset?.licCat;
@@ -501,6 +576,12 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
       } else if (el.dataset && 'licManual' in el.dataset) {
         const v = parseFloat(String((el as any).value ?? '').replace(/[^0-9.]/g, ''));
         const hadRate = config.rateIds.length > 0 || config.manualRate > 0;
+        /* A budget always has a rate: the only one it has cannot be cleared. */
+        if (!(v > 0) && config.manualRate > 0 && !config.rateIds.length) {
+          (el as any).value = String(+(config.manualRate * 100).toFixed(2));
+          keepOne();
+          return;
+        }
         if (v > 0) { config.manualRate = v / 100; config.manualBase = config.manualBase ?? 'mtdc'; }
         else delete config.manualRate;
         withResolvedIndirect(config);
@@ -514,6 +595,13 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
         /* A scope still sitting on the OLD base's preset follows the new base; one
            the vendor changed by hand is theirs and stays. */
         const wasPreset = sameSet(config.appliesTo, scopesForBase(config.base));
+        /* A budget always has a rate: the last one picked stays picked. To change
+           it, pick the other rate first. */
+        if (!el.checked && config.rateIds.length === 1 && config.rateIds[0] === rateId && !(config.manualRate > 0)) {
+          el.checked = true;
+          keepOne();
+          return;
+        }
         config.rateIds = el.checked
           ? [...new Set([...config.rateIds, rateId])]
           : config.rateIds.filter((x: string) => x !== rateId);
@@ -543,10 +631,38 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
       render();
     });
 
+    /* ── Budget settings is saved or left as a whole ─────────────────────────
+       Changes here repaint the budget as they are made, so the equation below is
+       always true. Leaving the settings without saving puts them back. */
+    const keep = () => JSON.stringify({ rateIds: config.rateIds, appliesTo: config.appliesTo, manualRate: config.manualRate ?? null, manualBase: config.manualBase ?? null, rateSpans: config.rateSpans ?? null });
+    let before = '';
+    document.addEventListener('cbf-lib:settings-opened', () => { before = keep(); });
+    document.addEventListener('cbf-lib:settings-closed', (e: any) => {
+      if (e.detail?.saved || !before || before === keep()) { before = ''; return; }
+      const was = JSON.parse(before);
+      before = '';
+      config.rateIds = was.rateIds;
+      config.appliesTo = was.appliesTo;
+      if (was.manualRate) { config.manualRate = was.manualRate; config.manualBase = was.manualBase; } else delete config.manualRate;
+      if (was.rateSpans) config.rateSpans = was.rateSpans; else delete config.rateSpans;
+      withResolvedIndirect(config);
+      root.querySelectorAll<any>('[data-lic-rate-pick]').forEach((b) => { b.checked = config.rateIds.includes(b.dataset.licRatePick); });
+      root.querySelectorAll<any>('[data-lic-cat]').forEach((b) => { b.checked = config.appliesTo.includes(b.dataset.licCat); });
+      const manual = $('[data-lic-manual]') as any;
+      if (manual) manual.value = config.manualRate ? String(+(config.manualRate * 100).toFixed(2)) : '';
+      render();
+    });
+
     root.addEventListener('click', (e: Event) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-lic-open]')) dialog?.show();
-      else if (t.closest('[data-lic-more]')) {
+      const linesToggle = t.closest('[data-lic-lines-toggle]') as HTMLElement | null;
+      if (linesToggle) {
+        const k = linesToggle.dataset.licLinesToggle as string;
+        if (openGroups.has(k)) openGroups.delete(k); else openGroups.add(k);
+        render(false);
+        return;
+      }
+      if (t.closest('[data-lic-more]')) {
         root.querySelectorAll<HTMLElement>('[data-lic-older]').forEach((row) => { row.hidden = false; });
         show(t.closest('[data-lic-more]'), false);
       }
@@ -555,7 +671,6 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
         withResolvedIndirect(config);
         render();
       }
-      else if (t.closest('[data-lic-done]')) dialog?.close();
       else if (t.closest('[data-lic-reset]')) {
         config.appliesTo = scopesForBase(config.base);
         indirectScopes.forEach((sc: any) => {
@@ -577,8 +692,6 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
       });
       const reset = $('[data-lic-reset]')?.closest('.esa-button') as HTMLElement | null;
       if (reset) reset.hidden = cor;
-      const openLabel = root.querySelector('[data-lic-open] .esa-button__label');
-      if (openLabel) openLabel.textContent = cor ? 'Review the rate…' : 'Configure…';
     };
     document.addEventListener('cbf-role:change', () => { applyLens(); render(); });
     applyLens();
@@ -607,10 +720,6 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
     };
     document.addEventListener('cbf-rates:change', () => applyRatesOnFile(true));
     applyRatesOnFile(false);
-
-    if (BLANK) {
-      root.querySelectorAll<any>('[data-lic-rate-pick], [data-lic-cat]').forEach((b) => { b.checked = false; });
-    }
 
     render();
     requestAnimationFrame(fire);
@@ -695,7 +804,6 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
     background: var(--color-background-elevation-raised);
   }
   .cbf-lic__row {
-    --gap: var(--spacing-400);
     padding: var(--spacing-300) var(--spacing-400);
     border-block-start: 1px solid var(--color-border-default-subtle);
   }
@@ -704,9 +812,33 @@ const rateRows = [...VENDOR_INDIRECT_RATES].reverse()
   }
   /* Let the label column take the slack and shrink, so the status badge / amount
      stays pinned right instead of .repel wrapping it under a long hint line. */
-  .cbf-lic__row > .stack {
+  .cbf-lic__row-head { --gap: var(--spacing-400); }
+  .cbf-lic__row-head > .stack {
     flex: 1 1 0;
     min-inline-size: 0;
+  }
+  /* bcn-lego-checked: a group's lines are a divided list inside the picker's
+     own list frame (ecology has no list or table lego; same finding as the
+     picker above). The rows are read-only text.
+     Script-built, so the rules are global and keyed to the list's hook. */
+  .cbf-lic__lines {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  :global([data-lic-lines] > li) {
+    padding-block-start: var(--spacing-300);
+    border-block-start: 1px solid var(--color-border-default-subtle);
+  }
+  :global([data-lic-lines] .cbf-lic__amount) {
+    font-size: var(--font-size-200);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--color-content-default);
+  }
+  :global([data-lic-lines] .cbf-lic__hint) {
+    margin: 0;
+    color: var(--color-content-default-secondary);
   }
   .cbf-lic__row > :global(.esa-badge) {
     flex: none;

@@ -480,6 +480,16 @@ export const scopeText = (cfg: any) => {
     : `All ${indirectScopes.length} cost groups in scope`;
 };
 
+/** The foot's note on what the rate does not reach, by where each answer came from. */
+export const excludedText = (t: any) => {
+  const by = t?.excludedBy ?? {};
+  const parts = [
+    by.rule ? `${usd(by.rule)} by default` : '',
+    by.person ? `${usd(by.person)} by override` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'No excluded costs';
+};
+
 /* ── Option lists for the pickers ───────────────────────────────────────────
    Positions are defined BY the LIB (see rosterFor), so their options come from
    the lines rather than a constant. `positionOptionsFor` adds the create row:

@@ -1,0 +1,59 @@
+---
+/*
+ * cbf-lib-copied-note — tells the vendor a copied budget is last year's.
+ *
+ * A budget copied from the previous contract lands complete, so it reads as
+ * finished. It is not: its rates, dates and staffing are the earlier contract's.
+ * The copy is not compared with its source (decision 47), so this does not list
+ * what differs. It says once, above the working area, that the figures are
+ * carried over and name where from, until the vendor dismisses it or submits.
+ * Used by both line item budget pages.
+ *
+ * Shown to the vendor while the budget is a draft and `review.copiedFrom` is set
+ * (cbf-lib-start sets it when the vendor chooses the copy).
+ *
+ * bcn-lego-checked: the visual IS esa-alert-box, with its own dismiss button.
+ * This file owns only when it shows. Beacon is not cloned on this machine.
+ */
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import { predecessor } from '../../data/lib-start.mjs';
+
+const prev = predecessor();
+---
+
+<div class="cbf-lib-copied" data-lib-copied hidden>
+  <EsaAlertBox variant="info" title="Copied budget" dismissable>
+    This budget was copied from <span data-copied-from>{prev?.number ?? 'another contract'}</span>{prev?.period ? ` (${prev.period})` : ''}.
+    Its rates, dates and staffing are that contract’s. Update what changed before you submit.
+  </EsaAlertBox>
+</div>
+
+<script>
+  import { loadReview, saveReview } from '../../data/lib-review.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lib-copied]');
+  if (root) {
+    const html = document.documentElement;
+    const paint = () => {
+      const review = loadReview();
+      root.hidden = !(review.copiedFrom && review.status === 'draft' && html.dataset.cbfRole !== 'cor');
+      const from = root.querySelector('[data-copied-from]');
+      if (from && review.copiedFrom) from.textContent = review.copiedFrom;
+    };
+    /* Dismissed is dismissed: it does not come back on the next repaint. */
+    root.addEventListener('click', (e) => {
+      if (!(e.target as HTMLElement).closest('[data-esa-alert-dismiss]')) return;
+      const review = loadReview();
+      review.copiedFrom = '';
+      saveReview(review);
+      root.hidden = true;
+    });
+    document.addEventListener('cbf-lib:review', paint);
+    document.addEventListener('cbf-role:change', paint);
+    paint();
+  }
+</script>
+
+<style>
+  .cbf-lib-copied[hidden] { display: none; }
+</style>

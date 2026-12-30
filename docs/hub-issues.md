@@ -933,3 +933,16 @@ The closed `.esa-nav-dropdown__panel` is hidden but still takes part in layout. 
 **Workaround in the spoke:** `theme-cb-fish.css` sets `overflow-x: clip` on `html, body` at 600px and under.
 
 **Requested change:** take the closed panel out of layout (`display: none` or the popover API), and clamp or flip an open panel so it stays inside the viewport.
+
+## esa-badge `secondary` variant fails contrast under the CBFish theme
+
+**Found:** 2026-12-29, the line item budget's status badge (`cbf-lib-status-badge`).
+
+**Issue:** `.esa-badge--secondary` pairs `--color-background-brand-muted` with `--color-content-on-brand-muted`. The CBFish theme sets the first to a solid mid blue (`#2770b2`, `src/styles/theme-cb-fish.css:32`) and does not set the second, so the text falls back to the hub's dark green (`#203c25`): dark green on mid blue, measured 2.33:1. The other variants measure 4.21 to 4.54:1.
+
+**Where the fix belongs:** either the hub (a `-muted` background should be a tint, and the badge's text token should be defined alongside it) or this spoke's theme (define `--color-content-on-brand-muted` to suit its own `-muted` blue). Not decided.
+
+**Workaround in this spoke:** avoid `variant="secondary"` on esa-badge until this is settled.
+
+**Related gap, and a deviation:** esa-badge has no neutral (grey) variant for a status that is neither good, bad nor in progress. `cbf-lib-status-badge` needs one for Draft, so it recolours the `info` badge grey by setting the badge's private `--_badge-bg`, `--_badge-text` and `--_badge-border` (explicit deviation, decided 2026-12-29). Remove it when the hub ships a neutral variant.
+

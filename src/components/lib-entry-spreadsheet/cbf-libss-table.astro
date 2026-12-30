@@ -11,6 +11,9 @@
  *   · a line opens as a page in a side peek (cbf-libss-peek) for what a row has no
  *     room for: exact work-element shares, a published-rate claim, comments;
  *   · "/" in a new line lists the line types of that category;
+ *   · the COR's review is a mark on the row (a flag by the name), made and read
+ *     on the line's page. While BPA has the budget, once it is approved, and for
+ *     the COR, nothing is typed: the cells read as text and still open the line;
  *   · Amount is a formula property. It is never typed, except on a lump sum.
  *
  * A SUBCONTRACT IS A BUDGET INSIDE A LINE. Its row has no quantities; it has a
@@ -49,6 +52,8 @@
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaKbd from '@esa/ecology/esa-kbd.astro';
 import { tableHtml, defaultView, VIEWS, store } from '../../lib/lib-spreadsheet-store';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
+import EsaBadge from '@esa/ecology/esa-badge.astro';
 
 const lineCount = store.lines.length;
 ---
@@ -56,13 +61,20 @@ const lineCount = store.lines.length;
 <section class="cbf-libss stack" data-gap="sm" data-libss data-views={JSON.stringify(VIEWS)} aria-labelledby="cbf-libss-title">
   <header class="cbf-libss__bar repel" data-gap="sm">
     <div class="cluster" data-gap="xs">
-      <h3 id="cbf-libss-title" class="cbf-libss__title typography-heading-md">Line items</h3>
+      {/* The page's own heading: there is no separate page title above it. The
+          budget's status badge is slotted beside it. */}
+      <h2 id="cbf-libss-title" class="cbf-libss__title typography-heading-md">Line item budget</h2>
+      <slot name="status" />
       <span class="cbf-libss__status typography-body-sm" data-status aria-live="polite">{lineCount} line items</span>
+      <span class="cbf-libss__status typography-body-sm" data-saving>Changes save as you type.</span>
       <span data-clear-wrap hidden>
         <EsaButton variant="ghost" size="xs" icon="x" data-clear>Clear</EsaButton>
       </span>
     </div>
     <div class="cluster" data-gap="xs">
+      {/* Beyond the first release: finding and reordering what is shown. A budget
+          can be entered without them. */}
+      <CbfMvpPlus>
       <esa-dropdown-menu position="below-end" data-filter>
         <EsaButton variant="ghost" size="sm" icon="filter">Filter</EsaButton>
       </esa-dropdown-menu>
@@ -70,6 +82,21 @@ const lineCount = store.lines.length;
         <EsaButton variant="ghost" size="sm" icon="arrow-down">Sort</EsaButton>
       </esa-dropdown-menu>
       <esa-text-field class="cbf-libss__search" size="sm" aria-label="Search line items" placeholder="Search" data-search></esa-text-field>
+      </CbfMvpPlus>
+      {/* Folding every section at once: the overview, or the whole budget. The
+          same pair, in the same words, as the grid version's toolbar. */}
+      {/* The budget's versions, and what this one changed: they act on the lines
+          below, so they sit with the lines' other controls (they were in the
+          status card, where they read as part of the review). Shown and
+          answered by cbf-lib-change-request. */}
+      <span class="cluster" data-gap="xs">
+        <span data-cr-view hidden><EsaButton size="sm" variant="ghost" icon="history">Versions</EsaButton></span>
+        <span data-cr-cmp-toggle hidden><EsaButton size="sm" variant="ghost">Show changes from version 1</EsaButton></span>
+      </span>
+      <span class="cluster" data-gap="xs" data-fold-wrap>
+        <span data-unfold-all><EsaButton variant="ghost" size="sm" icon="chevron-down">Expand all</EsaButton></span>
+        <span data-fold-all><EsaButton variant="ghost" size="sm" icon="chevron-up">Collapse all</EsaButton></span>
+      </span>
       <span data-settings-wrap><EsaButton variant="ghost" size="sm" icon="settings" data-settings>Budget settings</EsaButton></span>
       <esa-dropdown-menu position="below-end" data-new-menu>
         <EsaButton variant="primary" size="sm" icon="plus" iconRight="chevron-down">New</EsaButton>
@@ -79,21 +106,25 @@ const lineCount = store.lines.length;
 
   <esa-tab-layout size="sm" data-view-tabs>
     <p class="cbf-libss__hint typography-body-xs cluster" data-gap="xs">
-      <span>Every value is its own cell. Select one to edit it.</span>
+      {/* Only what the table cannot show for itself: the keys, and what italics and
+          shading mean. That a cell is selected to edit it, that a new line starts
+          with its name and that a row drags by its handle are found by doing them. */}
       <span data-pointer-hint><EsaKbd>Tab</EsaKbd> next cell</span>
       <span data-pointer-hint><EsaKbd>Enter</EsaKbd> save</span>
       <span data-pointer-hint><EsaKbd>Esc</EsaKbd> cancel</span>
-      <span>A new line item starts with its name.</span>
-      <span data-pointer-hint>Drag a row by its handle to reorder it.</span>
       <span data-touch-hint>Tap a row’s handle to move, duplicate or delete it.</span>
       <span>Values in italics were filled in for you. Check them.</span>
       <span class="cbf-libss__legend"><span class="cbf-libss__swatch" aria-hidden="true"></span>Shaded cells are calculated or fixed. You can’t type in them.</span>
     </p>
+    {/* Said in place of the editing hints while nobody may type in the budget. */}
+    <p class="cbf-libss__locknote typography-body-sm" data-lock-note hidden></p>
     <div class="cbf-libss__scroll">
       <table class="cbf-libss__table typography-body-sm" data-table data-view="category" set:html={tableHtml(defaultView())}></table>
     </div>
   </esa-tab-layout>
 
+  {/* The MVP+ tag for headings and fields that are built in script. */}
+  <template data-plus-tag><EsaBadge value="MVP+" variant="info" size="sm" /></template>
   <div class="cbf-libss__menu typography-body-sm" data-menu hidden></div>
   {/* On a phone the same menu is carried by esa-dialog, which docks to the bottom
       edge as a sheet at 600px and under. The menu element is moved into it. */}
@@ -115,9 +146,11 @@ const lineCount = store.lines.length;
   if (root) {
     const table = root.querySelector<HTMLTableElement>('[data-table]')!;
     const menu = root.querySelector<HTMLElement>('[data-menu]')!;
-    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    /* Not a bare [data-status]: the slotted budget status badge carries that too. */
+    const status = root.querySelector<HTMLElement>('.cbf-libss__status[data-status]')!;
     const title = root.querySelector<HTMLElement>('#cbf-libss-title')!;
     const settingsWrap = root.querySelector<HTMLElement>('[data-settings-wrap]')!;
+    const foldWrap = root.querySelector<HTMLElement>('[data-fold-wrap]')!;
     const search = root.querySelector<HTMLElement & { value: string }>('[data-search]')!;
     const clearWrap = root.querySelector<HTMLElement>('[data-clear-wrap]')!;
     const vs = S.defaultView();
@@ -138,8 +171,16 @@ const lineCount = store.lines.length;
        or coming back out starts the view clean: a search or an undo from one
        budget means nothing in the other. */
     let level = '';
+    const lockNote = root.querySelector<HTMLElement>('[data-lock-note]')!;
     function render() {
       if (editing) return;
+      /* Who may type is the review's status and the role lens; both arrive here. */
+      root!.toggleAttribute('data-locked', S.locked());
+      lockNote.textContent = S.lockedWhy();
+      /* The vendor's reason is the review panel's status line, and the line page's
+         footer when they open a line. Over the table it is the COR's how-to. */
+      lockNote.hidden = S.role() !== 'cor' || !lockNote.textContent;
+      root!.querySelector<HTMLElement>('[data-saving]')!.hidden = S.locked();
       const now = S.store.sub?.sheet.id ?? '';
       if (now !== level) {
         level = now;
@@ -148,12 +189,14 @@ const lineCount = store.lines.length;
         lastRemoved = null;
         paintToolbar();
         dd('[data-new-menu]').items = S.addableCategories().map((c) => ({ label: c.label, action: c.key }));
-        title.textContent = now ? 'Subcontract line items' : 'Line items';
+        title.textContent = now ? 'Subcontract line items' : 'Line item budget';
         settingsWrap.hidden = !!now;
         root!.querySelector<HTMLElement>('.cbf-libss__scroll')!.scrollTop = 0;
       }
       table.innerHTML = S.tableHtml(vs);
       table.dataset.view = vs.view;
+      /* Nothing to fold where the line items are one list with no sections. */
+      foldWrap.hidden = !table.querySelector('[data-toggle-group]');
       paintStatus();
       if (menuCtx?.rebuild) menuCtx.rebuild();
       const f = after;
@@ -173,15 +216,66 @@ const lineCount = store.lines.length;
         else btn.focus();
         return;
       }
-      if (f.edit) startEdit(btn);
+      /* A pick list opens as a list; anything typed opens as a box. */
+      if (f.edit) { if (typedCell(btn) || btn.dataset.tripCell) startEdit(btn); else activate(btn); }
       else btn.focus();
     }
     S.subscribe(render);
+    document.addEventListener('cbf-lib:start', (e) => S.startBudget((e as CustomEvent).detail?.how === 'blank' ? 'blank' : 'copy'));
+    /* An edit that would leave a line without what it is was not made: say so. */
+    document.addEventListener('cbf-libss:refused', (e) => {
+      render();
+      snackbar()?.show?.({ message: (e as CustomEvent).detail?.what === 'trip'
+        ? 'A trip needs a destination. To remove the trip, delete it.'
+        : 'That can’t be left empty. To remove the line item, delete it.', variant: 'info', duration: 6000 });
+    });
+
+    /* ── The two /lib-entry surfaces on this page ─────────────────────────────
+       The indirect rate block (cbf-lib-indirect-config, under the table) owns the
+       rate and the cost groups it applies to, and says so on the document; the
+       store takes that. The reconciliation rail (cbf-lib-reconcile-rail, beside
+       the table) owns nothing. Both are told the budget as it stands through the
+       grid's own event, so their figures are this budget's. A subcontract's
+       budget has no indirect, no ceiling and no submit, so both step aside while
+       one is on screen. */
+    document.addEventListener('cbf-lib:indirect-config', (e) => S.setIndirect((e as CustomEvent).detail?.config));
+    const tellSiblings = () => {
+      document.querySelectorAll<HTMLElement>('[data-libss-indirect], [data-libss-rail], [data-libss-review]')
+        .forEach((el) => { el.hidden = !!S.store.sub; });
+      if (!S.store.sub) document.dispatchEvent(new CustomEvent('cbf-lib:totals', { detail: S.reconciliation() }));
+    };
+    S.subscribe(tellSiblings);
+
+    /* ── The review (cbf-lib-review-panel, above the table) ──────────────────
+       The panel owns the memo and the decision and announces the review; a mark
+       is made on a line's page (cbf-libss-peek), which announces it the same way.
+       The store takes whichever arrives. The role lens changes what is shown and
+       who may type, so it repaints everything. */
+    document.addEventListener('cbf-lib:review', (e) => S.setReview((e as CustomEvent).detail?.review));
+    document.addEventListener('cbf-role:change', () => { closeMenu(); S.refresh(); });
+    /* "Go to line" and "Edit" in the panel: bring the row into view whatever the
+       view was hiding, and for "Edit" open the line on its mark. */
+    document.addEventListener('cbf-lib:focus-line', (e) => {
+      const { lineId, openFlag } = (e as CustomEvent).detail ?? {};
+      const line = lineId ? S.byId(lineId) : null;
+      if (!line) return;
+      search.value = '';
+      Object.assign(vs, { filter: 'all', search: '', collapsed: {}, closedTrips: {} });
+      paintToolbar();
+      render();
+      const row = table.querySelector<HTMLElement>(`tr[data-id="${CSS.escape(lineId)}"]`);
+      row?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row?.setAttribute('data-found', '');
+      setTimeout(() => row?.removeAttribute('data-found'), 1600);
+      if (openFlag) openPeek({ id: lineId, focus: 'mark' });
+      else cellOf(lineId, 'name')?.focus({ preventScroll: true });
+    });
 
     function paintStatus() {
       const n = S.groupsFor(vs).reduce((a, g) => a + g.count, 0);
       const parts = [`${n} line item${n === 1 ? '' : 's'}`];
       if (vs.filter === 'attention') parts.push('needs attention only');
+      if (vs.filter === 'marked') parts.push('marked by BPA only');
       if (vs.search.trim()) parts.push(`matching "${vs.search.trim()}"`);
       if (vs.sort !== 'manual') parts.push(vs.sort === 'amount' ? 'largest first' : 'A to Z');
       status.textContent = parts.join(' · ');
@@ -192,7 +286,7 @@ const lineCount = store.lines.length;
     interface Item { label: string; hint?: string; checked?: boolean; danger?: boolean; run: () => void }
     /* `tab`: a list of values for a cell. Tab picks the highlighted one and moves on,
        as it does in any cell; a list of actions (a row's menu) only closes on Tab. */
-    interface MenuCtx { anchor: () => Element | null; items: () => Item[]; title?: string; keep?: boolean; typing?: boolean; tab?: boolean; rebuild?: () => void; active: number }
+    interface MenuCtx { anchor: () => Element | null; items: () => Item[]; title?: string; keep?: boolean; typing?: boolean; tab?: boolean; rebuild?: () => void; active: number; lineId?: string }
     let menuCtx: MenuCtx | null = null;
     /* ── The menu as a bottom sheet ─────────────────────────────────────────
        A menu anchored to a cell is a mouse's pattern: on a phone it lands under
@@ -279,6 +373,11 @@ const lineCount = store.lines.length;
       menu.hidden = true;
       menu.innerHTML = '';
       if (refocus) (ctx?.anchor() as HTMLElement | null)?.focus();
+      /* A line that was just started and still lacks what it is (a vehicle with
+         no type) goes if its list closes without a pick. After the pick has run,
+         and not while a box is open for the vendor's own words. */
+      const lineId = ctx?.lineId;
+      if (lineId) window.setTimeout(() => { if (!editing && !menuCtx) S.discardHollow(lineId); }, 250);
     }
     function pick(i: number) {
       const ctx = menuCtx;
@@ -335,6 +434,13 @@ const lineCount = store.lines.length;
 
     /* ── Editing a cell in place ───────────────────────────────────────────── */
     const inputOf = (field: HTMLElement) => field.shadowRoot?.querySelector<HTMLInputElement>('input') ?? null;
+    /* Whether the last thing the vendor did was point or type. A cell opened by a
+       click eases in; one opened from the keyboard (Tab, Enter, typing over it)
+       is there at once, because that is done hundreds of times a session and any
+       wait between a key and the field is felt as lag. */
+    let byPointer = false;
+    root!.addEventListener('pointerdown', () => { byPointer = true; }, true);
+    root!.addEventListener('keydown', () => { byPointer = false; }, true);
 
     function mountField(host: HTMLElement, opts: { value: string; label: string; numeric?: boolean; placeholder?: string; select?: boolean }) {
       const field = document.createElement('esa-text-field') as HTMLElement & { value: string; updateComplete: Promise<unknown> };
@@ -346,6 +452,7 @@ const lineCount = store.lines.length;
       if (opts.numeric) field.setAttribute('inputmode', 'decimal');
       if (opts.placeholder) field.setAttribute('placeholder', opts.placeholder);
       field.value = opts.value;
+      if (byPointer) field.setAttribute('data-eased', '');
       host.after(field);
       host.hidden = true;
       field.updateComplete.then(() => {
@@ -371,7 +478,7 @@ const lineCount = store.lines.length;
       const col = as ?? btn.dataset.col!;
       const trip = btn.dataset.tripCell;
       const line = id ? S.byId(id) : null;
-      if ((!line && !trip) || editing) return;
+      if ((!line && !trip) || editing || S.locked()) return;
       closeMenu();
       editing = true;
       btn.closest('td')!.setAttribute('data-editing', '');
@@ -387,7 +494,8 @@ const lineCount = store.lines.length;
         const value = field.value ?? '';
         /* Entering a filled-in value without changing it is the vendor saying it is right. */
         if (commit && value === before && id && S.isAssumed(S.byId(id), col)) S.confirm(id, col);
-        else if (!commit || value === before) render();
+        /* Left without what it is, a line or trip that was only just started goes. */
+        else if (!commit || value === before) { if (trip) S.discardBlankTrip(trip); else if (id) S.discardHollow(id); render(); }
         else if (trip) S.setTripCell(trip, col, value);
         else S.patch(id!, S.cellPatch(col, value, S.byId(id!)));
       };
@@ -406,7 +514,8 @@ const lineCount = store.lines.length;
 
     function activate(btn: HTMLButtonElement, typed?: string) {
       const { id, col, edit } = btn.dataset as { id?: string; col: string; edit: string };
-      if (btn.dataset.tripCell) { startEdit(btn, typed); return; }
+      /* A trip nobody may change still opens, as a line does. */
+      if (btn.dataset.tripCell) { if (S.locked()) openPeek({ trip: btn.dataset.tripCell }); else startEdit(btn, typed); return; }
       const line = id ? S.byId(id) : null;
       if (!line || !id) return;
       if (edit === 'sub') S.enterSub(id);
@@ -415,6 +524,7 @@ const lineCount = store.lines.length;
       else if (edit === 'select') {
         openMenu({
           tab: true,
+          lineId: id,
           anchor: () => cellOf(id, col),
           items: () => S.optionsOf(S.byId(id), col).map((o) => ({
             label: o.label, checked: o.checked,
@@ -422,7 +532,11 @@ const lineCount = store.lines.length;
               /* Not on the list: the cell turns into a box for the vendor's own words. */
               const describe = col === 'vehicleType' && o.value === 'custom';
               after = describe ? null : { id, col, nav: pickNav };
-              S.patch(id, S.selectPatch(S.byId(id), col, o.value));
+              /* The vehicle becomes "another type" when its description is entered, not before. */
+              if (!describe) S.patch(id, S.selectPatch(S.byId(id), col, o.value));
+              /* A person's exception counts once it has a reason, and the reason
+                 is longer than a cell: the line opens on it. */
+              if (col === 'indirect' && S.indirectPending(S.byId(id))) { after = null; openPeek({ id, focus: 'indirectReason' }); }
               const cell = describe ? cellOf(id, col) : null;
               if (cell) startEdit(cell as HTMLButtonElement, undefined, 'vehicleDesc');
             },
@@ -463,7 +577,9 @@ const lineCount = store.lines.length;
       const unnamed = S.nameTyped(S.byId(id)) && !seed.label;
       /* Once named, on to the very next cell, whatever it is: a pick list (Type)
          is not skipped for the first box that takes typing. */
-      after = unnamed ? { id, col: 'name', edit: true } : { id, col: 'name', nav: 'next' };
+      /* A vehicle that needs a type opens on the list of types: it is what the line is. */
+      const untyped = S.needsVehicleType(S.byId(id));
+      after = untyped ? { id, col: 'vehicleType', edit: true } : unnamed ? { id, col: 'name', edit: true } : { id, col: 'name', nav: 'next' };
       render();
     }
 
@@ -708,7 +824,7 @@ const lineCount = store.lines.length;
       const t = e.target as HTMLElement;
       const hit = <T extends HTMLElement>(sel: string) => t.closest<T>(sel);
       let el: HTMLElement | null;
-      if ((el = hit('[data-open]'))) openPeek({ id: el.dataset.open });
+      if ((el = hit('[data-open]'))) openPeek({ id: el.dataset.open, focus: el.dataset.focus });
       else if ((el = hit('[data-open-trip]'))) openPeek({ trip: el.dataset.openTrip });
       else if ((el = hit('[data-row-menu]'))) rowMenu(el.dataset.rowMenu!);
       else if ((el = hit('[data-toggle-group]'))) {
@@ -759,6 +875,7 @@ const lineCount = store.lines.length;
       dd('[data-filter]').items = [
         { label: mark(vs.filter === 'all', 'All line items'), action: 'all' },
         { label: mark(vs.filter === 'attention', 'Needs attention'), action: 'attention' },
+        { label: mark(vs.filter === 'marked', 'Marked by BPA'), action: 'marked' },
       ];
       dd('[data-sort]').items = [
         { label: mark(vs.sort === 'manual', 'Budget order'), action: 'manual' },
@@ -812,32 +929,70 @@ const lineCount = store.lines.length;
 
     const tabs = root.querySelector<HTMLElement & { tabs: any[]; activeIndex: number }>('[data-view-tabs]')!;
     const views: { key: S.ViewKey; label: string }[] = JSON.parse(root.dataset.views || '[]');
-    tabs.tabs = views.map((v) => ({ label: v.label }));
-    tabs.addEventListener('tabchange', (e) => setView({ view: views[(e as CustomEvent).detail.index]?.key ?? 'category' }));
+    /* The scope lens: by category is the first release; the other views are
+       tagged, and in MVP scope they, the sort and the search are not offered. */
+    S.setPlusTag(root.querySelector<HTMLTemplateElement>('[data-plus-tag]')?.innerHTML.trim() ?? '');
+    const shownViews = () => views.filter((v) => !S.mvp() || v.key === 'category');
+    const paintScope = () => {
+      tabs.tabs = shownViews().map((v) => ({ label: v.label, ...(v.key === 'category' ? {} : { badge: 'MVP+' }) }));
+      if (S.mvp()) {
+        search.value = '';
+        tabs.activeIndex = 0;
+        Object.assign(vs, { view: 'category', sort: 'manual', search: '' });
+      }
+      paintToolbar();
+      render();
+    };
+    paintScope();
+    document.addEventListener('cbf-scope:change', () => { closeMenu(); paintScope(); });
+    tabs.addEventListener('tabchange', (e) => setView({ view: shownViews()[(e as CustomEvent).detail.index]?.key ?? 'category' }));
 
     /* Budget settings is the grid version's own panel (cbf-lib-settings). It speaks
        in document events: this asks it to open, and applies what it saves. It reads
        the fringe method off <html>, so that starts as what the budget is. */
     document.documentElement.dataset.cbfFringe = S.fringeModeNow();
     root.querySelector('[data-settings]')?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('cbf-lib:open-settings')));
+    /* Every section at once. The sections are the ones on screen now, so a filter
+       or another grouping folds what it shows. A trip's own fold is left as it is. */
+    const foldAll = (folded: boolean) => {
+      table.querySelectorAll<HTMLElement>('[data-toggle-group]').forEach((b) => { vs.collapsed[b.dataset.toggleGroup!] = folded; });
+      render();
+    };
+    root.querySelector('[data-fold-all]')?.addEventListener('click', () => foldAll(true));
+    root.querySelector('[data-unfold-all]')?.addEventListener('click', () => foldAll(false));
     document.addEventListener('cbf-fringe:change', (e) => S.setFringe((e as CustomEvent).detail?.value));
     document.addEventListener('cbf-lib:settings', (e) => S.applySettings((e as CustomEvent).detail ?? {}));
+    /* A change request can move the contract value: the ceiling check follows it. */
+    document.addEventListener('cbf-lib:contract-value', () => S.applySettings({}));
 
-    /* The submit checks (page head) point at the lines that fail them. */
+    /* The page head points at the line items that need fixing. */
     document.addEventListener('cbf-libss:show-attention', () => {
       setView({ filter: 'attention' });
-      root.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      root.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
   }
 </script>
 
 <style>
-  /* The locked-cell shade is mixed from the text color, so it stays a visible
-     grey step below the white of an editable cell in either theme; the sunken
-     surface token alone was too close to white to read as a difference. */
+  /* The table's greys are the neutral ramp's own steps, used the way Radix
+     assigns them (1 canvas, 2 subtle surface, 3 element, 4 hovered element),
+     never a mix:
+       an editable cell             gray-1 (the raised surface)
+       a locked cell                gray-2
+       any cell, row under pointer  gray-3
+       a locked cell in that row,
+       and the cell pointed at      gray-4
+     A tinted row moves less: its color is already loud, so the row holds its
+     step and only the cell pointed at deepens by one. A tinted row (a
+     mark, a change) overrides --cbf-libss-over with step 4 of
+     its own ramp, so its cells deepen in color, not in grey. gray-2 sits well
+     clear of the row hairline (#efefef), which a darker locked fill swallowed. */
   .cbf-libss {
     position: relative;
-    --cbf-libss-locked: color-mix(in srgb, var(--color-content-default) 7%, var(--color-background-elevation-raised));
+    --cbf-libss-locked: var(--color-gray-2);
+    --cbf-libss-hover: var(--color-gray-3);
+    --cbf-libss-hover-locked: var(--color-gray-4);
+    --cbf-libss-over: var(--color-gray-4);
   }
   .cbf-libss__title { margin: 0; }
   .cbf-libss__status,
@@ -861,7 +1016,11 @@ const lineCount = store.lines.length;
 
   .cbf-libss__table {
     inline-size: 100%;
-    min-inline-size: 84rem;
+    /* The layout is fixed and every column but the name has a set width, so the
+       name gets what is left. The set widths come to 81.25rem; this leaves the
+       name 15rem at the least. Below it the box scrolls sideways rather than
+       wrap a name a letter a line. */
+    min-inline-size: 96.25rem;
     /* Not collapsed: a collapsed border belongs to the table, so it stays behind
        when its cell sticks. */
     border-collapse: separate;
@@ -891,25 +1050,26 @@ const lineCount = store.lines.length;
   .cbf-libss__table :global(.cbf-libss__th--num),
   .cbf-libss__table :global(.cbf-libss__cell--num) { text-align: end; }
   .cbf-libss__table :global(col[data-col='gutter']) { inline-size: 2rem; }
-  .cbf-libss__table :global(col[data-col='name']) { inline-size: 22%; }
+  /* The name takes whatever the fixed columns leave: it is the one that runs long. */
+  .cbf-libss__table :global(col[data-col='name']) { inline-size: auto; }
   .cbf-libss__table :global(col[data-col='type']) { inline-size: 9rem; }
   /* Factor columns alternate number, unit: a number needs little room, a unit a
      word's worth. */
-  .cbf-libss__table :global(col[data-col='fn']) { inline-size: 6.75rem; }
+  .cbf-libss__table :global(col[data-col='fn']) { inline-size: 5.25rem; }
   .cbf-libss__table :global(col[data-col='fu']) { inline-size: 6.5rem; }
   /* The last number column carries the longest headings ("Travel days (75%)"). */
   .cbf-libss__table :global(col[data-col='fl']) { inline-size: 9.25rem; }
   .cbf-libss__table :global(col[data-col='calc']) { inline-size: 24%; }
-  .cbf-libss__table :global(col[data-col='rate']) { inline-size: 8.5rem; }
+  .cbf-libss__table :global(col[data-col='rate']) { inline-size: 8.5rem; } /* "Cost per month", "Rate and base" */
   .cbf-libss__table :global(col[data-col='amount']) { inline-size: 7.5rem; }
-  .cbf-libss__table :global(col[data-col='acct']) { inline-size: 9.75rem; }
+  .cbf-libss__table :global(col[data-col='acct']) { inline-size: 13rem; } /* wider than a code needs: the heading carries its MVP+ tag, and the column only shows in the full vision */
+  .cbf-libss__table :global(col[data-col='indirect']) { inline-size: 8.5rem; }
   .cbf-libss__table :global(.cbf-libss-ico) { vertical-align: -0.15em; flex: none; }
 
-  /* Cells: hairlines between them, no fill, the value as plain text. */
+  /* Cells: a hairline under each row and none between columns, the value as plain text. */
   .cbf-libss__table :global(.cbf-libss__cell) {
     block-size: 2.25rem;
     border-block-end: 1px solid var(--color-border-default-subtle);
-    border-inline-start: 1px solid var(--color-border-default-subtle);
   }
   .cbf-libss__table :global(.cbf-libss__cell--name) { border-inline-start: 0; }
   .cbf-libss__table :global(.cbf-libss__cellbtn),
@@ -942,6 +1102,14 @@ const lineCount = store.lines.length;
   .cbf-libss__table :global(.cbf-libss__cell) { background: var(--color-background-elevation-raised); }
   .cbf-libss__table :global(.cbf-libss__cell--ro),
   .cbf-libss__table :global(.cbf-libss__row[data-derived] .cbf-libss__cell) { background: var(--cbf-libss-locked); }
+/* The row under the pointer is shaded end to end, so a figure far to the
+     right can be read back to its name. Pointer devices only: a tap would leave
+     the shade behind. */
+  @media (hover: hover) and (pointer: fine) {
+    .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__cell) { background: var(--cbf-libss-hover); }
+    .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__cell--ro),
+    .cbf-libss__table :global(.cbf-libss__row[data-derived]:hover .cbf-libss__cell) { background: var(--cbf-libss-hover-locked); }
+  }
   .cbf-libss__legend { display: inline-flex; align-items: center; gap: var(--spacing-150); }
   .cbf-libss__swatch {
     inline-size: 1rem; block-size: 1rem;
@@ -973,6 +1141,23 @@ const lineCount = store.lines.length;
   /* The editor fills the cell it replaces. */
   .cbf-libss__table :global(.cbf-libss__editor) { display: block; flex: 1; min-inline-size: 0; margin: var(--spacing-050, 2px); }
   .cbf-libss__table :global([hidden]) { display: none !important; }
+  /* A clicked cell turning into a field: a wash of the brand color sits over the
+     field and fades away in 450ms, so the eye lands on the cell that just opened.
+     The field and its value are there, at full strength, from the first frame, and
+     nothing moves: only the wash's opacity changes. A fade of the field itself
+     was tried first and could not be seen. Not for the keyboard (see byPointer). */
+  .cbf-libss__table :global(.cbf-libss__editor[data-eased]) { position: relative; }
+  .cbf-libss__table :global(.cbf-libss__editor[data-eased]::after) {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sm);
+    background: var(--color-background-brand);
+    opacity: 0;
+    pointer-events: none;
+    animation: cbf-libss-editor-in 450ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  @keyframes cbf-libss-editor-in { from { opacity: 0.28; } }
 
   /* Name cell: the name, its flags, and "Open" on hover. */
   .cbf-libss__table :global(.cbf-libss__name) { display: flex; align-items: center; gap: var(--spacing-100); min-inline-size: 0; }
@@ -982,6 +1167,46 @@ const lineCount = store.lines.length;
   .cbf-libss__table :global(.cbf-libss__sub) { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-regular); }
   .cbf-libss__table :global(.cbf-libss__trip-name) { margin-inline: var(--spacing-100); white-space: nowrap; }
   .cbf-libss__table :global(.cbf-libss__sub) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The COR's mark: a flag in the row, colored by what it asks, a check once the
+     vendor has addressed it. A glyph, never a border down the row. */
+  .cbf-libss__table :global(.cbf-libss__mark) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    /* 24px: the smallest target a pointer should be given. */
+    min-inline-size: 1.5rem;
+    min-block-size: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-content-utility-danger);
+    cursor: pointer;
+  }
+  .cbf-libss__table :global(.cbf-libss__mark:focus-visible) { outline: 2px solid var(--focus-ring-color, var(--color-background-brand)); outline-offset: 1px; }
+  /* A finger gets 44px: the target reaches past the icon without growing the row. */
+  @media (pointer: coarse) {
+    .cbf-libss__table :global(.cbf-libss__mark-hit) { position: absolute; inset: -0.625rem; }
+  }
+  /* A line with no mark yet, while the COR reviews: the same flag, quiet, shown
+     with the row's other controls and always there for a keyboard or a finger. */
+  .cbf-libss__table :global(.cbf-libss__mark--add) { color: var(--color-content-default-secondary); opacity: 0; }
+  .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__mark--add),
+  .cbf-libss__table :global(.cbf-libss__mark--add:focus-visible) { opacity: 1; }
+  @media not ((hover: hover) and (pointer: fine)) { .cbf-libss__table :global(.cbf-libss__mark--add) { opacity: 1; } }
+  .cbf-libss__table :global(.cbf-libss__mark[data-sev='question']) { color: var(--color-content-utility-warning); }
+  .cbf-libss__table :global(.cbf-libss__mark[data-done]) { color: var(--color-content-utility-success); }
+  .cbf-libss__table :global(.cbf-libss__mark:hover) { background: var(--cbf-libss-over); }
+  /* "Go to line" landed here. */
+  .cbf-libss__table :global(tr[data-found] > td) { background: var(--color-background-utility-info-subtle); transition: background 0.2s ease-out; }
+  /* Nobody may type: the way to add goes, and one sentence says why. Budget
+     settings stays: it opens read-only, and it is where the indirect rate is read. */
+  .cbf-libss[data-locked] :global([data-new-menu]),
+  .cbf-libss[data-locked] .cbf-libss__hint { display: none; }
+  .cbf-libss__locknote { margin: 0; color: var(--color-content-default-secondary); }
+  .cbf-libss__locknote[hidden] { display: none; }
   .cbf-libss__table :global(.cbf-libss__flag) { display: inline-flex; color: var(--color-content-utility-warning); flex: none; }
   .cbf-libss__table :global(.cbf-libss__notes) {
     display: inline-flex; align-items: center; gap: var(--spacing-050, 2px); flex: none;
@@ -1043,6 +1268,21 @@ const lineCount = store.lines.length;
     border-radius: var(--radius-chip, var(--radius-sm));
   }
   .cbf-libss__table :global(.cbf-libss__tag[data-we]) { background: var(--color-background-utility-info-subtle); }
+  /* A type's color: a light tint of the theme's categorical ramp behind the same
+     dark text, so the hue tells types apart and the label stays as readable as on
+     the neutral chip. The status colors are not used: red and amber mean a
+     problem here. The color only repeats what the label says. */
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone]) {
+    background: color-mix(in oklch, var(--_tone) 12%, var(--color-background-elevation-sunken));
+  }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='1']) { --_tone: var(--color-background-dataviz-categorical-1); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='2']) { --_tone: var(--color-background-dataviz-categorical-2); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='3']) { --_tone: var(--color-background-dataviz-categorical-3); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='4']) { --_tone: var(--color-background-dataviz-categorical-4); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='5']) { --_tone: var(--color-background-dataviz-categorical-5); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='6']) { --_tone: var(--color-background-dataviz-categorical-6); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='7']) { --_tone: var(--color-background-dataviz-categorical-7); }
+  .cbf-libss__table :global(.cbf-libss__tag[data-tone='8']) { --_tone: var(--color-background-dataviz-categorical-8); }
   .cbf-libss__table :global(.cbf-libss__tag-share) { color: var(--color-content-default-secondary); }
 
   /* Group header, new line, calculation row. */
@@ -1147,8 +1387,11 @@ const lineCount = store.lines.length;
      reachable through hover alone: under a finger the handle, "Open" and the
      empty-cell placeholders are simply always there. */
   @media (hover: hover) and (pointer: fine) {
+  /* A darkening OF the cell's own surface, not a grey laid over it: a cell on a
+     tinted row (a COR's mark, a change from the last version) stays that color
+     under the pointer, one step deeper. */
   .cbf-libss__table :global(.cbf-libss__cellbtn:hover) {
-      background: var(--color-background-default-hover);
+      background: var(--cbf-libss-over);
       box-shadow: inset 0 0 0 1px var(--color-border-default-strong, var(--color-border-default));
     }
   .cbf-libss__table :global(.cbf-libss__row:hover .cbf-libss__empty) { visibility: visible; }

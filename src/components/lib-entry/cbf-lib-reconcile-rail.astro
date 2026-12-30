@@ -52,12 +52,12 @@
 // shell, the ledger rows, and the row-state toggling. Status is carried by the
 // glyph + an inline warning tint + an esa-badge — never a colored left border.
 import EsaStat from '@esa/ecology/esa-stat.astro';
-import EsaBadge from '@esa/ecology/esa-badge.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaIcon from '@esa/ecology/esa-icon.astro';
-import EsaProgressBar from '@esa/ecology/esa-progress-bar.astro';
 import {
   contract,
+  budgetCeiling,
+  ceilingPhrase,
   indirectConfig,
   priceLines,
   submitChecksFor,
@@ -66,17 +66,28 @@ import {
   usd,
   pct,
 } from '../../data/lib-entry.mjs';
-import { seedReview, reviewCounts, isIssued } from '../../data/lib-review.mjs';
+import { seedReview, reviewCounts } from '../../data/lib-review.mjs';
+import { predecessor, budgetSummary } from '../../data/lib-start.mjs';
+
+/* The COR's yardstick: the previous contract on this project (one total; the
+   budgets are not compared line by line, decision 47). */
+const prevContract = predecessor();
+const prevSum = prevContract ? budgetSummary(prevContract) : null;
 
 interface Props {
   /** Rail heading. */
   title?: string;
   /** One-line context under the heading. */
   lede?: string;
+  /** Whether the COR's review gates the submit. A page that does not carry the
+      review (/lib-entry-spreadsheet) has no way to work a mark off, so it leaves
+      the gate out rather than show one that can never clear. */
+  review?: boolean;
 }
 const {
-  title = 'Reconciliation',
-  lede = `Contract ${contract.number} · ${contract.fiscalYear}`,
+  title = 'Budget summary',
+  lede = '',
+  review: withReview = true,
 } = Astro.props;
 
 interface SubmitCheck {
@@ -98,18 +109,24 @@ const { totals } = priceLines();
 // button follows without any special case.
 const review = seedReview();
 const rc = reviewCounts(review);
-const reviewGateApplies = isIssued(review) && rc.total > 0;
+/* Only a returned budget has marks to address before it goes back. Once it is
+   approved the marks are the record, not a to-do. */
+const reviewGateApplies = withReview && review.status === 'returned' && rc.total > 0;
 const reviewCheck: SubmitCheck = {
   key: 'review',
-  label: 'Every change BPA asked for is addressed',
+  label: 'Every line BPA marked is addressed',
   pass: rc.outstanding === 0,
   detail:
     rc.outstanding === 0
       ? `All ${rc.total} marked line${rc.total === 1 ? '' : 's'} addressed`
-      : `${rc.outstanding} of ${rc.total} still outstanding`,
+      : `${rc.outstanding} of ${rc.total} still need a change or a reply`,
 };
 
-const checks: SubmitCheck[] = [...submitChecksFor(), reviewCheck];
+/* A line item transfer moves money between lines: the total must not move
+   (CCR-18). The row applies only while such a change request is open. */
+const transferCheck: SubmitCheck = { key: 'transfer', label: 'Total matches the version in force', pass: true, detail: '' };
+
+const checks: SubmitCheck[] = withReview ? [...submitChecksFor(), reviewCheck, transferCheck] : submitChecksFor();
 
 // ── Noted for the COR — the findings that BLOCK NOTHING ─────────────────────
 // A vehicle above the GSA rate, an item placed against the threshold, a lump
@@ -117,28 +134,31 @@ const checks: SubmitCheck[] = [...submitChecksFor(), reviewCheck];
 // Each is the vendor's to choose, so none of them is a gate — but the vendor
 // should see what the COR will see before they submit.
 const advisories = advisoriesFor();
+/* Notes that rest on something beyond the first release: the GSA rate lookup,
+   the capitalization threshold, vendor accounting codes (docs/lib-mvp-scope.md). */
+const PLUS_NOTES = new Set(['gsa-above', 'placed', 'uncoded']);
 const liveAdvisories = advisories.filter((a) => a.ids.length > 0);
 const liveChecks = checks.filter((c) => c.key !== 'review' || reviewGateApplies);
 const blocked = liveChecks.filter((c) => !c.pass);
-const cleared = liveChecks.length - blocked.length;
 
 // A returned budget is RESUBMITTED — saying "Submit" again would pretend the
 // round trip never happened.
 const submitLabel =
-  review.status === 'returned' ? 'Resubmit line item budget' : 'Submit line item budget';
+  withReview && review.status === 'returned' ? 'Resubmit line item budget' : 'Submit line item budget';
 
 // The over-ceiling branch does not fire on load (90.59% of the Contract Value)
 // but the vendor can now push past the ceiling easily — by adding lines OR by
 // widening the indirect scope — so the rail renders it honestly: the meter
 // clamps at 100% (a bar cannot show 104%) while the text states the overage.
-const isOver = totals.total > contract.contractValue;
+const isOver = totals.total > budgetCeiling();
 // Rounded to a tenth: esa-progress-bar prints the value it is given verbatim, and
 // a raw float printed "98.87856000000001%" in the bar's own header.
-const meterValue = Math.round(Math.max(0, Math.min(100, totals.pctOfValue * 100)) * 10) / 10;
 
+// The one answer the rail owes: what is left of the contract value, or how far
+// over. Said once, under the total. Kept byte-identical to the client re-render.
 const remainingText = isOver
-  ? `${usd(Math.abs(totals.remaining))} over the Contract Value`
-  : `${usd(totals.remaining)} remaining`;
+  ? `${usd(Math.abs(totals.remaining))} over ${ceilingPhrase()}`
+  : `${usd(totals.remaining)} remaining of ${ceilingPhrase()}`;
 
 // The indirect rate now lives on indirectConfig, and it is SCOPED: `appliesTo`
 // is the vendor-editable list of categories the rate is charged on. Both the
@@ -151,18 +171,18 @@ const scopeText = `on ${indirectConfig.appliesTo.length} of ${indirectScopes.len
 
 const blockedText = (n: number) =>
   n === 0
-    ? 'All checks clear. Submitting sends the budget to BPA and locks it for review.'
-    : `Clear ${n} more check${n === 1 ? '' : 's'} to submit.`;
+    ? 'Submitting sends the budget to BPA. You can’t change it unless BPA returns it.'
+    : '';
 ---
 <aside
   class:list={['cbf-lib-rail', 'stack', isOver && 'is-over']}
   data-gap="lg"
   data-lib-rail
-  aria-label="Budget reconciliation and submit checklist"
+  aria-label="Budget summary"
 >
   <header class="stack" data-gap="3xs">
     <h2 class="typography-heading-md">{title}</h2>
-    <p class="cbf-lib-rail__lede typography-body-sm">{lede}</p>
+    {lede && <p class="cbf-lib-rail__lede typography-body-sm">{lede}</p>}
   </header>
 
   {/* ── Running total vs the Contract Value ──────────────────────────────── */}
@@ -171,18 +191,13 @@ const blockedText = (n: number) =>
     <EsaStat
       value={usd(totals.total)}
       label="Line item budget total"
-      sub={`${pct(totals.pctOfValue)} of the ${usd(contract.contractValue)} Contract Value`}
+      sub={remainingText}
     />
-  </div>
-
-  <div class="cbf-lib-rail__meter stack" data-gap="xs" data-meter>
-    <EsaProgressBar
-      value={meterValue}
-      variant={isOver ? 'danger' : 'primary'}
-      size="lg"
-      label="Committed against Contract Value"
-    />
-    <p class="cbf-lib-rail__remaining typography-body-sm" data-remaining>{remainingText}</p>
+    {prevContract && prevSum && (
+      <p class="cbf-lib-rail__prev typography-body-sm">
+        Previous contract {prevContract.number}: {usd(prevSum.direct)} direct costs on {prevSum.lines} lines.
+      </p>
+    )}
   </div>
 
   {/* ── Direct / indirect split ──────────────────────────────────────────── */}
@@ -190,6 +205,10 @@ const blockedText = (n: number) =>
     <div class="repel" data-gap="sm">
       <dt class="typography-body-sm">Direct costs</dt>
       <dd class="cbf-lib-rail__amount typography-body-sm" data-ledger="direct">{usd(totals.direct)}</dd>
+    </div>
+    <div class="repel" data-gap="sm" data-ledger-row="indirect">
+      <dt class="typography-body-sm">Excluded from indirect</dt>
+      <dd class="cbf-lib-rail__amount typography-body-sm" data-ledger="excluded">{usd(totals.excluded)}</dd>
     </div>
     <div class="repel" data-gap="sm" data-ledger-row="indirect">
       <dt class="typography-body-sm">
@@ -204,18 +223,17 @@ const blockedText = (n: number) =>
       </dt>
       <dd class="cbf-lib-rail__amount typography-body-sm" data-ledger="indirect">{usd(totals.indirect)}</dd>
     </div>
-    <div class="repel cbf-lib-rail__ledger-rule" data-gap="sm">
-      <dt class="typography-body-sm">Contract Value</dt>
-      <dd class="cbf-lib-rail__amount typography-body-sm">{usd(contract.contractValue)}</dd>
-    </div>
   </dl>
 
   {/* ── The submit gate ──────────────────────────────────────────────────── */}
   <section class="cbf-lib-rail__gate stack" data-gap="sm" aria-label="Submit checklist">
     <div class="repel" data-gap="sm">
-      <h3 class="typography-title">Before you submit</h3>
+      {/* Only what still has to be fixed is listed: a check that passes asks
+          nothing of the vendor, so it is not on screen. With nothing to fix the
+          whole section goes, and Submit is live. */}
+      <h3 class="typography-title">Fix before you submit</h3>
       <span class="cbf-lib-rail__count typography-body-sm" role="status" data-gate-count>
-        {cleared} of {liveChecks.length} clear
+        {blocked.length} to fix
       </span>
     </div>
 
@@ -225,7 +243,7 @@ const blockedText = (n: number) =>
           class:list={['cbf-lib-rail__check', 'repel', c.pass ? 'is-pass' : 'is-fail']}
           data-gap="sm"
           data-check={c.key}
-          hidden={c.key === 'review' && !reviewGateApplies}
+          hidden={(c.key === 'review' && !reviewGateApplies) || c.key === 'transfer'}
         >
           <span class="cbf-lib-rail__check-body">
             {/* Both glyphs ship server-rendered; the row class reveals one. A
@@ -240,12 +258,6 @@ const blockedText = (n: number) =>
               <span class="cbf-lib-rail__check-label typography-body-sm">{c.label}</span>
               <span class="cbf-lib-rail__check-detail typography-body-sm" data-check-detail>{c.detail}</span>
             </span>
-          </span>
-          {/* Badge only on the failing rows — the passing rows already read
-              clearly from the green check plus their detail line, and a second
-              chip on every row would be decoration, not information. */}
-          <span class="cbf-lib-rail__check-badge">
-            <EsaBadge value="Fix needed" variant="warning" />
           </span>
         </li>
       ))}
@@ -266,7 +278,7 @@ const blockedText = (n: number) =>
     </div>
     <ul class="cbf-lib-rail__checks stack" data-gap="2xs">
       {advisories.map((a) => (
-        <li class="cbf-lib-rail__note" data-advisory={a.key} hidden={a.ids.length === 0}>
+        <li class="cbf-lib-rail__note" data-advisory={a.key} data-mvp-plus={PLUS_NOTES.has(a.key) || undefined} hidden={a.ids.length === 0}>
           <span class="cbf-lib-rail__check-body">
             <span class="cbf-lib-rail__mark cbf-lib-rail__mark--info">
               <EsaIcon name="info" size="sm" label="Noted" />
@@ -274,20 +286,17 @@ const blockedText = (n: number) =>
             <span class="cbf-lib-rail__check-text">
               <span class="cbf-lib-rail__check-label typography-body-sm">{a.label}</span>
               <span class="cbf-lib-rail__check-detail typography-body-sm" data-advisory-detail>{a.detail}</span>
+              {/* The vendor's reason, given before the COR has to ask for it. */}
+              <span class="cbf-lib-rail__check-detail typography-body-sm" data-note-read hidden></span>
             </span>
           </span>
+          <div class="cbf-lib-rail__note-edit" data-note-edit>
+            <esa-text-field data-note-reason={a.key} size="sm" label="Your reason (optional)"></esa-text-field>
+          </div>
         </li>
       ))}
     </ul>
   </section>
-
-  {/* ── The COR reads this rail; they do not act on it. Their two decisions —
-       return and approve — belong to the review panel, next to the marks that
-       justify them, not beside the vendor's submit button. ── */}
-  <p class="cbf-lib-rail__cor typography-body-sm" data-rail-cor>
-    You’re viewing the vendor’s reconciliation. Return or approve the budget from your review,
-    next to the marks you made.
-  </p>
 
   {/* ── The submit action the vendor still owns ──────────────────────────── */}
   <div class="cbf-lib-rail__submit stack" data-gap="xs" data-rail-vendor>
@@ -304,17 +313,16 @@ const blockedText = (n: number) =>
     <p class="cbf-lib-rail__reason typography-body-sm" id="cbf-lib-rail-reason" data-submit-reason>
       {blockedText(blocked.length)}
     </p>
-
-    <ul class="cbf-lib-rail__blockers stack" data-gap="3xs" data-submit-blockers hidden={blocked.length === 0}>
-      {checks.map((c) => (
-        <li
-          class="cbf-lib-rail__blocker typography-body-sm"
-          data-blocker={c.key}
-          hidden={c.pass || (c.key === 'review' && !reviewGateApplies)}
-        >{c.label}</li>
-      ))}
-    </ul>
   </div>
+
+  {/* Asked once, only when a copied budget is submitted exactly as it was copied. */}
+  <esa-confirm-dialog
+    data-rail-copy-confirm
+    variant="warning"
+    heading="Submit without changes?"
+    confirm-label="Submit as copied"
+    cancel-label="Keep editing"
+  ></esa-confirm-dialog>
 </aside>
 
 <script>
@@ -322,13 +330,17 @@ const blockedText = (n: number) =>
   // broadcasts them; this rail only re-renders what it already painted on the
   // server. Formatting comes from the shared data module so the rail and the
   // grid can never print the same dollar two different ways.
-  import { contract, contractMonths, indirectScopes, usd, pct } from '../../data/lib-entry.mjs';
+  import { contract, budgetCeiling, ceilingPhrase, contractMonths, indirectScopes, usd, pct } from '../../data/lib-entry.mjs';
+  import { loadReview, saveReview, fireReview, vendorCanEdit, reviewMeta } from '../../data/lib-review.mjs';
+  import '@esa/ecology/esa-text-field';
+  import '@esa/ecology/esa-confirm-dialog';
 
   interface LibTotals {
     total: number;
     direct: number;
     indirect: number;
     indirectBase: number;
+    excluded?: number;
     remaining: number;
     pctOfValue: number;
     failing: number;
@@ -354,36 +366,15 @@ const blockedText = (n: number) =>
 
     // ── the money band ──────────────────────────────────────────────────────
     const applyTotals = (d: LibTotals) => {
-      const over = d.total > contract.contractValue;
+      const over = d.total > budgetCeiling();
       rail.classList.toggle('is-over', over);
 
       text('[data-stat-total] .esa-stat__value', usd(d.total));
       text(
         '[data-stat-total] .esa-stat__sub',
-        `${pct(d.pctOfValue)} of the ${usd(contract.contractValue)} Contract Value`,
-      );
-
-      // esa-progress-bar is a static server snapshot by design; driving the fill
-      // + aria value + variant class is the documented way to animate one.
-      const bar = rail.querySelector<HTMLElement>('[data-meter] .esa-progress-bar');
-      const fill = bar?.querySelector<HTMLElement>('.esa-progress-bar__fill');
-      const shown = Math.round(Math.max(0, Math.min(100, d.pctOfValue * 100)) * 10) / 10;
-      if (fill) fill.style.width = `${shown}%`;
-      /* The header's percentage is static server markup too — without this it
-         kept the load-time figure while the bar beneath it moved. */
-      const valueText = bar?.querySelector('.esa-progress-bar__value');
-      if (valueText) valueText.textContent = `${shown}%`;
-      if (bar) {
-        bar.setAttribute('aria-valuenow', String(Math.round(shown)));
-        bar.classList.toggle('esa-progress-bar--primary', !over);
-        bar.classList.toggle('esa-progress-bar--danger', over);
-      }
-
-      text(
-        '[data-remaining]',
         over
-          ? `${usd(Math.abs(d.remaining))} over the Contract Value`
-          : `${usd(d.remaining)} remaining`,
+          ? `${usd(Math.abs(d.remaining))} over ${ceilingPhrase()}`
+          : `${usd(d.remaining)} remaining of ${ceilingPhrase()}`,
       );
 
       text('[data-ledger="direct"]', usd(d.direct));
@@ -392,6 +383,7 @@ const blockedText = (n: number) =>
       // from the rate — which matters, because the base moves when the vendor
       // re-scopes the rate, not only when a line changes. If a producer ever
       // omits it, the server-rendered figure holds rather than printing $NaN.
+      if (typeof d.excluded === 'number') text('[data-ledger="excluded"]', usd(d.excluded));
       if (typeof d.indirectBase === 'number') {
         text('[data-ledger="indirect-base"]', `${usd(d.indirectBase)} base`);
       }
@@ -409,8 +401,6 @@ const blockedText = (n: number) =>
       row.classList.toggle('is-pass', pass);
       row.classList.toggle('is-fail', !pass);
       setCheckDetail(key, detail);
-      const blocker = rail.querySelector<HTMLElement>(`[data-blocker="${key}"]`);
-      if (blocker) blocker.hidden = pass;
     };
 
     const plural = (n: number) => (n === 1 ? '' : 's');
@@ -422,18 +412,15 @@ const blockedText = (n: number) =>
         (r) => !r.hidden,
       );
       const failed = rows.filter((r) => r.classList.contains('is-fail')).length;
-      const clear = rows.length - failed;
 
-      text('[data-gate-count]', `${clear} of ${rows.length} clear`);
+      text('[data-gate-count]', `${failed} to fix`);
       text(
         '[data-submit-reason]',
         failed === 0
-          ? 'All checks clear. Submitting sends the budget to BPA and locks it for review.'
-          : `Clear ${failed} more check${plural(failed)} to submit.`,
+          ? 'Submitting sends the budget to BPA. You can’t change it unless BPA returns it.'
+          : '',
       );
 
-      const blockers = rail.querySelector<HTMLElement>('[data-submit-blockers]');
-      if (blockers) blockers.hidden = failed === 0;
 
       const btn = rail.querySelector<HTMLButtonElement>('button[data-submit]');
       if (btn) {
@@ -501,8 +488,8 @@ const blockedText = (n: number) =>
       }
       setCheck(
         'ceiling',
-        d.total <= contract.contractValue,
-        d.total <= contract.contractValue
+        d.total <= budgetCeiling(),
+        d.total <= budgetCeiling()
           ? `${usd(d.remaining)} remaining`
           : `${usd(Math.abs(d.remaining))} over`,
       );
@@ -538,17 +525,60 @@ const blockedText = (n: number) =>
     // them; this rail only decides whether the gate applies and whether it
     // passes — and relabels the button, because resubmitting a returned budget
     // is not the same act as submitting a fresh one.
+    /* ── A reason on a note ───────────────────────────────────────────────
+       The vendor says why before submitting; the COR reads it under the note. */
+    const paintReasons = (review: any) => {
+      rail.querySelectorAll<HTMLElement>('[data-advisory]').forEach((row) => {
+        const text = String(review?.notes?.[row.dataset.advisory!] ?? '');
+        const field = row.querySelector<any>('[data-note-reason]');
+        if (field && field.value !== text) field.value = text;
+        const read = row.querySelector<HTMLElement>('[data-note-read]');
+        if (read) { read.textContent = text ? `${reviewMeta.vendorContact}: “${text}”` : ''; read.hidden = !text; }
+      });
+    };
+    rail.addEventListener('change', (e) => {
+      const el = e.target as HTMLElement & { value?: string };
+      if (!el.dataset || !('noteReason' in el.dataset)) return;
+      const review = loadReview();
+      review.notes = { ...(review.notes ?? {}), [el.dataset.noteReason!]: String(el.value ?? '').trim() };
+      saveReview(review);
+      fireReview(review);
+    });
+    paintReasons(loadReview());
+
+    /* ── A line item transfer: the total must not move ─────────────────────── */
+    let lastTotal: number | null = null;
+    const paintTransfer = (review: any) => {
+      const row = rail.querySelector<HTMLElement>('[data-check="transfer"]');
+      if (!row) return;
+      const c = review?.change;
+      const applies = c?.kind === 'transfer' && vendorCanEdit(review);
+      row.hidden = !applies;
+      if (!applies || lastTotal === null) return;
+      const off = Math.round((lastTotal - c.base.total) * 100) / 100;
+      setCheck('transfer', off === 0, off === 0 ? '' : `${usd(Math.abs(off))} ${off > 0 ? 'over' : 'under'} ${usd(c.base.total)}. A line item transfer can’t change the total.`);
+    };
+    document.addEventListener('cbf-lib:totals', (event) => {
+      const total = (event as CustomEvent).detail?.total;
+      if (typeof total !== 'number') return;
+      lastTotal = total;
+      paintTransfer(loadReview());
+      refreshGate();
+    });
+
     document.addEventListener('cbf-lib:review', (event) => {
+      paintTransfer((event as CustomEvent).detail?.review);
+      /* The moment a budget is copied is the moment its picture is taken. */
+      if (copyPicture === null && nowPicture && (event as CustomEvent).detail?.review?.copied) copyPicture = nowPicture;
+      paintReasons((event as CustomEvent).detail?.review);
       const detail = (event as CustomEvent<{ review: any; counts: any }>).detail;
       if (!detail?.review || !detail?.counts) return;
       const { review, counts } = detail;
       const applies =
-        (review.status === 'returned' || review.status === 'approved') && counts.total > 0;
+        review.status === 'returned' && counts.total > 0;
 
       const row = rail.querySelector<HTMLElement>('[data-check="review"]');
       if (row) row.hidden = !applies;
-      const blocker = rail.querySelector<HTMLElement>('[data-blocker="review"]');
-      if (blocker) blocker.hidden = !applies || counts.outstanding === 0;
 
       if (applies) {
         setCheck(
@@ -556,30 +586,66 @@ const blockedText = (n: number) =>
           counts.outstanding === 0,
           counts.outstanding === 0
             ? `All ${counts.total} marked line${counts.total === 1 ? '' : 's'} addressed`
-            : `${counts.outstanding} of ${counts.total} still outstanding`,
+            : `${counts.outstanding} of ${counts.total} still need${counts.outstanding === 1 ? 's' : ''} a change or a reply`,
         );
       }
 
       const label = rail.querySelector('button[data-submit] .esa-button__label');
       if (label) {
-        label.textContent =
-          review.status === 'returned' ? 'Resubmit line item budget' : 'Submit line item budget';
+        label.textContent = review.change
+          ? (review.status === 'returned' ? 'Resubmit changed budget' : 'Submit changed budget')
+          : review.status === 'returned' ? 'Resubmit line item budget' : 'Submit line item budget';
       }
+
+      /* Submit exists in Draft and Returned only. Anywhere else the budget is with
+         BPA or done, and the rail says which. */
+      const box = rail.querySelector<HTMLElement>('[data-rail-vendor]');
+      const waiting = !!rail.querySelector('[data-check="review"]') && !vendorCanEdit(review);
+      box?.toggleAttribute('data-waiting', waiting);
 
       refreshGate();
     });
 
     // Nothing submits on the vendor's behalf — this is the one action they own.
+    /* A copied budget submitted exactly as it was copied is probably a mistake:
+       the vendor is asked once, by name, before it goes (decision 57). */
+    const pictureOf = (d: any) => JSON.stringify([Object.entries(d.amounts ?? {}).sort(), (d.lines ?? []).map((l: any) => [l.id, l.label ?? '', l.desc ?? ''])]);
+    let nowPicture = '';
+    let copyPicture: string | null = null;
+    document.addEventListener('cbf-lib:totals', (event) => {
+      const d = (event as CustomEvent).detail;
+      if (!d?.amounts) return;
+      nowPicture = pictureOf(d);
+      if (copyPicture === null && loadReview().copied) copyPicture = nowPicture;
+    });
+    const confirmCopy = rail.querySelector<any>('[data-rail-copy-confirm]');
+    confirmCopy?.addEventListener('confirm', () => submit());
+
     rail.querySelector<HTMLButtonElement>('button[data-submit]')?.addEventListener('click', (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       if (btn.disabled) return;
+      const review = loadReview();
+      if (confirmCopy && review.status === 'draft' && review.copied && copyPicture !== null && copyPicture === nowPicture) {
+        confirmCopy.message = `Nothing has changed since this budget was copied from ${review.copied}. Its rates, dates and staffing are that contract’s.`;
+        confirmCopy.show();
+        return;
+      }
+      submit();
+    });
+    const submit = () => {
       const sb = document.querySelector('[data-snackbar]') as any;
       (sb?.success)?.call(
         sb,
         `${contract.fiscalYear} line item budget submitted to BPA for review.`,
         { duration: 4000 },
       );
-    });
+      /* Submitting is what moves the budget to Submitted, when this rail carries the review. */
+      if (rail.querySelector('[data-check="review"]')) {
+        const next = { ...loadReview(), status: 'in-review' };
+        saveReview(next);
+        fireReview(next);
+      }
+    };
   }
 </script>
 
@@ -624,17 +690,12 @@ const blockedText = (n: number) =>
   }
 
   /* ── money band ───────────────────────────────────────────────────────── */
-  .cbf-lib-rail__remaining {
-    color: var(--color-content-default-secondary);
-    font-weight: var(--typography-font-weight-medium);
-  }
-
   /* The headline figure recomputes on every keystroke in the grid. */
   .cbf-lib-rail__total :global(.esa-stat__value) { font-variant-numeric: tabular-nums; }
 
-  /* Over the ceiling: the headline figure and the remaining line both say so. */
+  /* Over the ceiling: the headline figure and the line under it both say so. */
   .cbf-lib-rail.is-over .cbf-lib-rail__total :global(.esa-stat__value),
-  .cbf-lib-rail.is-over .cbf-lib-rail__remaining {
+  .cbf-lib-rail.is-over .cbf-lib-rail__total :global(.esa-stat__sub) {
     color: var(--color-content-utility-danger);
   }
 
@@ -655,16 +716,15 @@ const blockedText = (n: number) =>
     /* Dense, but not faint — still 14px, and the color stays readable. */
     color: var(--color-content-default-tertiary);
   }
+  /* A label and its figure stay on one row: a long label wraps inside its own
+     column and never pushes the figure under it. */
+  .cbf-lib-rail__ledger > .repel { flex-wrap: nowrap; align-items: flex-start; }
+  .cbf-lib-rail__ledger dt { min-inline-size: 0; }
   .cbf-lib-rail__amount {
     font-weight: var(--typography-font-weight-semibold);
     color: var(--color-content-default);
     font-variant-numeric: tabular-nums;
   }
-  .cbf-lib-rail__ledger-rule {
-    padding-top: var(--spacing-200);
-    border-top: 1px solid var(--color-border-default-subtle);
-  }
-
   /* ── gate ─────────────────────────────────────────────────────────────── */
   .cbf-lib-rail__gate {
     padding-top: var(--spacing-400);
@@ -689,6 +749,26 @@ const blockedText = (n: number) =>
   .cbf-lib-rail__check.is-fail {
     background: var(--color-background-utility-warning-subtle);
   }
+
+  /* A gate that does not apply is hidden, and .repel's display would show it anyway. */
+  .cbf-lib-rail__check[hidden] { display: none; }
+  /* Submit, and the checks that gate it, exist only while the vendor is entering
+     the budget (Draft, Returned). What is noted for the COR is for the vendor
+     then, and for the COR while they review. Everywhere else the rail is the
+     totals alone. */
+  .cbf-lib-rail__submit[data-waiting] { display: none; }
+  /* The reason is typed by the vendor while they can still change the budget,
+     and read by the COR; the vendor sees it in the field, not twice. */
+  .cbf-lib-rail__note-edit { margin-block-start: var(--spacing-100); }
+  :global(html[data-cbf-role='cor']) .cbf-lib-rail__note-edit,
+  :global(html[data-cbf-lib-lock]) .cbf-lib-rail__note-edit,
+  :global(html:not([data-cbf-role='cor'])) .cbf-lib-rail [data-note-read],
+  :global(html:not([data-cbf-role='cor'])) .cbf-lib-rail__prev { display: none; }
+  .cbf-lib-rail__prev { margin: 0; color: var(--color-content-default-secondary); }
+  :global(html[data-cbf-role='cor']) .cbf-lib-rail__gate,
+  :global(html[data-cbf-lib-lock]) .cbf-lib-rail__gate,
+  :global(html[data-cbf-lib-lock]:not([data-cbf-role='cor'])) .cbf-lib-rail__notes,
+  :global(html[data-cbf-role='cor']:not([data-cbf-lib-status='in-review'])) .cbf-lib-rail__notes { display: none; }
 
   .cbf-lib-rail__check-body {
     display: flex;
@@ -723,19 +803,11 @@ const blockedText = (n: number) =>
     font-variant-numeric: tabular-nums;
   }
 
-  .cbf-lib-rail__check-badge { display: none; flex: none; }
-  .cbf-lib-rail__check.is-fail .cbf-lib-rail__check-badge { display: inline-flex; }
+  .cbf-lib-rail__check.is-pass { display: none; }
+  .cbf-lib-rail__gate:not(:has(.cbf-lib-rail__check.is-fail:not([hidden]))) { display: none; }
+  .cbf-lib-rail__reason:empty { display: none; }
 
-  /* ── the two lenses ───────────────────────────────────────────────────────
-     The rail is the same reconciliation for both roles; only the ACTION differs,
-     and the COR's action is not here. */
-  .cbf-lib-rail__cor {
-    display: none;
-    padding-top: var(--spacing-400);
-    border-top: 1px solid var(--color-border-default-subtle);
-    color: var(--color-content-default-secondary);
-  }
-  :global(html[data-cbf-role='cor']) .cbf-lib-rail__cor { display: block; }
+  /* The COR's actions are in the review panel, not here. */
   :global(html[data-cbf-role='cor']) .cbf-lib-rail__submit { display: none; }
 
   /* ── submit ───────────────────────────────────────────────────────────── */
@@ -749,21 +821,7 @@ const blockedText = (n: number) =>
   .cbf-lib-rail__reason {
     color: var(--color-content-default-secondary);
   }
-  .cbf-lib-rail__blockers {
-    list-style: none;
-    padding: 0;
-  }
-  .cbf-lib-rail__blocker {
-    padding-left: var(--spacing-300);
-    color: var(--color-content-default-secondary);
-    text-indent: calc(-1 * var(--spacing-300));
-  }
-  .cbf-lib-rail__blocker::before {
-    content: '— ';
-    color: var(--color-content-default-tertiary);
-  }
   /* A vendor with no indirect rate on file never sees the indirect option. */
   :global(html[data-cbf-rates='none']) [data-ledger-row='indirect'],
-  :global(html[data-cbf-rates='none']) [data-check='indirect'],
-  :global(html[data-cbf-rates='none']) [data-blocker='indirect'] { display: none; }
+  :global(html[data-cbf-rates='none']) [data-check='indirect'] { display: none; }
 </style>

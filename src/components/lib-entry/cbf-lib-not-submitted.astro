@@ -1,0 +1,67 @@
+---
+/*
+ * cbf-lib-not-submitted — what the COR sees before the vendor has submitted:
+ * while the budget is a draft, and before it has been started at all.
+ *
+ * In Draft the vendor is entering the budget and BPA has not seen it, so the COR
+ * has nothing to do on this page. Rather than a half-finished budget to read,
+ * they get this one statement, and the page's working area (the element marked
+ * `data-lib-body`) is hidden. Used by both line item budget pages.
+ *
+ * bcn-lego-checked: the visual IS esa-empty-state; this component only owns when
+ * it shows. No lego keys a page section to a record's stage, and Beacon's empty
+ * states are per-list.
+ *
+ * It also states when the budget is due and lets the COR send a reminder: the
+ * one thing they can do while it is the vendor's turn.
+ */
+import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import { reviewMeta } from '../../data/lib-review.mjs';
+const due = `It is due ${reviewMeta.dueOn}.`;
+---
+
+<div class="cbf-lib-not-submitted" data-lib-not-submitted>
+  <div data-when="draft">
+    <EsaEmptyState title="The vendor has not submitted this budget yet" description={due} size="md">
+      <span data-remind><EsaButton size="md" variant="secondary" appearance="outline" icon="bell">Send a reminder</EsaButton></span>
+    </EsaEmptyState>
+  </div>
+  {/* A change request is open and the vendor is still changing the budget. The
+      change request itself is shown above this, with the version in force. */}
+  <div data-when="change">
+    <EsaEmptyState title="The vendor has not submitted the changed budget yet" description="The version in force is unchanged until the amendment is issued." size="md" />
+  </div>
+  <div data-when="not-started">
+    <EsaEmptyState title="The vendor has not started this budget yet" description={due} size="md">
+      <span data-remind><EsaButton size="md" variant="secondary" appearance="outline" icon="bell">Send a reminder</EsaButton></span>
+    </EsaEmptyState>
+  </div>
+</div>
+
+<script>
+  import { loadReview, saveReview, logEvent, emailFor } from '../../data/lib-review.mjs';
+  /* A reminder is an email to the vendor; it goes on the budget's history. */
+  document.querySelector('[data-lib-not-submitted]')?.addEventListener('click', (e) => {
+    if (!(e.target as HTMLElement).closest('[data-remind]')) return;
+    const review = loadReview();
+    logEvent(review, 'reminder');
+    saveReview(review);
+    const mail = emailFor('reminder', review);
+    const sb = document.querySelector('[data-snackbar]') as any;
+    sb?.info?.(`Reminder emailed to ${mail?.to}: “${mail?.subject}”.`, { duration: 6000 });
+  });
+</script>
+
+<style is:global>
+  .cbf-lib-not-submitted { display: none; }
+  html[data-cbf-role='cor'][data-cbf-lib-status='draft'] .cbf-lib-not-submitted,
+  html[data-cbf-role='cor'][data-cbf-lib-status='not-started'] .cbf-lib-not-submitted { display: block; }
+  html[data-cbf-role='cor'][data-cbf-lib-status='draft'] [data-lib-body],
+  html[data-cbf-role='cor'][data-cbf-lib-status='not-started'] [data-lib-body] { display: none; }
+  .cbf-lib-not-submitted [data-when='change'],
+  html[data-cbf-lib-change][data-cbf-lib-status='draft'] .cbf-lib-not-submitted [data-when='draft'] { display: none; }
+  html[data-cbf-lib-change][data-cbf-lib-status='draft'] .cbf-lib-not-submitted [data-when='change'] { display: block; }
+  html[data-cbf-lib-status='draft'] .cbf-lib-not-submitted [data-when='not-started'],
+  html[data-cbf-lib-status='not-started'] .cbf-lib-not-submitted [data-when='draft'] { display: none; }
+</style>

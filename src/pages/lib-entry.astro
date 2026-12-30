@@ -16,9 +16,13 @@
 // events: cbf-lib:totals (grid → rail), cbf-lib:indirect-config (config → grid,
 // rail).
 import CbfContractFrame from '../components/contract-nav/cbf-contract-frame.astro';
-import CbfRecordPageTitle from '../components/contract-nav/cbf-record-page-title.astro';
 import CbfRoleSwitch from '../components/shared/cbf-role-switch.astro';
 import CbfLensSwitch from '../components/shared/cbf-lens-switch.astro';
+import CbfScopeSwitch from '../components/shared/cbf-scope-switch.astro';
+import CbfLibStatusBadge from '../components/lib-entry/cbf-lib-status-badge.astro';
+import CbfLibNotSubmitted from '../components/lib-entry/cbf-lib-not-submitted.astro';
+import CbfLibStatusSwitch from '../components/lib-entry/cbf-lib-status-switch.astro';
+import CbfLibChangeSwitch from '../components/lib-entry/cbf-lib-change-switch.astro';
 import CbfLibViewSwitch from '../components/lib-entry/cbf-lib-view-switch.astro';
 import CbfLibDemoControls from '../components/lib-entry/cbf-lib-demo-controls.astro';
 import CbfLibReviewPanel from '../components/lib-entry/cbf-lib-review-panel.astro';
@@ -31,7 +35,8 @@ import CbfLibImportDialog from '../components/lib-entry/cbf-lib-import-dialog.as
 import CbfLibCopyDialog from '../components/lib-entry/cbf-lib-copy-dialog.astro';
 import CbfLibSettings from '../components/lib-entry/cbf-lib-settings.astro';
 import CbfLibStart from '../components/lib-entry/cbf-lib-start.astro';
-import CbfLibChangePanel from '../components/lib-entry/cbf-lib-change-panel.astro';
+import CbfLibCopiedNote from '../components/lib-entry/cbf-lib-copied-note.astro';
+import CbfLibChangeRequest from '../components/lib-entry/cbf-lib-change-request.astro';
 import { withBase } from '../lib/base';
 import { VARIANTS } from '../data/contract-nav-v4.mjs';
 import { FRINGE_MODES, RATE_FILE_MODES } from '../data/lib-entry.mjs';
@@ -41,7 +46,6 @@ import { LIB_DEFAULT_STAGE, LIB_NAV_ROLES, LIB_PAGE, LIB_RECORD, LIB_STAGES, LIB
 // other LIB screens and cbf-contract-shell's pages still carry the tabbed shell.
 // The menus' other pages are the nav prototype's own (/contract-nav/v4/…).
 const tabs = libTabs(withBase('/lib-entry'));
-const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
 ---
 <!-- manifest:
   layout: cbf-contract-frame > page title + sidebar(end)
@@ -49,15 +53,16 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
     - contract frame     -> cbf-contract-frame         (site nav, record card with the round 6 "Phases" header:
                                                         crumbs, identity + status, phase line, menus + find page;
                                                         floating prototype controls)
+    - not submitted      -> cbf-lib-not-submitted      (NEW: all the COR sees while the budget is a draft)
+    - budget status      -> cbf-lib-status-badge       (NEW: the budget's own status, slotted beside the table's heading)
+    - LIB stage lens     -> cbf-lib-status-switch      (NEW: prototype device, the budget's five statuses; one state with the review)
+    - scope lens         -> cbf-scope-switch           (shared: prototype device, full vision ⇄ MVP; hides what is tagged MVP+)
     - entry model switch -> cbf-lib-view-switch        (prototype device: grid ⇄ spreadsheet)
     - demo controls      -> cbf-lib-demo-controls      (prototype device: reset to / clear the sample budget)
     - role lens          -> cbf-role-switch            (shared — prototype device: vendor ⇄ BPA COR)
     - stage lens         -> cbf-lens-switch            (shared — prototype device: where the contract is in its life)
     - fringe lens        -> cbf-lens-switch            (shared — prototype device: benefit categories ⇄ percent per position ⇄ none)
-    - page title         -> cbf-record-page-title      (SOW over "Line item budget")
     - start              -> cbf-lib-start              (an empty budget: copy last year's, import a spreadsheet, or start blank)
-    - changes            -> cbf-lib-change-panel       (change request vs the approved version, or a renewal vs last year's;
-                                                        the way into a change request from an approved budget)
     - review             -> cbf-lib-review-panel      (COR console / vendor change list + the decision)
     - cost grid          -> cbf-lib-cost-table         (5 line shapes, 10 categories, inline entry, dependencies,
                                                         per-line COR marks, read-only COR lens, accounting codes)
@@ -85,6 +90,8 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
 >
   <Fragment slot="controls">
     <CbfLibViewSwitch active="grid" />
+    {/* Everything explored, or only the first release (what is tagged MVP+ goes). */}
+    <CbfScopeSwitch />
     <CbfLibDemoControls />
     <CbfRoleSwitch roles={LIB_NAV_ROLES} />
     {/* The three shapes of fringe the SME review confirmed (3.3), one at a time. */}
@@ -107,6 +114,9 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
       event="cbf-rates:change"
       initial="on-file"
     />
+    {/* Where the budget itself is; the contract's own stage is the control after it. */}
+    <CbfLibStatusSwitch />
+    <CbfLibChangeSwitch />
     <CbfLensSwitch
       options={LIB_STAGES.map((st) => ({ key: st.key, label: st.label }))}
       label="Contract stage"
@@ -119,11 +129,19 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
   </Fragment>
 
   <div class="cbf-page stack" data-gap="lg">
-    <CbfRecordPageTitle section={sowLabel} title={LIB_PAGE.label} />
 
     <!-- The rail sits beside the grid and stays with it as the vendor scrolls:
          the running total is what they watch while they type. -->
-    <div class="sidebar" data-side="end" data-gap="lg">
+    <!-- Budget settings: a view that takes the budget's place while it is open, so it is first in the stack. -->
+    <CbfLibSettings><CbfLibIndirectConfig slot="indirect" /></CbfLibSettings>
+    <CbfLibNotSubmitted />
+    <!-- A budget not started, or an empty one, opens on where its lines come from. -->
+    <CbfLibStart />
+    <!-- A copied budget carries last year's figures: said once, until dismissed. -->
+    <CbfLibCopiedNote />
+    <!-- Changing an approved budget: the COR's door, and the change while it is open. -->
+    <CbfLibChangeRequest />
+    <div class="sidebar" data-side="end" data-gap="lg" data-lib-body>
       <aside class="cbf-lib-entry__rail">
         <CbfLibReconcileRail />
       </aside>
@@ -132,17 +150,11 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
              list that decides what to change before resubmitting, and for
              the COR it is the console they mark from. Either way it is the
              first thing on the screen that asks something of you. -->
-        <!-- An empty budget opens on where its lines come from, not on an empty grid. -->
-        <CbfLibStart />
         <!-- What this version changes: a change request against the approved
              budget, or a renewal against last year's. Above the review because
              it is what the review is OF. -->
-        <CbfLibChangePanel />
         <CbfLibReviewPanel />
-        <CbfLibCostTable heading="" lede="" />
-        <!-- Indirect is a charge ON the direct costs, so it sits at the bottom of
-             the budget, under the sections it is applied to (SME review, 3.4). -->
-        <CbfLibIndirectConfig />
+        <CbfLibCostTable heading={LIB_PAGE.label} lede=""><CbfLibStatusBadge label={false} slot="status" /></CbfLibCostTable>
         <CbfLibCodeSummary />
       </div>
     </div>
@@ -154,8 +166,6 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
   <CbfLibImportDialog />
   <!-- Copying lines in from another of the organization's contracts — opened by a section's menu. -->
   <CbfLibCopyDialog />
-  <!-- Everything the budget is configured with, behind the grid toolbar's "Budget settings". -->
-  <CbfLibSettings />
 
   <esa-snackbar-container data-snackbar></esa-snackbar-container>
 
@@ -192,16 +202,8 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
      floor fixes is the case in between, where the sidebar used to hold the rail
      alongside a column the table could not fit in. */
   .cbf-page :global(.sidebar) { --sidebar-width: 20rem; --sidebar-content-min: min(85.5rem, 100%); }
-  /* Once stacked, the rail belongs ABOVE the grid — it's the running total the
-     vendor watches while typing, not a footnote to scroll past.
-     The breakpoint is the WRAP point, not a device size: the sidebar goes
-     side-by-side at exactly 1842px (content floor + gap + rail + the container's
-     padding), so every width below that is stacked and needs the order
-     corrected. Measured, not guessed — and it tracks --sidebar-content-min, so
-     move one and you move the other. */
-  @media (max-width: 1841px) {
-    .cbf-page :global(.sidebar[data-side='end'] > :first-child) { order: 0; }
-  }
+  /* Once stacked (below 1842px), the rail follows the grid, as on
+     /lib-entry-spreadsheet: the budget comes first, its summary and Submit after. */
   /* esa-popover and esa-dropdown-menu position absolutely and cannot escape a
      clipping ancestor. cbf-contract-frame already opens its panel with
      overflow="visible", so the per-row allocation popovers and the add-line

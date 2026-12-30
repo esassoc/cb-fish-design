@@ -10,11 +10,20 @@
  * There is no Save. A property is written to the shared store
  * (src/lib/lib-spreadsheet-store.ts) as it is typed, and the table behind repaints.
  *
+ * THE REVIEW IS ON THE LINE'S PAGE. The COR marks a line here: change required
+ * or a question, a reason, and what has to change. Once the budget is returned
+ * the vendor reads that mark here. The marks are
+ * /lib-entry's (src/data/lib-review.mjs) and are announced the same way, so the
+ * review panel and the reconciliation rail follow. While nobody may change the
+ * budget (see lockedWhy in the store) the properties are read-only text: a
+ * label and its value, not a disabled field.
+ *
  * Opened by the document event cbf-libss:open ({ id } or { trip }).
  *
  * bcn-lego-checked: the drawer is esa-side-dialog; every property is
  * esa-text-field or esa-select carrying its own visible label; the comment box
- * is esa-textarea; the actions are esa-button. The property list is the `grid`
+ * and a mark's note are esa-textarea; "Addressed" is esa-checkbox; the
+ * actions are esa-button. The property list is the `grid`
  * layout primitive. The only bespoke markup is the read-only property
  * (cbf-libss-peek__ro: a label over a value), which has no lego: esa-stat is a
  * dashboard figure, and a disabled field would say "you may not" about a value
@@ -22,25 +31,31 @@
  * node_modules/@esa/ecology/src/components/); Beacon is not cloned on this machine.
  */
 import EsaButton from '@esa/ecology/esa-button.astro';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
 ---
 
-<esa-side-dialog position="right" size="md" heading="Line item" data-libss-peek>
+<esa-side-dialog position="right" size="lg" heading="Line item" data-libss-peek>
   <div class="cbf-libss-peek stack" data-gap="lg">
     <div class="stack" data-gap="md" data-body></div>
 
-    <section class="cbf-libss-peek__comments stack" data-gap="sm" data-comments-wrap>
-      <h3 class="cbf-libss-peek__h typography-label-md">Comments</h3>
-      <ul class="cbf-libss-peek__thread stack" data-gap="sm" data-comments></ul>
-      <esa-textarea label="Add a comment" size="sm" rows="2" data-comment></esa-textarea>
-      <div><EsaButton variant="secondary" appearance="outline" size="sm" data-comment-add>Comment</EsaButton></div>
-    </section>
+    {/* Beyond the first release: the review is marks on lines, and a free comment
+        thread is neither a mark nor a reply to one. */}
+    <CbfMvpPlus>
+      <section class="cbf-libss-peek__comments stack" data-gap="sm" data-comments-wrap>
+        <h3 class="cbf-libss-peek__h typography-label-md">Comments</h3>
+        <ul class="cbf-libss-peek__thread stack" data-gap="sm" data-comments></ul>
+        <esa-textarea label="Add a comment" size="sm" rows="2" data-comment></esa-textarea>
+        <div><EsaButton variant="secondary" appearance="outline" size="sm" data-comment-add>Comment</EsaButton></div>
+      </section>
+    </CbfMvpPlus>
   </div>
 
   <div slot="footer" class="repel" data-gap="sm">
-    <EsaButton variant="danger" appearance="soft" size="sm" icon="trash-2" data-delete>Delete</EsaButton>
-    <span class="cbf-libss-peek__saved typography-body-sm">Changes save as you type.</span>
+    <span data-delete-wrap><EsaButton variant="danger" appearance="soft" size="sm" icon="trash-2" data-delete>Delete</EsaButton></span>
+    <span class="cbf-libss-peek__saved typography-body-sm" data-saved>Changes save as you type.</span>
   </div>
 </esa-side-dialog>
+<template data-mark-remove-tpl><EsaButton variant="ghost" size="sm" icon="trash-2">Remove mark</EsaButton></template>
 {/* On a phone the same content rises from the bottom instead: esa-dialog docks to
     the bottom edge as a sheet at 600px and under, like the table's menus. The
     script moves the body and footer between the two hosts when a line is opened. */}
@@ -52,6 +67,9 @@ import EsaButton from '@esa/ecology/esa-button.astro';
   import '@esa/ecology/esa-text-field';
   import '@esa/ecology/esa-select';
   import '@esa/ecology/esa-textarea';
+  import '@esa/ecology/esa-file-upload';
+  import '@esa/ecology/esa-checkbox';
+  import { flagFor, isIssued, severityMeta, SEVERITIES, REASONS, reasonLabel, reviewMeta, saveReview, fireReview } from '../../data/lib-review.mjs';
   import { fixSideDialog } from '../../lib/side-dialog-fix';
   import * as S from '../../lib/lib-spreadsheet-store';
   import * as V from '../../lib/lib-entry-view';
@@ -97,16 +115,122 @@ import EsaButton from '@esa/ecology/esa-button.astro';
        finger gets the full-size controls; a mouse keeps the compact ones. */
     const fsize = matchMedia('(pointer: coarse)').matches ? 'md' : 'sm';
     commentBox.setAttribute('size', fsize);
+    /* A property of a budget nobody may change is READ, not offered: a label
+       and its value, as text. A disabled field greys the one thing the reader
+       came for and keeps help that only matters when typing. The review's own
+       fields (data-prop "mark…") are not the budget's and stay live. */
+    const readOnly = (prop: string) => S.locked() && !prop.startsWith('mark');
+    const shown = (value: unknown, o: { prefix?: string; suffix?: string } = {}) => {
+      const v = String(value ?? '').trim();
+      if (!v) return 'Not set';
+      const n = Number(v);
+      const text = o.prefix === '$' && Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v;
+      return `${o.prefix ?? ''}${text}${o.suffix ?? ''}`;
+    };
     const field = (prop: string, label: string, value: unknown, o: { prefix?: string; suffix?: string; numeric?: boolean; help?: string; placeholder?: string } = {}) =>
+      readOnly(prop) ? ro(label, shown(value, o)) :
       `<esa-text-field size="${fsize}" data-prop="${prop}" label="${esc(label)}" value="${esc(value ?? '')}"
         ${o.prefix ? `prefix="${esc(o.prefix)}"` : ''} ${o.suffix ? `suffix="${esc(o.suffix)}"` : ''}
         ${o.numeric ? 'inputmode="decimal"' : ''} ${o.help ? `help-text="${esc(o.help)}"` : ''} ${o.placeholder ? `placeholder="${esc(o.placeholder)}"` : ''}></esa-text-field>`;
     const select = (prop: string, label: string, value: string, options: Opt[], help = '') => {
+      if (readOnly(prop)) return ro(label, options.find((x) => x.value === value)?.label ?? shown(value));
       selects[prop] = { options, value };
       return `<esa-select size="${fsize}" data-prop="${prop}" label="${esc(label)}" ${help ? `help-text="${esc(help)}"` : ''}></esa-select>`;
     };
     const ro = (label: string, value: string, out = '') =>
       `<div class="cbf-libss-peek__ro"><span class="cbf-libss-peek__rolabel typography-label-sm">${esc(label)}</span><span class="cbf-libss-peek__rovalue typography-body-md"${out ? ` data-out="${out}"` : ''}>${esc(value)}</span></div>`;
+
+    /* ── The review on this line ───────────────────────────────────────────── */
+    /* "Remove mark" is an esa-button rendered once on the server; the review
+       block is built in the browser, so it borrows that markup. */
+    const removeTpl = document.querySelector<HTMLTemplateElement>('[data-mark-remove-tpl]')?.innerHTML ?? '';
+    body.addEventListener('click', (e) => {
+      if (!(e.target as HTMLElement).closest('[data-mark-remove]') || !current.id) return;
+      writeMark(current.id, 'mark', '', false);
+    });
+    const sevLabel = (f: any) => (severityMeta as any)[f.severity]?.label ?? 'Marked';
+    /** A mark as it reads to whoever did not write it. */
+    const markRead = (f: any) => `
+      ${ro(`${sevLabel(f)} · ${reasonLabel(f.reason)}`, f.note || 'No note written.')}
+      <p class="cbf-libss-peek__note typography-body-sm">${esc(f.author)} · ${esc(f.date)}</p>`;
+    function reviewBlock(l: any): string {
+      const rv = S.reviewNow();
+      const f = flagFor(rv, l.id);
+      let inner = '';
+      if (S.role() === 'cor') {
+        /* The COR marks while reviewing. Once returned, the marks are with the
+           vendor and read-only here; anywhere else there are none (decision 49). */
+        if (rv.status === 'returned') inner = f ? markRead(f) : '';
+        else if (rv.status !== 'in-review') inner = '';
+        else {
+          /* Two kinds to choose from, and nothing chosen until the COR chooses:
+             they came here to mark the line, so "No mark" is not an answer to
+             offer. Taking a mark off is its own action, below, once there is one. */
+          inner = select('mark', f ? 'Kind of mark' : 'Mark this line item',  f?.severity ?? '',
+            [SEVERITIES.REQUIRED, SEVERITIES.QUESTION].map((k: string) => ({ label: (severityMeta as any)[k].label, value: k })),
+            f ? (severityMeta as any)[f.severity]?.hint : 'Choose what you are asking of the vendor. They see your marks only if you return the budget.');
+          if (f) inner += `
+            ${select('markReason', 'Reason', f.reason, REASONS.map((r: any) => ({ label: r.label, value: r.key })))}
+            <esa-textarea size="${fsize}" data-prop="markNote" label="${f.severity === SEVERITIES.QUESTION ? 'Your question' : 'What has to change'}" rows="3" auto-resize value="${esc(f.note ?? '')}"></esa-textarea>
+            <span data-mark-remove>${removeTpl}</span>`;
+          /* A mark that went to the vendor has come back: what they did about it,
+             and the COR's call on it. "Accepted" settles the mark; "Not yet"
+             keeps it open, and it goes back with the next return. Approval waits
+             on every required change being accepted. */
+          if (f && (f.sent || f.reply || (f.files ?? []).length || f.changed)) {
+            const did = [
+              f.changed ? 'They changed this line item.' : '',
+              f.reply ? `“${f.reply}”` : '',
+              (f.files ?? []).length ? `Attached: ${(f.files ?? []).join(', ')}` : '',
+            ].filter(Boolean);
+            inner += `
+            ${ro('Vendor’s response', did.length ? did.join(' ') : 'None. The vendor resubmitted without replying to this mark or changing the line item.')}
+            ${select('markVerdict', 'Is this mark settled?', f.accepted ? 'yes' : 'no',
+              [{ label: 'Accepted', value: 'yes' }, { label: 'Not yet', value: 'no' }],
+              f.accepted ? 'This mark no longer blocks approval.' : f.severity === SEVERITIES.REQUIRED ? 'You can’t approve the budget until this is accepted. It goes back to the vendor if you return the budget.' : 'It goes back to the vendor if you return the budget.')}`;
+          }
+        }
+      } else if (f && isIssued(rv)) {
+        /* Addressed is worked out from what the vendor did, not ticked. */
+        /* The vendor answers a mark here, beside the line's own fields: a reply,
+           a document, or both. Either one, or changing the line, addresses it. */
+        const answering = rv.status === 'returned' && !f.accepted;
+        const q = f.severity === SEVERITIES.QUESTION;
+        inner = markRead(f)
+          + (rv.status === 'returned' && S.markDone(l) ? `<p class="cbf-libss-peek__note typography-body-sm">Addressed.</p>` : '')
+          + (answering ? `
+            <esa-textarea size="${fsize}" data-prop="markReply" label="${q ? 'Your answer' : 'Your reply'}" rows="3" auto-resize help-text="${q ? 'Or change the line item.' : 'Or change the line item instead.'} The COR reads it when you resubmit." value="${esc(f.reply ?? '')}"></esa-textarea>
+            <esa-file-upload data-prop="markFiles" label="Attach a document" multiple accept=".pdf,.doc,.docx,.xls,.xlsx" max-size-mb="25"></esa-file-upload>
+            ${(f.files ?? []).length ? `<p class="cbf-libss-peek__note typography-body-sm">Attached: ${esc((f.files ?? []).join(', '))}</p>` : ''}` : '');
+      }
+      return inner ? `
+        <section class="cbf-libss-peek__review stack" data-gap="sm" aria-label="BPA review"${f && !S.markDone(l) ? ` data-sev="${esc(f.severity)}"` : ''}>
+          <h3 class="cbf-libss-peek__h typography-label-md">${S.role() === 'cor' ? 'Your review' : 'BPA review'}</h3>
+          ${inner}
+        </section>` : '';
+    }
+
+    /** A change to the review is a new review: every surface compares by identity. */
+    function writeMark(id: string, prop: string, value: string, checked: boolean) {
+      const rv = S.reviewNow();
+      let flags: any[] = [...(rv.flags ?? [])];
+      const i = flags.findIndex((f) => f.lineId === id);
+      if (prop === 'mark') {
+        if (!value) flags = flags.filter((f) => f.lineId !== id);
+        else if (i < 0) flags.push({ lineId: id, severity: value, reason: 'other', note: '', author: reviewMeta.reviewer, date: reviewMeta.today });
+        else flags[i] = { ...flags[i], severity: value };
+      } else if (prop === 'markReason' && i >= 0) flags[i] = { ...flags[i], reason: value };
+      else if (prop === 'markNote' && i >= 0) flags[i] = { ...flags[i], note: value };
+      else if (prop === 'markVerdict' && i >= 0) flags[i] = { ...flags[i], accepted: value === 'yes' };
+      else if (prop === 'markReply' && i >= 0) flags[i] = { ...flags[i], reply: value.trim() };
+      else if (prop === 'markFiles' && i >= 0) flags[i] = { ...flags[i], files: value ? value.split('\n') : [] };
+      const next = { ...rv, flags };
+      saveReview(next);
+      S.setReview(next);
+      fireReview(next);
+      /* Marking or unmarking changes which fields the review has. */
+      if ((prop === 'mark' || prop === 'markVerdict') && current.id === id) renderLine(S.byId(id));
+    }
 
     function lineProps(l: any): string[] {
       const out: string[] = [];
@@ -164,7 +288,25 @@ import EsaButton from '@esa/ecology/esa-button.astro';
           }));
         }
       }
-      if (S.hasCode(l)) out.push(field('acctCode', 'Accounting code', l.acctCode ?? '', { help: 'Your own ledger code.' }));
+      if (S.hasCode(l) && !S.mvp()) out.push(`<div>${S.plusTag()}</div>` + field('acctCode', 'Accounting code', l.acctCode ?? '', { help: 'Your own ledger code.' }));
+      /* How indirect treats the line: the default for its group, or a person's
+         override, which needs its reason. */
+      /* First release: a line can be included in or excluded from the indirect
+         base apart from its cost group (decisions 18 and 20). */
+      if (S.hasIndirect()) {
+        if (l.category === 'subcontracts' || isDerivedFringe(l)) out.push(ro('Indirect', `${S.indirectText(l)}. ${S.indirectWhy(l)}`, 'indirect'));
+        else {
+          /* Said once. Where the line can be changed, the choice is the field
+             and the outcome is its help text. Where it cannot, a choice that
+             reads as text and the outcome beside it are the same sentence
+             twice ("Default for Travel: included" / "Included. Default: …"),
+             so only the outcome is shown. */
+          const outcome = `${S.indirectText(l)}. ${S.indirectWhy(l)}`;
+          if (readOnly('indirect')) out.push(ro('Indirect', outcome, 'indirect'));
+          else out.push(select('indirect', 'Indirect', S.indirectValue(l), S.indirectOptions(l), outcome));
+          if (l.indirectOverride?.mode) out.push(field('indirectReason', 'Reason', l.indirectOverride.reason ?? '', { help: 'Required. The COR sees this reason.' }));
+        }
+      }
       return out;
     }
 
@@ -179,7 +321,7 @@ import EsaButton from '@esa/ecology/esa-button.astro';
       const problem = S.problemOf(l);
       const derived = isDerivedFringe(l);
       const title = S.nameTyped(l)
-        ? field('label', isSalaryLine(l) ? 'Position title' : 'Name', l.label ?? '', { placeholder: 'Untitled' })
+        ? field('label', isSalaryLine(l) ? 'Position' : 'Name', l.label ?? '', { placeholder: 'Untitled' })
         : `<h3 class="cbf-libss-peek__title typography-heading-md">${esc(name)}</h3>`;
       body.innerHTML = `
         <header class="stack" data-gap="xs">
@@ -187,6 +329,7 @@ import EsaButton from '@esa/ecology/esa-button.astro';
           ${title}
           <p class="cbf-libss-peek__problem typography-body-sm" data-out="problem" ${problem ? '' : 'hidden'}>${esc(problem ?? '')}</p>
         </header>
+        ${reviewBlock(l)}
         <div class="cbf-libss-peek__amount">
           ${ro('Amount', V.money(S.amountOf(l)), 'amount')}
           ${ro('How it is calculated', S.formulaText(l), 'formula')}
@@ -249,6 +392,7 @@ import EsaButton from '@esa/ecology/esa-button.astro';
       if (!l) return;
       setOut('amount', V.money(S.amountOf(l)));
       setOut('formula', S.formulaText(l));
+      setOut('indirect', `${S.indirectText(l)}. ${S.indirectWhy(l)}`);
       setOut('alloc', allocNote(l));
       const problem = S.problemOf(l);
       const p = setOut('problem', problem ?? '');
@@ -257,19 +401,22 @@ import EsaButton from '@esa/ecology/esa-button.astro';
 
     /* ── Writing a property ────────────────────────────────────────────────── */
     /** Properties whose value changes which other properties the line has. */
-    const STRUCTURAL = new Set(['type', 'trip', 'timeUnit', 'rateSource']);
+    const STRUCTURAL = new Set(['type', 'trip', 'timeUnit', 'rateSource', 'indirect']);
 
     function write(prop: string, value: string) {
       if (current.trip) {
+        if (S.locked()) return;
         S.patchTrip(current.trip, prop === 'occurrences' ? { occurrences: Math.max(1, Math.round(S.num(value))) } : { [prop]: value });
         paintOuts();
         return;
       }
       const l = current.id ? S.byId(current.id) : null;
-      if (!l) return;
+      if (!l || S.locked()) return;
       const id = l.id;
       if (prop.startsWith('we:')) S.setShare(id, prop.slice(3), S.num(value));
       else if (prop === 'type') S.patch(id, S.typePatch(l, value));
+      else if (prop === 'indirect') S.patch(id, S.indirectPatch(l, value));
+      else if (prop === 'indirectReason') { if (l.indirectOverride) S.patch(id, { indirectOverride: { ...l.indirectOverride, reason: value.trim() } }); }
       else if (prop === 'trip') S.patch(id, { trip: value || null, block: value || NO_TRIP });
       else if (prop === 'timeUnit') S.patch(id, { timeUnit: value, qtyUnit: (TIME_UNITS.find((u: any) => u.key === value) as any)?.plural ?? 'months' });
       else if (prop === 'rateSource') S.patch(id, value === 'own' ? { _standard: l.standard, standard: null } : { standard: l._standard, _standard: undefined });
@@ -287,7 +434,16 @@ import EsaButton from '@esa/ecology/esa-button.astro';
       const el = (e.target as HTMLElement).closest<HTMLElement & { value: unknown }>('[data-prop]');
       if (!el) return;
       const v = (e as CustomEvent).detail?.value ?? el.value;
-      write(el.dataset.prop!, Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''));
+      const prop = el.dataset.prop!;
+      if (prop === 'markFiles') {
+        if (current.id) writeMark(current.id, prop, ((e as CustomEvent).detail?.files ?? []).map((x: File) => x.name).join('\n'), false);
+        return;
+      }
+      if (prop.startsWith('mark')) {
+        if (current.id) writeMark(current.id, prop, Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''), !!(el as any).checked);
+        return;
+      }
+      write(prop, Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''));
     });
 
     /* ── Open, comment, delete ─────────────────────────────────────────────── */
@@ -299,15 +455,36 @@ import EsaButton from '@esa/ecology/esa-button.astro';
       current = trip ? { trip: trip.key } : { id: line.id };
       place();
       host.heading = trip ? 'Trip' : 'Line item';
-      commentsWrap.hidden = !!trip;
+      (commentsWrap.closest<HTMLElement>('[data-mvp-plus]') ?? commentsWrap).hidden = !!trip;
       commentBox.value = '';
       if (trip) renderTrip(trip);
       else renderLine(line);
+      paintLock();
       /* On a phone the sheet is a history entry, so the back gesture or button
          closes it and returns to the table instead of leaving the budget. */
       if (host === sheet && !pushed) { history.pushState({ cbfLibssPeek: true }, ''); pushed = true; }
       host.show();
+      /* Opened to finish something (an exception's reason): land on that field. */
+      if (d.focus) setTimeout(() => (body.querySelector(`[data-prop="${d.focus}"]`) as HTMLElement | null)?.focus?.(), 250);
     });
+
+    /* Nobody may change the budget: no Delete, and the footer says why. */
+    function paintLock() {
+      dialog!.ownerDocument.querySelectorAll<HTMLElement>('[data-delete-wrap]').forEach((el) => { el.hidden = S.locked(); });
+      /* The COR is told what to do by the review section above; the table already says the budget is read-only. */
+      footer.querySelector<HTMLElement>('[data-saved]')!.textContent = !S.locked() ? 'Changes save as you type.' : S.role() === 'cor' ? '' : S.lockedWhy();
+    }
+    /* The role lens changed under an open line: it is the other reader's page now. */
+    document.addEventListener('cbf-libss:refused', () => reread());
+    const reread = () => {
+      if (!host.open) return;
+      const l = current.id ? S.byId(current.id) : null;
+      const t = current.trip ? tripOf(current.trip) : null;
+      if (l) renderLine(l); else if (t) renderTrip(t);
+      paintLock();
+    };
+    document.addEventListener('cbf-role:change', reread);
+    document.addEventListener('cbf-scope:change', reread);
 
     let pushed = false;
     window.addEventListener('popstate', () => { if (pushed) { pushed = false; host.close(); } });
@@ -364,6 +541,24 @@ import EsaButton from '@esa/ecology/esa-button.astro';
     border-radius: var(--radius-sm);
   }
   .cbf-libss-peek :global([hidden]) { display: none; }
+  [data-delete-wrap][hidden] { display: none; }
+
+  /* The COR's mark on this line: set apart from the line's own properties, in
+     the neutral sunken surface the calculated block uses. */
+  .cbf-libss-peek :global(.cbf-libss-peek__review) {
+    padding: var(--spacing-300) var(--spacing-400);
+    background: var(--color-background-elevation-sunken);
+    border-radius: var(--radius-md);
+  }
+  /* An open mark reads in the color its row carries in the budget: red for a
+     required change, yellow for a question (ramp step 3, the row's color under
+     the pointer). An addressed mark, or none, keeps the neutral well. */
+  .cbf-libss-peek :global(.cbf-libss-peek__review[data-sev='required']) { background: var(--color-red-3); }
+  .cbf-libss-peek :global(.cbf-libss-peek__review[data-sev='question']) { background: var(--color-yellow-3); }
+  /* On a colored box the fields keep their own white surface: the fields read
+     this token for their fill, and without it they are see-through. */
+  .cbf-libss-peek :global(.cbf-libss-peek__review[data-sev]) { --color-background-field: var(--color-background-elevation-raised); }
+  .cbf-libss-peek :global(.cbf-libss-peek__review h3) { margin: 0; }
 
   /* The calculated block: what the line comes to and how. Set apart from the
      properties because it is the one part of the page nobody types. */

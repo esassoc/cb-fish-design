@@ -1,0 +1,42 @@
+---
+/*
+ * cbf-mvp-plus — marks what it wraps as beyond the first release.
+ *
+ * Read with the scope lens (cbf-scope-switch): in FULL VISION the content shows
+ * with an "MVP+" tag before it; in MVP the content, tag included, is gone.
+ *
+ * The wrapper takes no box of its own (display: contents), so wrapping a section
+ * of a stack, a button in a cluster or a card in a grid leaves the layout as it
+ * was, with the tag sitting where the next item would.
+ *
+ * bcn-lego-checked: the tag IS esa-badge. This file owns no visual of its own:
+ * the one rule below removes the wrapper's box, and the hiding is the scope
+ * lens's rule on `data-mvp-plus`. Catalog walked; no scope / feature-flag lego
+ * exists in ecology, and Beacon has none (it is a prototype device).
+ */
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+
+interface Props {
+  /** Hide in MVP without showing the tag: for a part whose tag is placed by hand,
+      or where a tag would break the layout it sits in. */
+  quiet?: boolean;
+  /** What the tag says to a screen reader and on hover. */
+  note?: string;
+}
+const { quiet = false, note = 'Beyond the first release' } = Astro.props;
+---
+
+<div class="cbf-mvp-plus" data-mvp-plus>
+  {!quiet && (
+    <span class="cbf-mvp-plus__tag" title={note}>
+      <EsaBadge value="MVP+" variant="info" size="sm" />
+    </span>
+  )}
+  <slot />
+</div>
+
+<style>
+  .cbf-mvp-plus { display: contents; }
+  /* Hiding the wrapper takes the tag with what it tags. */
+  .cbf-mvp-plus[hidden] { display: none; }
+</style>

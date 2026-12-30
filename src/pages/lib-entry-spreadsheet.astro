@@ -14,9 +14,13 @@
 //   · A line opens as a page in a side peek for the properties a cell cannot hold.
 //   · A trip is a parent row; its costs are sub-items under it.
 //   · "New line" sits at the foot of every group, and "/" lists its line types.
-//   · Amount, fringe and the page's totals are formulas and rollups, never typed.
-//   · The submit gate is a checklist on the page that ticks itself.
+//   · Amount, fringe and the budget's totals are formulas and rollups, never typed.
+//   · The budget is reconciled in the same rail /lib-entry has beside its grid:
+//     the running total against the Contract Value, the submit checks, Submit.
 //   · No Save: every change is written as it is made, and a delete can be undone.
+//   · The COR reviews the same page: a mark is made and read on the line's page,
+//     and shows as a flag on its row. The review itself (the memo, return,
+//     approve, the vendor's list of marks) is /lib-entry's panel, reused.
 //
 // WHAT IT COSTS
 //   A single schema says a travel line's quantity as a sentence, where the grid
@@ -24,37 +28,55 @@
 //   (fringe follows salary, a phone follows a position's months) is still priced
 //   live, but it is read off the rows rather than shown as controls.
 //
-// NOT CARRIED HERE (they are unchanged on /lib-entry): the COR review lens, the
-// indirect-rate configuration, import and copy, and the published-rate dialog.
-// The indirect rate on file is applied as a rollup.
+// NOT CARRIED HERE (they are unchanged on /lib-entry): import and copy, the
+// published-rate dialog, and changes to an approved budget. The indirect rate is
+// set up in the same block /lib-entry uses; whether it reaches a line is a cell
+// on the line. The COR's view is read-only here, as it is on /lib-entry.
 //
 // Pricing and every line rule come from src/data/lib-entry.mjs, the same engine
 // the grid uses. State lives in src/lib/lib-spreadsheet-store.ts.
 import CbfContractFrame from '../components/contract-nav/cbf-contract-frame.astro';
-import CbfRecordPageTitle from '../components/contract-nav/cbf-record-page-title.astro';
 import CbfLensSwitch from '../components/shared/cbf-lens-switch.astro';
+import CbfScopeSwitch from '../components/shared/cbf-scope-switch.astro';
+import CbfLibStatusBadge from '../components/lib-entry/cbf-lib-status-badge.astro';
+import CbfLibNotSubmitted from '../components/lib-entry/cbf-lib-not-submitted.astro';
+import CbfLibStart from '../components/lib-entry/cbf-lib-start.astro';
+import CbfLibCopiedNote from '../components/lib-entry/cbf-lib-copied-note.astro';
+import CbfLibChangeRequest from '../components/lib-entry/cbf-lib-change-request.astro';
+import CbfLibStatusSwitch from '../components/lib-entry/cbf-lib-status-switch.astro';
+import CbfLibChangeSwitch from '../components/lib-entry/cbf-lib-change-switch.astro';
+import CbfRoleSwitch from '../components/shared/cbf-role-switch.astro';
+import CbfLibReviewPanel from '../components/lib-entry/cbf-lib-review-panel.astro';
 import CbfLibViewSwitch from '../components/lib-entry/cbf-lib-view-switch.astro';
 import CbfLibssPageHead from '../components/lib-entry-spreadsheet/cbf-libss-page-head.astro';
 import CbfLibssTable from '../components/lib-entry-spreadsheet/cbf-libss-table.astro';
+import CbfLibReconcileRail from '../components/lib-entry/cbf-lib-reconcile-rail.astro';
+import CbfLibIndirectConfig from '../components/lib-entry/cbf-lib-indirect-config.astro';
 import CbfLibSettings from '../components/lib-entry/cbf-lib-settings.astro';
 import CbfLibssPeek from '../components/lib-entry-spreadsheet/cbf-libss-peek.astro';
 import { withBase } from '../lib/base';
 import { VARIANTS } from '../data/contract-nav-v4.mjs';
-import { LIB_PAGE, LIB_RECORD, LIB_STAGES, libTabs } from '../data/lib-entry-nav.mjs';
+import { LIB_NAV_ROLES, LIB_PAGE, LIB_RECORD, LIB_STAGES, libTabs } from '../data/lib-entry-nav.mjs';
 
 const tabs = libTabs(withBase('/lib-entry-spreadsheet'));
-const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
 ---
 <!-- manifest:
-  layout: cbf-contract-frame > stack(lg)
+  layout: cbf-contract-frame > page title + sidebar(end)
   sections:
     - contract frame     -> cbf-contract-frame         (REUSED from /lib-entry: site nav, record card, "Phases" header, prototype controls)
+    - not submitted      -> cbf-lib-not-submitted      (NEW: all the COR sees while the budget is a draft)
+    - budget status      -> cbf-lib-status-badge       (NEW: the budget's own status, slotted beside the table's heading)
+    - LIB stage lens     -> cbf-lib-status-switch      (NEW: prototype device, the budget's five statuses; one state with the review)
+    - scope lens         -> cbf-scope-switch           (shared: prototype device, full vision ⇄ MVP; hides what is tagged MVP+)
     - entry model switch -> cbf-lib-view-switch        (REUSED: grid ⇄ spreadsheet)
+    - role lens          -> cbf-role-switch            (shared: prototype device, vendor ⇄ BPA COR)
     - stage lens         -> cbf-lens-switch            (shared: prototype device, where the contract is in its life)
-    - page title         -> cbf-record-page-title      (REUSED: SOW over "Line item budget")
-    - page properties    -> cbf-libss-page-head         (NEW: property list with live rollups, the self-ticking submit checklist, submit)
+    - reconciliation     -> cbf-lib-reconcile-rail     (REUSED from /lib-entry: running total vs Contract Value, submit checks, COR notes, submit)
+    - page head          -> cbf-libss-page-head         (NEW: the way to the line items to fix; inside a subcontract, its rollups and checklist)
+    - review             -> cbf-lib-review-panel      (REUSED from /lib-entry: COR console / vendor's list of marks, the memo, return and approve)
     - cost lines         -> cbf-libss-table          (NEW: the lines as a spreadsheet-style table: views, in-place cells, sub-items, "/" line types)
-    - line page          -> cbf-libss-peek              (NEW: esa-side-dialog: a line or a trip opened as a page)
+    - indirect rate      -> cbf-lib-indirect-config    (REUSED from /lib-entry: the rate, its base and the cost groups it applies to)
+    - line page          -> cbf-libss-peek              (NEW: esa-side-dialog: a line or a trip opened as a page; the COR's mark on it)
     - budget settings    -> cbf-lib-settings           (REUSED from /lib-entry: fringe method and default rate, capitalization threshold)
 -->
 <CbfContractFrame
@@ -69,13 +91,19 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
   record={LIB_RECORD}
   views={[]}
   activeView={VARIANTS.v4.view}
-  note="The same line item budget as the other versions, entered spreadsheet style. Vendor side only. Contract dates and status are mock."
+  note="The same line item budget as the other version, entered spreadsheet style, seen by the vendor who enters it and the BPA COR who reviews it. Contract dates and status are mock."
 >
   <Fragment slot="controls">
     <CbfLibViewSwitch active="spreadsheet" />
+    {/* Everything explored, or only the first release (what is tagged MVP+ goes). */}
+    <CbfScopeSwitch />
+    <CbfRoleSwitch roles={LIB_NAV_ROLES} />
     {/* The header's phase line and status follow the contract stage, as on /lib-entry.
         This page shows a budget still being entered, so it opens on Draft and keeps
         its own choice rather than sharing /lib-entry's. */}
+    {/* Where the budget itself is; the contract's own stage is the control after it. */}
+    <CbfLibStatusSwitch />
+    <CbfLibChangeSwitch />
     <CbfLensSwitch
       options={LIB_STAGES.map((st) => ({ key: st.key, label: st.label }))}
       label="Contract stage"
@@ -87,14 +115,35 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
     />
   </Fragment>
 
-  <div class="stack" data-gap="lg">
-    <CbfRecordPageTitle section={sowLabel} title={LIB_PAGE.label} />
-    <CbfLibssPageHead />
-    <CbfLibssTable />
+  <div class="cbf-page stack" data-gap="lg">
+    {/* The rail sits beside the table and stays with it, as on /lib-entry. It is
+        the contract's reconciliation, so it steps aside inside a subcontract. */}
+    <!-- Budget settings: a view that takes the budget's place while it is open, so it is first in the stack. -->
+    <CbfLibSettings><CbfLibIndirectConfig slot="indirect" /></CbfLibSettings>
+    <CbfLibNotSubmitted />
+    <!-- A budget not started opens on where its lines come from. -->
+    <CbfLibStart basic />
+    <!-- A copied budget carries last year's figures: said once, until dismissed. -->
+    <CbfLibCopiedNote />
+    <!-- Changing an approved budget: the COR's door, and the change while it is open. -->
+    <CbfLibChangeRequest />
+    <div class="sidebar" data-side="end" data-gap="lg" data-lib-body>
+      <aside data-libss-rail>
+        <CbfLibReconcileRail />
+      </aside>
+      <div class="stack" data-gap="lg">
+        <CbfLibssPageHead />
+        {/* Above the lines, as on /lib-entry: it is what asks something of you.
+            It is the contract's review, so it steps aside inside a subcontract. */}
+        <div data-libss-review>
+          <CbfLibReviewPanel howto="Open a line item to mark it, with a reason and what has to change." />
+        </div>
+        <CbfLibssTable><CbfLibStatusBadge label={false} slot="status" /></CbfLibssTable>
+      </div>
+    </div>
   </div>
 
   <CbfLibssPeek />
-  <CbfLibSettings />
 
   <esa-snackbar-container data-snackbar></esa-snackbar-container>
 
@@ -102,3 +151,16 @@ const sowLabel = tabs.find((t) => t.key === 'sow')!.label;
     import '@esa/ecology/esa-snackbar-container';
   </script>
 </CbfContractFrame>
+
+<style>
+  /* The same sidebar /lib-entry sets up, with the same numbers, so the two pages
+     wrap together and the rail's own breakpoint (it drops its stickiness at
+     1841px, see cbf-lib-reconcile-rail) holds here too: 85.5rem of content + the
+     gap + the 20rem rail. The floor is not this table's width. The table needs
+     100rem and the frame is never wide enough for that beside the rail, so
+     beside the rail the table scrolls sideways inside its own box, as it does on
+     any window narrower than itself. */
+  .cbf-page :global(.sidebar) { --sidebar-width: 20rem; --sidebar-content-min: min(85.5rem, 100%); }
+  /* Once stacked, the rail stays after the table (the primitive's own order). Above
+     it, its checklist put the line items some 2,500px down the page on a laptop. */
+</style>

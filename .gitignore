@@ -11,3 +11,9 @@ dist/
 
 # LIB planning documents kept at the repo root for reference — local only.
 /LIB Implementation*
+
+# Requirements working copy: drafts of epics and stories (see
+# docs/agents/requirements.md). The inventory, outcome map and coverage beside
+# them are committed; these are not.
+/.scratch/*/requirements/epic.md
+/.scratch/*/requirements/stories/

@@ -1,0 +1,1150 @@
+---
+/*
+ * cbf-lib-change-request — changing an approved line item budget.
+ * Requirements: docs/lib-ccr-requirements.md (CCR-1 to CCR-30).
+ *
+ * An approved budget is a version. It changes only through a change request the
+ * COR opens (CCR-2). The budget being changed is the next version; it goes
+ * through the same stages as a new one, and replaces the version in force when
+ * the COR records that the amendment was issued (CCR-26). Used by both line item
+ * budget pages, above the working area, so it shows in every stage.
+ *
+ * WHAT IT SHOWS
+ *   Approved, nothing open   the COR's door: "Start a change request". Earlier
+ *                            versions can be opened to read (CCR-13).
+ *   A change request open    what it is, why, the contract value if it moves, the
+ *                            totals of both versions, and every line that differs
+ *                            from the version in force (CCR-16). The COR can
+ *                            withdraw it (CCR-23).
+ *
+ * WHAT IT OWNS IN THE REVIEW (lib-review.mjs)
+ *   review.change, review.versions, review.contractValue. It commits a version
+ *   when the budget becomes Approved, whoever moved it there.
+ *
+ * EVENTS (all on `document`)
+ *   LISTEN   'cbf-lib:totals'   the budget as it stands (lines, amounts, total)
+ *   LISTEN   'cbf-lib:review'   the review's one broadcast
+ *   DISPATCH 'cbf-lib:review'   after opening, withdrawing or committing a version
+ *   DISPATCH 'cbf-lib:contract-value'  the ceiling moved; the tables reprice
+ *
+ * PROTOTYPE LIMIT: lines are not kept across a page load, so withdrawing reloads
+ * the page to put the lines back. That returns the sample budget, which is the
+ * approved version unless lines were edited before it was approved.
+ *
+ * bcn-lego-checked: the frame is esa-card, the actions esa-button, opening is an
+ * esa-dialog with esa-radio-group, esa-textarea and esa-text-field, withdrawing
+ * an esa-confirm-dialog, an earlier version an esa-dialog. No lego compares two
+ * versions of a record; the lists here are plain text rows. The unused
+ * cbf-lib-change-panel.astro is the earlier grid-only attempt this replaces.
+ * Beacon is not cloned on this machine.
+ */
+import EsaCard from '@esa/ecology/esa-card.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+import { contract, usd } from '../../data/lib-entry.mjs';
+---
+
+<section class="cbf-lcr" data-lib-change hidden aria-label="Change request">
+  <EsaCard variant="outlined">
+    {/* Approved with nothing open, this card is not shown: the status card
+        over the budget (cbf-lib-review-panel) says who can start a change and
+        carries "Start a change request" and "View versions", which this
+        component answers wherever they are on the page. */}
+
+    {/* ── A change request is open ───────────────────────────────────────── */}
+    <div class="stack" data-gap="md" data-cr-open hidden>
+      <header class="repel" data-gap="md">
+        <div class="stack" data-gap="2xs">
+          <h2 class="typography-heading-md">Change request</h2>
+          <p class="cbf-lcr__text typography-body-md" data-cr-what></p>
+        </div>
+        <span class="cluster" data-gap="xs">
+          <span data-cr-role="cor" data-cr-withdraw><EsaButton size="sm" variant="secondary" appearance="outline">Withdraw change request</EsaButton></span>
+          {/* A transfer the vendor started is theirs to drop until they submit it. */}
+          <span data-cr-discard hidden><EsaButton size="sm" variant="secondary" appearance="outline">Discard transfer</EsaButton></span>
+        </span>
+      </header>
+
+      {/* The reason is the COR's words, quoted like the return memo. */}
+      <blockquote class="cbf-lcr__reason">
+        <p class="typography-body-md" data-cr-reason></p>
+        <footer class="cbf-lcr__muted typography-body-sm" data-cr-by></footer>
+      </blockquote>
+
+{/* Nothing else: what changed, the totals and the contract value are said
+          where they live — on the budget's lines, in the budget summary and in
+          Versions — not repeated here. */}
+    </div>
+  </EsaCard>
+</section>
+
+{/* ── Opening a change request (the COR) ─────────────────────────────────── */}
+<esa-dialog data-cr-dialog size="md" heading="Start a change request">
+  <div class="stack" data-gap="md">
+    <esa-radio-group data-cr-kind size="md" label="What is changing"></esa-radio-group>
+    <esa-textarea
+      data-cr-reason-field
+      label="Reason for the change"
+      rows="3"
+      auto-resize
+      help-text="One reason for the whole change. The vendor reads it."
+    ></esa-textarea>
+    <div data-cr-newvalue-wrap>
+      <esa-text-field
+        data-cr-newvalue
+        size="md"
+        label="New contract value (optional)"
+        prefix="$"
+        inputmode="decimal"
+        help-text={`Leave empty if the contract value stays ${usd(contract.contractValue)}.`}
+      ></esa-text-field>
+    </div>
+  </div>
+  <div slot="footer" class="cluster cbf-lcr__actions" data-gap="sm">
+    <span data-cr-cancel><EsaButton size="md" variant="ghost">Cancel</EsaButton></span>
+    <span data-cr-save><EsaButton size="md" variant="primary">Start change request</EsaButton></span>
+  </div>
+</esa-dialog>
+
+<esa-confirm-dialog
+  data-cr-confirm
+  variant="danger"
+  heading="Withdraw the change request?"
+  confirm-label="Withdraw change request"
+  cancel-label="Keep it"
+></esa-confirm-dialog>
+
+{/* ── The versions of this budget (CCR-13) ──────────────────────────────────
+     Every version in one table: when it came into force, its total, what it
+     changed and why. One is open below, compared with another. */}
+<esa-dialog data-cr-version size="fullscreen" heading="Versions of this budget">
+  <div class="stack" data-gap="lg">
+    <table class="cbf-lcr__vtable">
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">In force from</th>
+          <th scope="col" class="cbf-lcr__num">Total</th>
+          <th scope="col" class="cbf-lcr__num">Net change</th>
+          <th scope="col">Reason</th>
+        </tr>
+      </thead>
+      <tbody data-cr-version-rows></tbody>
+    </table>
+    <div class="stack" data-gap="sm">
+      <h3 class="typography-heading-sm" data-cr-version-title></h3>
+      <p class="cbf-lcr__text typography-body-md" data-cr-version-what></p>
+      <p class="cbf-lcr__muted typography-body-sm">The Excel file is this version as a spreadsheet, for the contracting officer.</p>
+      {/* This version's documents: the contracting officer's workbook, and a
+          copy to print or save as a PDF. */}
+      <div class="cluster" data-gap="xs">
+        <span data-cr-doc="xlsx"><EsaButton size="sm" variant="secondary" appearance="outline" icon="download">Download Excel file</EsaButton></span>
+        <span data-cr-doc="print"><EsaButton size="sm" variant="ghost" icon="printer">Print or save as PDF</EsaButton></span>
+      </div>
+      <div class="cluster" data-gap="xs" data-cr-version-cmp>
+        <span class="typography-body-sm">Compare with</span>
+        <span class="cluster" data-gap="xs" data-cr-version-tabs></span>
+      </div>
+      {/* The comparison: totals, settings, then every line that differs, by
+          cost category, with each field's earlier and current value. */}
+      <div class="stack" data-gap="md" data-cr-version-diffwrap>
+        <h4 class="typography-heading-sm" data-cr-version-difftitle></h4>
+        <div class="stack" data-gap="lg" data-cr-version-diff></div>
+      </div>
+      <h4 class="typography-label-md">All line items</h4>
+      <ul class="cbf-lcr__rows stack" data-gap="3xs" data-cr-version-lines></ul>
+    </div>
+  </div>
+</esa-dialog>
+<template data-cr-tab-tpl>
+  <span data-cr-tab><EsaButton size="sm" variant="secondary" appearance="outline">Version</EsaButton></span>
+</template>
+
+<script>
+  import { makeWorkbook } from '../../lib/placeholder-xlsx';
+  import { lineExport, budgetExport, exportSheets } from '../../lib/lib-export-workbook';
+  import { fieldsOf, settingsOf, diffVersions, summaryOf, sampleEarlier } from '../../data/lib-version-diff.mjs';
+  import { fringeDefaults } from '../../data/lib-entry.mjs';
+  import { saveBlob } from '../../lib/placeholder-pdf';
+  import '@esa/ecology/esa-dialog';
+  import '@esa/ecology/esa-confirm-dialog';
+  import '@esa/ecology/esa-radio-group';
+  import '@esa/ecology/esa-textarea';
+  import '@esa/ecology/esa-text-field';
+  import { contract, usd, categoryOf } from '../../data/lib-entry.mjs';
+  import {
+    loadReview, saveReview, fireReview, logEvent, emailFor, reviewMeta,
+    CHANGE_KINDS, changeKind, versionInForce, versionOf, reviewAt, changeWaiting, statusBadge,
+  } from '../../data/lib-review.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lib-change]');
+  if (root) init(root);
+
+  function init(root: HTMLElement) {
+    const html = document.documentElement;
+    const ORIGINAL_VALUE = contract.contractValue;
+    const $ = (sel: string, scope: ParentNode = root) => scope.querySelector<HTMLElement>(sel);
+    const setText = (el: Element | null, text: string) => { if (el) el.textContent = text; };
+    const show = (el: Element | null, on: boolean) => { if (el) (el as HTMLElement).hidden = !on; };
+    const isCor = () => html.dataset.cbfRole === 'cor';
+    const toast = (message: string, kind: 'success' | 'info' = 'info') => {
+      const sb = document.querySelector('[data-snackbar]') as any;
+      (sb?.[kind] ?? sb?.info)?.call(sb, message, { duration: 5000 });
+    };
+    const signed = (n: number) => `${n < 0 ? '−' : '+'}${usd(Math.abs(n))}`;
+
+    let review: any = loadReview();
+
+    /* ── The budget as it stands ─────────────────────────────────────────── */
+    let now: { total: number; value?: number; lines: Record<string, any> } | null = null;
+    const pictureOf = (d: any) => ({
+      total: Math.round((d.total ?? 0) * 100) / 100,
+      lines: Object.fromEntries((d.lines ?? []).map((l: any) => [l.id, {
+        label: l.label || l.desc || 'Untitled line',
+        amount: Math.round((d.amounts?.[l.id] ?? 0) * 100) / 100,
+        category: categoryOf(l.category)?.label ?? '',
+        /* What the contracting officer's workbook shows of a line (WB-9, WB-11). */
+        qty: l.qty ?? null, unit: l.qtyUnit ?? '', rate: l.rate ?? null, per: l.timeUnit ?? l.rateUnit ?? '',
+        code: l.acctCode ?? '', note: l.note ?? '',
+        /* Every property the line showed, so two versions can be compared field by field. */
+        f: fieldsOf(l),
+        /* What the Excel file's Line items sheet shows of it, and how much of it is in the indirect base. */
+        x: lineExport(l, d.lines, d.amounts ?? {}, d.config ?? {}),
+      }])),
+      /* What the Excel file's other sheets need: the rate periods and the subcontracts. */
+      ex: budgetExport({ lines: d.lines ?? [], amounts: d.amounts ?? {}, config: d.config ?? {} }),
+      settings: settingsOf({
+        indirectRate: typeof d.config?.rate === 'number' && d.config.rate > 0 ? d.config.rate : undefined,
+        indirectBase: d.config?.base ? String(d.config.base).toUpperCase() : '',
+        fringeDefault: fringeDefaults.pct,
+        contractValue: contract.contractValue,
+      }),
+      value: contract.contractValue,
+      /* Indirect is calculated, not a line: kept so the summary can name it (WB-8). */
+      indirect: typeof d.indirect === 'number' ? Math.round(d.indirect * 100) / 100 : null,
+    });
+
+    /* ── Saving: a change to the review is a new review ──────────────────── */
+    const push = (next: any, quiet = true) => {
+      /* `jump` tells the review panel this is not a stage change to log. */
+      review = { ...next, ...(quiet ? { jump: true } : {}) };
+      const { jump: _jump, ...clean } = review;
+      saveReview(clean);
+      fireReview(review);
+    };
+
+    /* ── The contract value the budget is checked against ────────────────── */
+    const applyValue = () => {
+      const want = review.change?.newValue ?? review.contractValue ?? ORIGINAL_VALUE;
+      if (contract.contractValue === want) return;
+      contract.contractValue = want;
+      document.dispatchEvent(new CustomEvent('cbf-lib:contract-value'));
+    };
+
+    /* ── Versions ────────────────────────────────────────────────────────── */
+    /** An approved budget is a version, whoever approved it and however. */
+    const approvedOn = () =>
+      review.signoff?.on ?? [...(review.history ?? [])].reverse().find((h: any) => h.kind === 'approved' || h.kind === 'amended')?.when ?? reviewMeta.today;
+    const settleNow = () => {
+      if (!now || review.status !== 'approved') return false;
+      /* Opened and not started: the approved version is still the one on screen. */
+      if (changeWaiting(review)) return false;
+      const versions = [...(review.versions ?? [])];
+      if (review.change) {
+        /* The amendment was issued: the changed budget is the version in force. */
+        versions.push({ n: versions.length + 1, on: approvedOn(), kind: review.change.kind, reason: review.change.reason, ...now });
+        push({ ...review, versions, contractValue: review.change.newValue ?? review.contractValue ?? null, change: null });
+        return true;
+      }
+      if (!versions.length) {
+        versions.push({ n: 1, on: approvedOn(), ...now });
+        push({ ...review, versions });
+        return true;
+      }
+      return false;
+    };
+    /* Committing a version is itself a review broadcast, so it waits for the one
+       in progress to reach every listener: otherwise the listeners after this one
+       would paint the older review last. */
+    let settling = false;
+    const settle = () => {
+      if (settling || !now || review.status !== 'approved' || changeWaiting(review)) return;
+      if (!review.change && (review.versions ?? []).length) return;
+      settling = true;
+      setTimeout(() => { settling = false; if (!settleNow()) render(); }, 0);
+    };
+
+    /* ── What differs from the version in force ──────────────────────────── */
+
+    const render = () => {
+      const c = review.change;
+      const inForce = versionInForce(review);
+      const idle = !c && review.status === 'approved';
+      /* Opened and not started: the vendor's prompt is the start screen's
+         (cbf-lib-start), over the approved budget, so this card waits for them.
+         The COR sees the request they opened. */
+      const waiting = changeWaiting(review);
+      html.toggleAttribute('data-cbf-lib-change', !!c && !waiting);
+      root.hidden = !c || (waiting && !isCor());
+      show($('[data-cr-open]'), !!c);
+      if (!c) return;
+
+      const next = versionInForce(review) + 1;
+      const kind = changeKind(c.kind);
+      const tail = c.kind === 'none'
+        ? ` It carries version ${inForce}’s line items unchanged.`
+        : waiting ? ' The vendor has not started it yet.' : '';
+      setText($('[data-cr-what]'), `${kind.label}. Version ${next} replaces version ${inForce} when the amendment is issued. Until then version ${inForce} is in force.${tail}`);
+      setText($('[data-cr-reason]'), c.reason);
+      setText($('[data-cr-by]'), `${c.by === 'vendor' ? reviewMeta.vendorContact : reviewMeta.reviewer} · ${c.openedOn}`);
+      show($('[data-cr-discard]'), c.by === 'vendor' && !isCor() && review.status === 'draft');
+    };
+
+    /* ── The prototype's change request lens (cbf-lib-change-switch) ──────── */
+    /** A sample change request on an approved budget, opened and not yet begun. */
+    const demoOpen = () => {
+      if (!now || review.change) return;
+      const approved = reviewAt('approved');
+      const next = {
+        ...approved,
+        versions: [{ n: 1, on: reviewMeta.today, ...now }],
+        change: { kind: 'budget', reason: 'Add a second field season at the lower river sites.', newValue: null, openedOn: reviewMeta.today, base: now },
+        status: 'approved',
+      };
+      logEvent(next, 'change-opened');
+      push(next);
+      applyValue();
+    };
+    /** A sample change the vendor has made and submitted: version 2, waiting for the COR. */
+    const demoSubmitted = () => {
+      if (!now || review.change) return;
+      const earlier = sampleEarlier(now);
+      const next = {
+        ...reviewAt('in-review'),
+        versions: [{ n: 1, on: reviewMeta.submittedOn, ...earlier }],
+        change: { kind: 'budget', reason: 'Add a second field season at the lower river sites.', newValue: now.value ?? null, openedOn: reviewMeta.today, base: earlier, begun: true },
+        status: 'in-review',
+      };
+      logEvent(next, 'change-opened');
+      push(next);
+      applyValue();
+    };
+    /** A sample history: version 1, then a change that is now version 2 in force. */
+    const demoAmended = () => {
+      if (!now || review.change || (review.versions ?? []).length > 1) return;
+      const approved = reviewAt('approved');
+      push({
+        ...approved,
+        change: null,
+        versions: [
+          { n: 1, on: reviewMeta.submittedOn, ...sampleEarlier(now) },
+          { n: 2, on: reviewMeta.today, kind: 'budget', reason: 'Add a second field season at the lower river sites.', ...now },
+        ],
+      });
+      applyValue();
+    };
+    const demoState = () => (review.change ? (review.change.begun && review.status === 'in-review' ? 'submitted' : 'open') : (review.versions ?? []).length > 1 ? 'amended' : 'none');
+    /* `?ccr=open` and `?ccr=amended` ask on load, before the budget's lines have
+       been announced: read here, since the lens's own script may run first. */
+    let demoWaiting = '';
+    try {
+      const q = new URL(window.location.href).searchParams.get('ccr') ?? '';
+      if ((q === 'open' || q === 'amended' || q === 'submitted') && q !== demoState()) demoWaiting = q;
+    } catch { /* ignore */ }
+    const demo = (state: string) => {
+      if (demoState() === state) return;
+      /* From one sample to the other: back to the plain approved budget first. */
+      if (demoState() !== 'none') push({ ...reviewAt('approved'), change: null, versions: [] });
+      if (state === 'amended') demoAmended(); else if (state === 'submitted') demoSubmitted(); else demoOpen();
+    };
+    document.addEventListener('cbf-lib:demo-change', (e) => {
+      const state = String((e as CustomEvent).detail?.state ?? 'none');
+      if (state !== 'none') {
+        if (now) demo(state); else demoWaiting = state;
+        return;
+      }
+      demoWaiting = '';
+      if (!review.change && (review.versions ?? []).length < 2) return;
+      /* Taken away as a withdrawal is, without the question. */
+      push({ ...reviewAt('approved'), change: null, versions: [] });
+      applyValue();
+      const url = new URL(window.location.href);
+      url.searchParams.delete('lib');
+      url.searchParams.delete('ccr');
+      window.location.replace(url.toString());
+    });
+
+    document.addEventListener('cbf-lib:totals', (e) => {
+      const d = (e as CustomEvent).detail;
+      if (!Array.isArray(d?.lines)) return;
+      now = pictureOf(d);
+      trackRound();
+      if (demoWaiting) { const state = demoWaiting; demoWaiting = ''; demo(state); }
+      queueMarks();
+      settle();
+      render();
+    });
+    document.addEventListener('cbf-lib:review', (e) => {
+      const incoming = (e as CustomEvent).detail?.review;
+      if (!incoming) return;
+      review = incoming;
+      trackRound();
+      applyValue();
+      settle();
+      render();
+      queueMarks();
+    });
+    document.addEventListener('cbf-role:change', render);
+
+    /* ── Opening ─────────────────────────────────────────────────────────── */
+    const dlg = document.querySelector<any>('[data-cr-dialog]');
+    const kindField = dlg?.querySelector('[data-cr-kind]') as any;
+    const reasonField = dlg?.querySelector('[data-cr-reason-field]') as any;
+    const valueField = dlg?.querySelector('[data-cr-newvalue]') as any;
+    const paintKind = () => {
+      if (!kindField) return;
+      kindField.helpText = changeKind(kindField.value).help;
+      /* Only a change to the budget can move the contract value. */
+      show(dlg.querySelector('[data-cr-newvalue-wrap]'), kindField.value === 'budget');
+    };
+    kindField?.addEventListener('change', paintKind);
+
+    /* On the document: the door and the versions button sit in the status card. */
+    document.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-cr-start]') || t.closest('[data-cr-transfer]')) {
+        /* The vendor starts a line item transfer themselves (decision 78): the
+           same dialog, asking only for the reason. */
+        const own = !!t.closest('[data-cr-transfer]');
+        dlg.dataset.mode = own ? 'transfer' : 'request';
+        dlg.heading = own ? 'Start a line item transfer' : 'Start a change request';
+        setText(dlg.querySelector('[data-cr-save] .esa-button__label'), own ? 'Start transfer' : 'Start change request');
+        reasonField.label = own ? 'Reason for the transfer' : 'Reason for the change';
+        kindField.options = CHANGE_KINDS.map((k: any) => ({ label: k.label, value: k.key }));
+        kindField.value = own ? 'transfer' : CHANGE_KINDS[0].key;
+        kindField.hidden = own;
+        reasonField.value = '';
+        reasonField.errorText = '';
+        valueField.value = '';
+        paintKind();
+        dlg.show();
+      } else if (t.closest('[data-cr-withdraw]') || t.closest('[data-cr-discard]')) {
+        const own = !!t.closest('[data-cr-discard]');
+        const confirm = document.querySelector<any>('[data-cr-confirm]');
+        confirm.heading = own ? 'Discard the transfer?' : 'Withdraw the change request?';
+        confirm.confirmLabel = own ? 'Discard transfer' : 'Withdraw change request';
+        confirm.message = own
+          ? `Your changes are discarded and version ${versionInForce(review)} stays as it is. This can’t be undone.`
+          : `The changed budget is discarded and version ${versionInForce(review)} stays in force. The vendor is told. This can’t be undone.`;
+        confirm.show();
+      } else if (t.closest('[data-cr-cmp-toggle]')) {
+        if (review.change) hidePending = !hidePending; else if (roundNow()) hideRound = !hideRound; else showPrev = !showPrev;
+        markLines();
+      } else if (t.closest('[data-cr-workbook]')) {
+        const s0 = onScreen();
+        if (!s0) return;
+        saveBlob(workbookOf(s0.v, s0.prev, s0.pending), fileName(s0.v));
+        toast(`Downloaded ${fileName(s0.v)}.`, 'success');
+      } else if (t.closest('[data-cr-view]')) {
+        const all = allVersions();
+        openVersion(all[all.length - 1]?.n ?? versionInForce(review));
+      }
+    });
+
+    dlg?.addEventListener('click', (e: Event) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-cr-cancel]')) { dlg.close(); return; }
+      if (!t.closest('[data-cr-save]')) return;
+      const reason = String(reasonField.value ?? '').trim();
+      const own = dlg.dataset.mode === 'transfer';
+      if (!reason) { reasonField.errorText = own ? 'Enter the reason for the transfer.' : 'Enter the reason for the change.'; return; }
+      const kind = own ? 'transfer' : kindField.value;
+      const typed = Number(String(valueField.value ?? '').replace(/[^0-9.]/g, '')) || 0;
+      const base = now ?? { total: 0, lines: {} };
+      const versions = (review.versions ?? []).length ? review.versions : [{ n: 1, on: approvedOn(), ...base }];
+      const next = {
+        ...review,
+        versions,
+        change: { kind, reason, newValue: kind === 'budget' && typed > 0 ? typed : null, openedOn: reviewMeta.today, base },
+        /* The approved version stays on screen, in force, until the vendor starts
+           the change (CCR-31): only then is there a draft. With nothing for the
+           vendor to do, it goes straight to the amendment, as a review of its own. */
+        ...(kind === 'none' ? { status: 'cor-approved', flags: [], memo: '', snapshot: null, pullback: '', signoff: null, copiedFrom: '', copied: '' } : { status: 'approved' }),
+      };
+      if (own) {
+        /* Theirs from the start: nothing to wait for, so it is a draft at once. */
+        const mine = {
+          ...next, status: 'draft',
+          flags: [], memo: '', snapshot: null, pullback: '', signoff: null, copiedFrom: '', copied: '',
+          change: { ...next.change, by: 'vendor', begun: true },
+        };
+        dlg.close();
+        push(mine);
+        toast(`Line item transfer started. Move money between line items; the total must stay ${usd(base.total)}.`, 'success');
+        return;
+      }
+      logEvent(next, 'change-opened');
+      dlg.close();
+      push(next);
+      applyValue();
+      const mail = emailFor('change-opened', next);
+      toast(`Change request opened. Email sent to ${mail?.to}.`, 'success');
+    });
+
+    /* ── Withdrawing (CCR-23) ────────────────────────────────────────────── */
+    document.querySelector('[data-cr-confirm]')?.addEventListener('confirm', () => {
+      const next = { ...review, change: null, status: 'approved', flags: [], memo: '', snapshot: null, pullback: '' };
+      logEvent(next, 'change-withdrawn');
+      push(next);
+      applyValue();
+      /* The lines go back to the approved version: see PROTOTYPE LIMIT above. */
+      const url = new URL(window.location.href);
+      url.searchParams.delete('lib');
+      window.location.replace(url.toString());
+    });
+
+    /* ── What changed, on the lines themselves ───────────────────────────────
+       The list in the change request says what changed; the reviewer then has
+       to find each line. So every line that differs from the earlier version
+       says so where it is: "Was $49,875 in version 1", or "New in version 2".
+       While a change is open the comparison is always on, for the vendor and
+       the COR. On an approved later version it is a switch in the status card.
+       One decorator for both entry models: each paints its own rows, so this
+       finds a line's row and tags it, again whenever the rows are repainted. */
+    let showPrev = false;
+    /* A change in the making shows what it changes unless the reader puts that away. */
+    let hidePending = false;
+    /* A revision is compared too. A budget that was returned and resubmitted is
+       still the same version, but the COR has to see what the vendor changed in
+       that round, and the vendor what they have changed so far. The budget as it
+       was returned is kept for that, apart from the review record: it is this
+       screen's working copy, not part of what was decided. */
+    const ROUND_KEY = 'cbf-lib-round-base';
+    let roundBase: any = null;
+    let hideRound = false;
+    try {
+      /* A jump to a sample state starts that state clean. */
+      if (new URL(window.location.href).searchParams.has('lib')) sessionStorage.removeItem(ROUND_KEY);
+      roundBase = JSON.parse(sessionStorage.getItem(ROUND_KEY) ?? 'null');
+    } catch { roundBase = null; }
+    const keepRoundBase = (v: any) => {
+      roundBase = v;
+      try { if (v) sessionStorage.setItem(ROUND_KEY, JSON.stringify(v)); else sessionStorage.removeItem(ROUND_KEY); } catch { /* the comparison is lost on reload, nothing else */ }
+    };
+    let roundStatus = '';
+    let roundSampled = false;
+    const trackRound = () => {
+      if (!now) return;
+      const s = review.status;
+      const was = roundStatus;
+      roundStatus = s;
+      const inRound = !review.change && (s === 'returned' || s === 'in-review');
+      if (!inRound) { if (roundBase) keepRoundBase(null); return; }
+      /* Returned just now, or found returned: this is what the next round is held against. */
+      if (s === 'returned' && (!roundBase || (was && was !== 'returned'))) keepRoundBase(now);
+      /* The sample budget arrives already resubmitted, with no record of how it
+         was returned, so it is given a sample one. */
+      else if (s === 'in-review' && (review.history ?? []).some((e: any) => e.kind === 'returned')) {
+        /* PROTOTYPE LIMIT: a resubmitted budget that differs in nothing from
+           the returned one is taken for the sample, and shown a sample return. */
+        const same = !!roundBase && diffVersions(roundBase, now).categories.every((c: any) => !c.lines.length);
+        if (!roundBase || (same && !roundSampled)) { roundSampled = true; keepRoundBase(sampleEarlier(now)); }
+      }
+    };
+    const roundNow = () => !review.change && (review.status === 'returned' || review.status === 'in-review') && !!roundBase;
+    const VERSION_WORDS = (n: number, next: number) => ({ n, next, round: false, inPrev: `in version ${n}`, since: `since version ${n}`, from: `from version ${n}`, removed: `Removed in version ${next}` });
+    const ROUND_WORDS = { n: 0, next: 0, round: true, added: 'New since it was returned', inPrev: 'when it was returned', since: 'since it was returned', from: 'since it was returned', removed: 'Removed since it was returned' };
+    const comparison = () => {
+      const versions: any[] = review.versions ?? [];
+      if (review.change) return changeWaiting(review) || review.change.kind === 'none' || hidePending ? null : { base: review.change.base, ...VERSION_WORDS(versions.length, versions.length + 1) };
+      if (review.status === 'approved' && versions.length > 1 && showPrev) return { base: versions[versions.length - 2], ...VERSION_WORDS(versions.length - 1, versions.length) };
+      if (roundNow() && !hideRound) return { base: roundBase, ...ROUND_WORDS };
+      return null;
+    };
+    /* Where a field has a column of its own, its earlier value goes in that cell. */
+    const CELL: Record<string, string> = { rate: 'rate', per: 'timeUnit', qty: 'qty', qtyUnit: 'qtyUnit', staff: 'staff', count: 'count', duration: 'duration', type: 'type', code: 'acct', indirect: 'indirect', amount: 'amount' };
+    const markLines = () => {
+      const cmpTo = now ? comparison() : null;
+      const diff = cmpTo && now ? diffVersions(cmpTo.base, now) : null;
+      const found: Record<string, any> = {};
+      diff?.categories.forEach((c: any) => c.lines.forEach((l: any) => { found[l.id] = l; }));
+      const body = document.querySelector<HTMLElement>('[data-lib-body]');
+      body?.querySelectorAll<HTMLElement>('tr[data-id], tr[data-line]').forEach((tr) => {
+        const id = tr.dataset.id ?? tr.dataset.line ?? '';
+        const host = tr.querySelector('.cbf-libss__name') ?? tr.querySelector('.cbf-lct__cell--line .stack');
+        if (!host) return;
+        const hit = found[id];
+        /* Each changed field with a column: "was …" under the value it replaced. */
+        const want: Record<string, string> = {};
+        if (hit && hit.kind !== 'added') {
+          hit.changes.forEach((c: any) => { if (CELL[c.key]) want[CELL[c.key]] = c.was; });
+          if (hit.was !== hit.now) want.amount = usd(hit.was);
+        }
+        const shown: string[] = [];
+        tr.querySelectorAll<HTMLElement>('td[data-col]').forEach((td) => {
+          const col = td.dataset.col ?? '';
+          /* Inside the cell's own value, so it takes that value's alignment and padding. */
+          const inner = td.querySelector<HTMLElement>('.cbf-libss__ro, .cbf-libss__cellbtn');
+          let old = td.querySelector<HTMLElement>('[data-cr-cellwas]');
+          /* The time unit column writes "/month": the earlier one reads the same way. */
+          const raw = inner ? want[col] ?? '' : '';
+          const was = raw && col === 'timeUnit' ? `/${raw.toLowerCase()}` : raw;
+          if (!was) { old?.remove(); td.removeAttribute('data-cr-cell'); return; }
+          shown.push(...Object.keys(CELL).filter((k) => CELL[k] === col));
+          td.setAttribute('data-cr-cell', '');
+          if (!old || old.parentElement !== inner) {
+            old?.remove();
+            old = document.createElement('span');
+            old.dataset.crCellwas = '';
+            old.className = 'cbf-lcr-cellwas typography-body-sm';
+            old.innerHTML = '<span class="visually-hidden">, was </span><s></s>';
+            inner!.appendChild(old);
+          }
+          const strike = old.querySelector('s')!;
+          if (strike.textContent !== was) strike.textContent = was;
+        });
+        /* On the name: what kind of change, and whatever has no column of its own. */
+        const said = hit ? summaryOf(hit, cmpTo!.n, cmpTo!.next, shown, cmpTo!.round ? cmpTo : null) : '';
+        /* Everything is said in the cells: name which, so the row is still flagged. */
+        /* Nothing left to say once every change sits in its own cell. */
+        const text = !hit ? '' : said || (shown.length ? '' : 'Changed');
+        let tag = host.querySelector<HTMLElement>(':scope > [data-cr-was]');
+        if (hit) tr.setAttribute('data-cr-changed', hit.kind); else tr.removeAttribute('data-cr-changed');
+        if (!text) { tag?.remove(); return; }
+        if (!tag) {
+          tag = document.createElement('span');
+          tag.dataset.crWas = '';
+          tag.className = 'cbf-lcr-was typography-body-sm';
+          host.appendChild(tag);
+        }
+        if (tag.textContent !== text) tag.textContent = text;
+        /* A new line is flagged beside its name, not in a note beneath it. */
+        if (tag.dataset.kind !== hit.kind) tag.dataset.kind = hit.kind;
+      });
+      /* A removed line stays where it was, crossed out: a row of its own in its
+         cost category, built on the shape of a row beside it. Never the budget's
+         own row: it carries no id, so nothing can open, edit or count it. */
+      const goneNow = diff ? diff.categories.flatMap((c: any) => c.lines).filter((l: any) => l.kind === 'removed') : [];
+      const wanted = new Set<string>();
+      goneNow.forEach((l: any) => {
+        const tb = [...(body?.querySelectorAll<HTMLElement>('tbody[data-group], tbody[data-cat]') ?? [])]
+          .find((x) => (categoryOf(x.dataset.group ?? x.dataset.cat ?? '')?.label ?? '') === l.category);
+        const rows = tb ? [...tb.querySelectorAll<HTMLElement>('tr[data-id], tr[data-line]')] : [];
+        const like = rows[rows.length - 1];
+        if (!tb || !like || !like.offsetParent) return;
+        wanted.add(l.id);
+        const ghosts = [...tb.querySelectorAll<HTMLElement>('tr[data-cr-ghost]')];
+        const mine = ghosts.find((g) => g.dataset.crGhost === l.id);
+        if (mine && (mine.previousElementSibling === like || mine.previousElementSibling?.hasAttribute('data-cr-ghost'))) return;
+        mine?.remove();
+        const last = [...tb.querySelectorAll<HTMLElement>('tr[data-cr-ghost]')].pop() ?? like;
+        const tr = document.createElement('tr');
+        tr.dataset.crGhost = l.id;
+        tr.className = 'cbf-lcr-ghost';
+        let named = false;
+        [...like.cells].forEach((cell) => {
+          const td = document.createElement('td');
+          td.colSpan = cell.colSpan;
+          td.className = cell.className;
+          if (cell.dataset.col) td.dataset.col = cell.dataset.col;
+          const isName = !named && (cell.dataset.col === 'name' || cell.classList.contains('cbf-lct__cell--line'));
+          if (isName) {
+            named = true;
+            td.innerHTML = `<span class="cbf-lcr-ghost__name"><s>${esc(l.label)}</s><span class="cbf-lcr-was typography-body-sm" data-kind="removed">${cmpTo!.removed}</span></span>`;
+          } else if (cell.dataset.col === 'amount') {
+            td.classList.add('cbf-lcr-ghost__num');
+            td.innerHTML = `<span class="visually-hidden">Was </span><s>${usd(l.was)}</s>`;
+          }
+          tr.appendChild(td);
+        });
+        /* The grid has no amount column to recognise: say it with the name. */
+        if (!tr.querySelector('.cbf-lcr-ghost__num')) tr.querySelector('.cbf-lcr-ghost__name s')!.textContent = `${l.label}, ${usd(l.was)}`;
+        last.after(tr);
+      });
+      body?.querySelectorAll<HTMLElement>('tr[data-cr-ghost]').forEach((g) => { if (!wanted.has(g.dataset.crGhost ?? '')) g.remove(); });
+      /* Each cost category's heading says how much of it changed: a folded
+         category hides its lines, and the reviewer still has to know to open it. */
+      const heads: [HTMLElement, string][] = [];
+      body?.querySelectorAll<HTMLElement>('tbody[data-group]').forEach((tb) => { const h = tb.querySelector<HTMLElement>('.cbf-libss__grouphead'); if (h) heads.push([h, tb.dataset.group ?? '']); });
+      body?.querySelectorAll<HTMLElement>('tbody[data-cat]').forEach((tb) => { const h = tb.querySelector<HTMLElement>('.cbf-lct__cathead-row .cluster'); if (h) heads.push([h, tb.dataset.cat ?? '']); });
+      heads.forEach(([host, key]) => {
+        const c = diff?.categories.find((x: any) => x.name === (categoryOf(key)?.label ?? key));
+        let tag = host.querySelector<HTMLElement>(':scope > [data-cr-cat]');
+        let text = '';
+        if (c && cmpTo) {
+          const k = (kind: string) => c.lines.filter((l: any) => l.kind === kind).length;
+          const parts = [k('changed') && `${k('changed')} changed`, k('added') && `${k('added')} added`, k('removed') && `${k('removed')} removed`, k('moved') && `${k('moved')} moved here`].filter(Boolean);
+          if (Math.abs(c.now - c.was) >= 0.005) parts.push(`was ${usd(c.was)}`);
+          text = parts.join(', ');
+        }
+        if (!text) { tag?.remove(); return; }
+        if (!tag) {
+          tag = document.createElement('span');
+          tag.dataset.crCat = '';
+          tag.className = 'cbf-lcr-cat typography-body-sm';
+          /* After the category's name and line count, and after a count of marks if there is one. */
+          const anchor = host.querySelector<HTMLElement>(':scope > [data-issue-count]') ?? host.querySelector<HTMLElement>(':scope > .cbf-libss__count, :scope > [data-cat-count]');
+          if (anchor) anchor.after(tag); else host.appendChild(tag);
+        }
+        if (tag.textContent !== text) tag.textContent = text;
+      });
+      /* Sums changed too: each cost category's subtotal, and in the budget
+         summary the total, direct costs, indirect and its rate, and the contract
+         value. Each says what it was, beside the figure, where it is read. */
+      const sumWas = (el: Element | null | undefined, was: string, inside = false) => {
+        if (!el) return;
+        const next = el.nextElementSibling as HTMLElement | null;
+        const old = inside ? el.querySelector<HTMLElement>(':scope > [data-cr-sumwas]') : next?.matches('[data-cr-sumwas]') ? next : null;
+        if (!was) { old?.remove(); el.removeAttribute('data-cr-sum'); return; }
+        el.setAttribute('data-cr-sum', '');
+        const html = `<span class="visually-hidden">, was </span><s>${esc(was)}</s>`;
+        if (old) { if (old.innerHTML !== html) old.innerHTML = html; return; }
+        const tag = document.createElement('span');
+        tag.dataset.crSumwas = '';
+        tag.className = `cbf-lcr-sumwas typography-body-sm${inside ? ' cbf-lcr-sumwas--block' : ''}`;
+        tag.innerHTML = html;
+        if (inside) el.appendChild(tag); else el.after(tag);
+      };
+      const moneyWas = (was: number | null | undefined, nowV: number | null | undefined) =>
+        diff && typeof was === 'number' && typeof nowV === 'number' && Math.abs(was - nowV) >= 0.005 ? usd(was) : '';
+      body?.querySelectorAll<HTMLElement>('tbody[data-group], tbody[data-cat]').forEach((tb) => {
+        const c = diff?.categories.find((x: any) => x.name === (categoryOf(tb.dataset.group ?? tb.dataset.cat ?? '')?.label ?? ''));
+        const was = c ? moneyWas(c.was, c.now) : '';
+        /* "Sum $32,030" is a label and a bare figure: the earlier one follows on the same line. */
+        const sumCell = [...tb.querySelectorAll<HTMLElement>('.cbf-libss__calclabel')].find((x) => x.textContent?.trim() === 'Sum')?.closest('td');
+        /* The earlier sum goes UNDER the sum, inside its tinted cell, the way a
+           changed line's earlier value sits under the new one. */
+        const stray = sumCell?.previousElementSibling as HTMLElement | null;
+        stray?.querySelector(':scope > [data-cr-sumwas]')?.remove();
+        stray?.removeAttribute('data-cr-sumbefore');
+        if (sumCell) {
+          const old = sumCell.querySelector<HTMLElement>(':scope > [data-cr-sumwas]');
+          if (!was) { old?.remove(); sumCell.removeAttribute('data-cr-sum'); }
+          else {
+            sumCell.setAttribute('data-cr-sum', '');
+            const html = `<span class="visually-hidden">Sum was </span><s>${esc(was)}</s>`;
+            if (old) { if (old.innerHTML !== html) old.innerHTML = html; }
+            else { const tag = document.createElement('span'); tag.dataset.crSumwas = ''; tag.className = 'cbf-lcr-sumwas cbf-lcr-sumwas--block typography-body-sm'; tag.innerHTML = html; sumCell.appendChild(tag); }
+          }
+        }
+        sumWas(tb.querySelector('.cbf-libss__groupsum'), was);
+        tb.querySelectorAll('[data-cat-total]').forEach((el) => sumWas(el, was, true));
+      });
+      const directWas = diff ? diff.categories.reduce((a: number, c: any) => a + c.was, 0) : null;
+      const directNow = diff ? diff.categories.reduce((a: number, c: any) => a + c.now, 0) : null;
+      const setWas = (label: string) => diff?.settings.find((x: any) => x.label === label)?.was ?? '';
+      const page = document;
+      page.querySelectorAll('[data-ledger="direct"], [data-total="direct"]').forEach((el) => sumWas(el, moneyWas(directWas, directNow), true));
+      page.querySelectorAll('[data-ledger="indirect"], [data-total="indirect"]').forEach((el) => sumWas(el, moneyWas(diff?.indirect.was, diff?.indirect.now), true));
+      page.querySelectorAll('[data-ledger="indirect-rate"]').forEach((el) => sumWas(el, setWas('Indirect rate')));
+      page.querySelectorAll('[data-total="total"]').forEach((el) => sumWas(el, moneyWas(diff?.total.was, diff?.total.now), true));
+      /* The headline total and the contract value it is checked against. */
+      const stat = document.querySelector<HTMLElement>('[data-stat-total]');
+      if (stat) {
+        const lines = [
+          moneyWas(diff?.total.was, diff?.total.now) && cmpTo ? `Total was ${usd(diff!.total.was)} ${cmpTo.inPrev}` : '',
+          setWas('Contract value') ? `Contract value was ${setWas('Contract value')}` : '',
+        ].filter(Boolean);
+        let tag = stat.querySelector<HTMLElement>(':scope > [data-cr-railwas]');
+        if (!lines.length) tag?.remove();
+        else {
+          if (!tag) { tag = document.createElement('p'); tag.dataset.crRailwas = ''; tag.className = 'cbf-lcr-railwas typography-body-sm'; stat.appendChild(tag); }
+          const html = lines.map((t) => `<span>${esc(t)}</span>`).join('');
+          if (tag.innerHTML !== html) tag.innerHTML = html;
+        }
+      }
+      /* Lines the earlier version had and this one dropped have no row to mark:
+         they are named above the budget, with what else the lines cannot show. */
+      let strip = document.querySelector<HTMLElement>('[data-cr-removed]');
+      const gone = diff ? diff.categories.flatMap((c: any) => c.lines).filter((l: any) => l.kind === 'removed') : [];
+      const notes: string[] = [];
+      if (diff && cmpTo) {
+        const unplaced = gone.filter((l: any) => !wanted.has(l.id));
+        if (unplaced.length) notes.push(`Removed ${cmpTo.since}: ${unplaced.map((l: any) => `${l.label} (${usd(l.was)}, ${l.category})`).join('; ')}.`);
+        /* Settings with no figure in the budget summary to sit beside. */
+        diff.settings.filter((x: any) => !['Contract value', 'Indirect rate'].includes(x.label)).forEach((x: any) => notes.push(`${x.label} was ${x.was}, now ${x.now}.`));
+      }
+      if (!notes.length) strip?.remove();
+      else if (body) {
+        if (!strip) {
+          strip = document.createElement('div');
+          strip.dataset.crRemoved = '';
+          strip.className = 'cbf-lcr-strip stack';
+          /* Directly above the lines, under the status card: beside the budget it describes. */
+          const card = document.querySelector('[data-review-panel]');
+          const after = card?.closest('[data-libss-review]') ?? card;
+          if (after) after.after(strip); else body.before(strip);
+        }
+        const html = `<p class="typography-label-md">Changed ${cmpTo!.from}, in a folded category</p>${notes.map((t) => `<p class="typography-body-sm">${esc(t)}</p>`).join('')}`;
+        if (strip.innerHTML !== html) strip.innerHTML = html;
+      }
+      /* The two buttons beside the budget's heading: Versions wherever there is
+         more than the first draft to read, the comparison wherever there is an
+         earlier version to hold this one against. */
+      const stored = (review.versions ?? []).length;
+      const idleNow = review.status === 'approved' && !review.change;
+      const changingNow = !!review.change && !!review.change.begun && review.change.kind !== 'none';
+      const want = (sel: string, on: boolean) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => { if (el.hidden === on) el.hidden = !on; });
+      want('[data-cr-view]', idleNow || (!!review.change && stored > 0));
+      want('[data-cr-cmp-toggle]', changingNow || (idleNow && stored > 1) || roundNow());
+      const toggle = document.querySelector<HTMLElement>('[data-cr-cmp-toggle]');
+      const n = (review.versions ?? []).length;
+      if (toggle) {
+        const round = roundNow();
+        const on = review.change ? !hidePending : round ? !hideRound : showPrev;
+        const from = review.change ? Math.max(1, n) : Math.max(1, n - 1);
+        /* Only when it differs: writing the same words again is still a change to
+           the page, and this pass runs whenever the page changes. */
+        const label = toggle.querySelector('.esa-button__label');
+        const words = `${on ? 'Hide' : 'Show'} changes ${round ? 'since it was returned' : `from version ${from}`}`;
+        if (label && label.textContent !== words) label.textContent = words;
+        toggle.querySelector('button')?.setAttribute('aria-pressed', String(on));
+      }
+    };
+    let marking = 0;
+    const queueMarks = () => { if (marking) return; marking = requestAnimationFrame(() => { marking = 0; markLines(); }); };
+    const libBody = document.querySelector('[data-lib-body]');
+    if (libBody) new MutationObserver(queueMarks).observe(libBody, { childList: true, subtree: true });
+    document.addEventListener('cbf-lib:review', queueMarks);
+    document.addEventListener('cbf-role:change', queueMarks);
+
+    /* ── A version's documents ───────────────────────────────────────────────
+       The contracting officer has no CBFish account: what they read is the
+       workbook (docs/lib-workbook-requirements.md). It is generated from the
+       version, never typed (WB-2): a header (WB-7), a summary by cost category
+       (WB-8), the line items (WB-9), the indirect rate periods and the
+       subcontracts. One version as it stands, with no comparison. */
+    const byCategory = (v: any) => {
+      const order: string[] = [];
+      const sums: Record<string, number> = {};
+      Object.values(v.lines as Record<string, any>).forEach((l) => {
+        if (!(l.category in sums)) { order.push(l.category); sums[l.category] = 0; }
+        sums[l.category] += l.amount;
+      });
+      return { order, sums };
+    };
+    const headerRows = (v: any, pending: boolean): [string, string][] => [
+      ['Contractor', contract.sponsor],
+      ['Project', `${contract.project} ${contract.projectTitle}`],
+      ['Contract', contract.number],
+      ['Performance period', `${contract.periodStart} to ${contract.periodEnd}`],
+      ['Budget version', `Version ${v.n}`],
+      [pending ? 'Status' : 'In force from', pending ? 'Approved by the COR, waiting for the contracting officer' : v.on],
+      ...(v.reason ? [['Reason for the change', `${changeKind(v.kind).label}. ${v.reason}`] as [string, string]] : []),
+    ];
+    /* The file is the version as it stands: no earlier amounts and no change
+       column. What changed between versions is the Versions list's to show. */
+    const workbookOf = (v: any, _prev: any | null, pending = false) => {
+      const today = new Date();
+      return makeWorkbook(exportSheets(v, {
+        contractor: contract.sponsor, project: contract.project, projectTitle: contract.projectTitle, contractNumber: contract.number,
+        periodStart: contract.periodStart, periodEnd: contract.periodEnd,
+        prepared: `${String(today.getMonth() + 1).padStart(2, '0')}/${String(today.getDate()).padStart(2, '0')}/${today.getFullYear()}`,
+        status: pending ? ['Status', 'Approved by the COR, waiting for the contracting officer'] : ['In force from', v.on],
+      }));
+    };
+    /** A plain copy of a version to print or save as a PDF, in a frame of its own. */
+    const printVersion = (v: any, pending = false) => {
+      const e = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const cur = byCategory(v);
+      const body = cur.order.map((c) => `<tr><th colspan="2" class="cat">${e(c)}</th></tr>${Object.values(v.lines as Record<string, any>).filter((l) => l.category === c).map((l) => `<tr><td>${e(l.label)}</td><td class="n">${usd(l.amount)}</td></tr>`).join('')}<tr><td class="sub">${e(c)} subtotal</td><td class="n sub">${usd(cur.sums[c])}</td></tr>`).join('');
+      const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(contract.number)} line item budget, version ${v.n}</title><style>body{font:11pt Arial,sans-serif;margin:24pt;color:#111}h1{font-size:16pt;margin:0 0 8pt}dl{display:grid;grid-template-columns:max-content 1fr;gap:2pt 12pt;margin:0 0 16pt}dt{color:#555}dd{margin:0}table{width:100%;border-collapse:collapse}td,th{padding:3pt 0;text-align:left;border-bottom:.5pt solid #ccc}.n{text-align:right;font-variant-numeric:tabular-nums}.cat{padding-top:10pt;font-weight:bold}.sub{font-weight:bold}.tot td{font-weight:bold;border-top:1pt solid #111;font-size:12pt}</style></head><body><h1>Line item budget</h1><dl>${headerRows(v, pending).map(([k, t]) => `<dt>${e(k)}</dt><dd>${e(t)}</dd>`).join('')}</dl><table>${body}<tr class="tot"><td>Budget total</td><td class="n">${usd(v.total)}</td></tr></table></body></html>`;
+      const frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText = 'position:fixed;inset:auto 0 0 auto;inline-size:0;block-size:0;border:0;';
+      frame.srcdoc = doc;
+      frame.addEventListener('load', () => {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+        setTimeout(() => frame.remove(), 60_000);
+      });
+      document.body.appendChild(frame);
+    };
+    const fileName = (v: any) => `${contract.number}-line-item-budget-v${v.n}.xlsx`;
+    /** The budget on screen as a version: the one in force, or the one waiting to be. */
+    const onScreen = () => {
+      const versions: any[] = review.versions ?? [];
+      const pending = review.status !== 'approved' || !!review.change;
+      if (!pending && versions.length) return { v: versions[versions.length - 1], prev: versions[versions.length - 2] ?? null, pending: false };
+      if (!now) return null;
+      const c = review.change;
+      return { v: { n: versions.length + 1, on: '', kind: c?.kind, reason: c?.reason, ...now }, prev: c ? versions[versions.length - 1] ?? null : null, pending: true };
+    };
+
+    /* ── Reading a version (CCR-13) ──────────────────────────────────────── */
+    const vdlg = document.querySelector<any>('[data-cr-version]');
+    const tabTpl = document.querySelector<HTMLTemplateElement>('[data-cr-tab-tpl]');
+    /** Every version there is to read: those that were in force, and the one in the making. */
+    const allVersions = (): any[] => {
+      const stored: any[] = review.versions ?? [];
+      const c = review.change;
+      if (!c || changeWaiting(review) || !now) return stored;
+      return [...stored, { n: stored.length + 1, on: '', pending: true, kind: c.kind, reason: c.reason, ...now }];
+    };
+    const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const delta = (was: number, nowV: number) => (Math.abs(nowV - was) < 0.005 ? '' : signed(nowV - was));
+    /** The comparison of two versions, older first, as markup. */
+    const comparisonHtml = (from: any, to: any) => {
+      const d = diffVersions(from, to);
+      const n = d.counts;
+      const plural = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+      const tally = [n.changed && `${n.changed} changed`, n.added && `${n.added} added`, n.removed && `${n.removed} removed`, n.moved && `${n.moved} moved`].filter(Boolean).join(', ');
+      const head = `<p class="cbf-lcr__text typography-body-md">Budget total ${usd(d.total.was)} in version ${from.n}, ${usd(d.total.now)} in version ${to.n}${delta(d.total.was, d.total.now) ? ` (${delta(d.total.was, d.total.now)})` : ''}. ${tally ? `${tally}, ` : 'No line item differs, '}${plural(n.same, 'line item')} unchanged.</p>`;
+      const settings = d.settings.length ? `<div class="stack" data-gap="2xs"><h5 class="typography-label-md">Budget settings</h5><table class="cbf-lcr__vtable"><thead><tr><th scope="col">Setting</th><th scope="col">Version ${from.n}</th><th scope="col">Version ${to.n}</th></tr></thead><tbody>${d.settings.map((x: any) => `<tr><td>${esc(x.label)}</td><td>${esc(x.was)}</td><td>${esc(x.now)}</td></tr>`).join('')}</tbody></table></div>` : '';
+      const KIND: Record<string, string> = { added: 'Added', removed: 'Removed', moved: 'Moved', changed: 'Changed' };
+      const what = (l: any) => {
+        const rows: string[] = [];
+        if (l.kind === 'added') rows.push(`Not in version ${from.n}.`);
+        if (l.kind === 'removed') rows.push(`Not in version ${to.n}.`);
+        if (l.kind === 'moved') rows.push(`Cost category: ${esc(l.from)} → ${esc(l.category)}`);
+        l.changes.forEach((c: any) => rows.push(`${esc(c.label)}: ${esc(c.was)} → ${esc(c.now)}`));
+        if (l.follows) rows.push('Nothing on this line changed. Its amount follows another line or a setting.');
+        return rows.map((r) => `<div>${r}</div>`).join('');
+      };
+      const cats = d.categories.filter((c: any) => c.lines.length || delta(c.was, c.now)).map((c: any) => `
+        <div class="stack" data-gap="2xs">
+          <h5 class="typography-label-md">${esc(c.name)}: ${usd(c.was)} → ${usd(c.now)}${delta(c.was, c.now) ? ` (${delta(c.was, c.now)})` : ', no change'}</h5>
+          ${c.lines.length ? `<table class="cbf-lcr__vtable cbf-lcr__cmp">
+            <thead><tr><th scope="col">Line item</th><th scope="col">What changed</th><th scope="col" class="cbf-lcr__num">Version ${from.n}</th><th scope="col" class="cbf-lcr__num">Version ${to.n}</th><th scope="col" class="cbf-lcr__num">Change</th></tr></thead>
+            <tbody>${c.lines.map((l: any) => `<tr data-kind="${l.kind}">
+              <td><span class="cbf-lcr__kind">${KIND[l.kind]}</span> ${l.kind === 'removed' ? `<del>${esc(l.label)}</del>` : esc(l.label)}</td>
+              <td class="cbf-lcr__what">${what(l)}</td>
+              <td class="cbf-lcr__num">${l.was === null ? '' : usd(l.was)}</td>
+              <td class="cbf-lcr__num">${l.now === null ? '' : usd(l.now)}</td>
+              <td class="cbf-lcr__num">${delta(l.was ?? 0, l.now ?? 0)}</td>
+            </tr>`).join('')}</tbody>
+          </table>` : ''}
+          ${c.same ? `<p class="cbf-lcr__muted typography-body-sm">${plural(c.same, 'line item')} unchanged.</p>` : ''}
+        </div>`).join('');
+      const ind = typeof d.indirect.was === 'number' && typeof d.indirect.now === 'number'
+        ? `<p class="cbf-lcr__text typography-body-md">Indirect costs: ${usd(d.indirect.was)} → ${usd(d.indirect.now)}${delta(d.indirect.was, d.indirect.now) ? ` (${delta(d.indirect.was, d.indirect.now)})` : ', no change'}.</p>` : '';
+      return head + settings + cats + ind;
+    };
+    let cmp: number | null = null;
+    function openVersion(n: number, withN?: number | null) {
+      const versions: any[] = allVersions();
+      const v = versions.find((x) => x.n === n) ?? versions[versions.length - 1];
+      if (!v || !vdlg) return;
+      const last = versions[versions.length - 1].n;
+      const inForceN = (review.versions ?? []).length;
+      const button = (x: any, pressed: boolean, attr: string) => {
+        const b = (tabTpl!.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+        b.dataset.n = String(x.n);
+        b.setAttribute(attr, '');
+        setText(b.querySelector('.esa-button__label'), `Version ${x.n}`);
+        b.querySelector('button')?.setAttribute('aria-pressed', String(pressed));
+        return b;
+      };
+      const cell = (text: string, cls = '') => { const td = document.createElement('td'); td.className = cls; td.textContent = text; return td; };
+
+      /* Every version: when, how much, what it changed and why. */
+      const rows = vdlg.querySelector('[data-cr-version-rows]') as HTMLElement;
+      rows.replaceChildren(...versions.map((x, i) => {
+        const tr = document.createElement('tr');
+        const first = document.createElement('td');
+        if (tabTpl) first.appendChild(button(x, x.n === v.n, 'data-cr-pick'));
+        const prev = versions[i - 1];
+        tr.append(
+          first,
+          cell(x.pending ? 'Not in force yet' : x.n === inForceN ? `${x.on}, in force now` : x.on),
+          cell(usd(x.total), 'cbf-lcr__num'),
+          cell(!prev ? '' : Math.abs(x.total - prev.total) < 0.005 ? 'No change' : signed(x.total - prev.total), 'cbf-lcr__num'),
+          cell(x.reason ? `${changeKind(x.kind).label}. ${x.reason}` : i === 0 ? 'First approved budget' : ''),
+        );
+        return tr;
+      }));
+
+      /* The one that is open, and the one it is compared with. */
+      cmp = withN !== undefined ? withN : v.n > 1 ? v.n - 1 : null;
+      const other = versions.find((x) => x.n === cmp) ?? null;
+      setText(vdlg.querySelector('[data-cr-version-title]'), `Version ${v.n}`);
+      setText(vdlg.querySelector('[data-cr-version-what]'), v.pending
+        ? `Not in force yet: ${statusBadge(review).value.toLowerCase()}. Total ${usd(v.total)}.`
+        : v.n === last
+        ? `In force since ${v.on}. Total ${usd(v.total)}.`
+        : `In force from ${v.on} until version ${v.n + 1} replaced it. Total ${usd(v.total)}. It can’t be changed.`);
+      const tabs = vdlg.querySelector('[data-cr-version-tabs]') as HTMLElement;
+      tabs.replaceChildren();
+      if (tabTpl) versions.filter((x) => x.n !== v.n).forEach((x) => tabs.appendChild(button(x, x.n === cmp, 'data-cr-cmp')));
+      show(vdlg.querySelector('[data-cr-version-cmp]'), versions.length > 1);
+      show(vdlg.querySelector('[data-cr-version-diffwrap]'), !!other);
+      if (other) {
+        /* Always read from the older to the newer, whichever is open. */
+        const [from, to] = other.n < v.n ? [other, v] : [v, other];
+        setText(vdlg.querySelector('[data-cr-version-difftitle]'), `What changed from version ${from.n} to version ${to.n}`);
+        (vdlg.querySelector('[data-cr-version-diff]') as HTMLElement).innerHTML = comparisonHtml(from, to);
+      }
+      /* The lines, under their category. */
+      const ul = vdlg.querySelector('[data-cr-version-lines]') as HTMLElement;
+      ul.replaceChildren();
+      let category = '';
+      Object.values(v.lines as Record<string, any>).forEach((l) => {
+        if (l.category !== category) {
+          category = l.category;
+          const head = document.createElement('li');
+          head.className = 'cbf-lcr__cat typography-label-md';
+          head.textContent = category;
+          ul.appendChild(head);
+        }
+        const li = document.createElement('li');
+        li.className = 'cbf-lcr__line typography-body-sm';
+        const name = document.createElement('span'); name.textContent = l.label;
+        const amount = document.createElement('span'); amount.className = 'cbf-lcr__amount'; amount.textContent = usd(l.amount);
+        li.append(name, amount);
+        ul.appendChild(li);
+      });
+      vdlg.dataset.n = String(v.n);
+      if (!vdlg.open) vdlg.show();
+    }
+    vdlg?.addEventListener('click', (e: Event) => {
+      const t = e.target as HTMLElement;
+      const pick = t.closest('[data-cr-pick]') as HTMLElement | null;
+      const other = t.closest('[data-cr-cmp]') as HTMLElement | null;
+      const open = Number(vdlg.dataset.n);
+      const doc = (t.closest('[data-cr-doc]') as HTMLElement | null)?.dataset.crDoc;
+      if (doc) {
+        const versions: any[] = allVersions();
+        const v = versions.find((x) => x.n === open);
+        if (!v) return;
+        if (doc === 'print') printVersion(v, !!v.pending);
+        else { saveBlob(workbookOf(v, versions.find((x) => x.n === v.n - 1) ?? null, !!v.pending), fileName(v)); toast(`Downloaded ${fileName(v)}.`, 'success'); }
+        return;
+      }
+      if (pick) { vdlg.dataset.n = pick.dataset.n; openVersion(Number(pick.dataset.n)); }
+      else if (other) openVersion(open, Number(other.dataset.n) === cmp ? null : Number(other.dataset.n));
+    });
+
+    applyValue();
+    render();
+  }
+</script>
+
+<style>
+  .cbf-lcr[hidden] { display: none; }
+  .cbf-lcr [hidden] { display: none !important; }
+  :global(html:not([data-cbf-role='cor'])) .cbf-lcr [data-cr-role='cor'] { display: none !important; }
+  .cbf-lcr h2, .cbf-lcr h3 { margin: 0; }
+  .cbf-lcr__text { margin: 0; max-inline-size: 90ch; }
+  .cbf-lcr__muted { margin: 0; color: var(--color-content-default-secondary); }
+  /* The COR's words, quoted like the return memo. */
+  .cbf-lcr__reason { margin: 0; padding-inline-start: var(--spacing-400); border-inline-start: 2px solid var(--color-border-default-strong); }
+  .cbf-lcr__reason p { margin: 0; max-inline-size: 76ch; }
+  .cbf-lcr__rows { margin: 0; padding: 0; list-style: none; }
+  :global(.cbf-lcr__actions) { justify-content: flex-end; }
+  /* The version dialog's rows are built by script, so they are styled globally. */
+  /* bcn-lego-checked: a note on a row the browser repaints, added by script
+     beside the row's own marks, so it cannot be the server-rendered esa-pill or
+     esa-badge; quiet sunken chip in tokens, as the spreadsheet's type chip is. */
+/* A changed sum: tinted, with what it was struck through beside or beneath it. */
+  :global([data-cr-sum]:not(td)) {
+    background: var(--cbf-lcr-changed);
+    border-radius: var(--border-radius-sm, 4px);
+    padding-inline: var(--spacing-100);
+  }
+  :global(td[data-cr-sum]) { background: var(--cbf-lcr-changed) !important; white-space: nowrap; }
+  :global(.cbf-lcr-sumwas) {
+    margin-inline-start: var(--spacing-200);
+    color: var(--color-content-default-secondary);
+    font-weight: var(--typography-font-weight-regular);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.cbf-lcr-sumwas--block) { display: block; margin-inline-start: 0; text-align: end; }
+  /* Under the sum, inside its cell: beside it, it ran out past the cell's edge. */
+  :global(.cbf-lcr-railwas) {
+    display: grid;
+    inline-size: fit-content;
+    margin: var(--spacing-200) 0 0;
+    padding: var(--spacing-100) var(--spacing-200);
+    border-radius: var(--border-radius-sm, 4px);
+    background: var(--cbf-lcr-changed);
+    color: var(--color-content-default-secondary);
+  }
+  /* The subtle status tokens are near white here and vanish on a locked row:
+     the marks mix their own from the full status colours. */
+  :global(:root) {
+    /* Ramp steps, not mixes: 3 for the row, 4 for the cell pointed at. */
+    --cbf-lcr-changed: var(--color-amber-3);
+    --cbf-lcr-added: var(--color-green-3);
+    --cbf-lcr-removed: var(--color-red-3);
+  }
+  /* A changed cell: tinted, with the value it replaced struck through beneath. */
+  :global(td[data-cr-cell]) { background: var(--cbf-lcr-changed) !important; }
+  :global(.cbf-lcr-cellwas) {
+    flex: 0 0 100%;
+    color: var(--color-content-default-secondary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.cbf-libss__cell--num .cbf-lcr-cellwas) { text-align: end; }
+  :global(.cbf-lcr-strip) {
+    gap: var(--spacing-100);
+    padding: var(--spacing-300) var(--spacing-400);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--border-radius-md, 8px);
+    background: var(--color-background-elevation-sunken);
+  }
+  :global(.cbf-lcr-strip p) { margin: 0; }
+  /* Under the line's name, on a row of its own: beside it, a long note squeezed
+     the name into a column one letter wide. */
+  :global(.cbf-libss__name:has(> [data-cr-was])) { flex-wrap: wrap; }
+  :global(.cbf-lcr-was) {
+    display: block;
+    flex: 1 0 100%;
+    color: var(--color-content-default-secondary);
+  }
+  :global(.cbf-libss__name > .cbf-lcr-was) { padding-inline: var(--spacing-200); }
+  /* New and removed are said in a badge beside the name. */
+  :global(.cbf-lcr-was[data-kind='added']),
+  :global(.cbf-lcr-was[data-kind='removed']) {
+    flex: 0 0 auto;
+    display: inline-block;
+    margin-inline-start: var(--spacing-200);
+    padding: 0 var(--spacing-200);
+    border-radius: var(--border-radius-sm, 4px);
+    font-weight: var(--typography-font-weight-semibold);
+    white-space: nowrap;
+  }
+  :global(.cbf-lcr-was[data-kind='added']) { order: -1; margin-inline: var(--spacing-200) 0; background: var(--color-background-success); color: var(--color-content-on-success, white); }
+  :global(.cbf-lcr-was[data-kind='removed']) { background: var(--color-background-danger); color: var(--color-content-on-danger, white); }
+  :global(.cbf-libss__name:has(> [data-kind='added'])) { flex-wrap: nowrap; }
+  /* Under the pointer a tinted cell goes one step deeper in its own color:
+     more of the hue, never grey. An editable cell adds the same hue again. */
+  :global(td[data-cr-cell]) { --cbf-libss-over: var(--color-amber-4); }
+  @media (hover: hover) and (pointer: fine) {
+    :global(tr:hover > td[data-cr-cell]) { background: var(--color-amber-3) !important; }
+  }
+  :global(tr.cbf-lcr-ghost > td) {
+    padding: var(--spacing-200);
+    border-block-end: 1px solid var(--color-border-default);
+    color: var(--color-content-default-secondary);
+  }
+  :global(.cbf-lcr-ghost__name) { display: flex; align-items: center; padding-inline: var(--spacing-200); }
+  :global(.cbf-lcr-ghost__num) { text-align: end; white-space: nowrap; }
+  :global(.cbf-lcr-cat) {
+    padding: 0 var(--spacing-200);
+    border-radius: var(--border-radius-sm, 4px);
+    background: var(--color-background-elevation-sunken);
+    color: var(--color-content-default-secondary);
+    font-weight: var(--typography-font-weight-regular);
+    white-space: nowrap;
+  }
+  /* bcn-lego-checked: the catalog has no esa- table lego (checked
+     node_modules/@esa/ecology/src/components: none); a short ledger read across
+     its columns is a semantic table, as cbf-lib-code-summary's is. */
+  :global([data-cr-version] .cbf-lcr__vtable) { inline-size: 100%; border-collapse: collapse; }
+  :global([data-cr-version] .cbf-lcr__vtable th),
+  :global([data-cr-version] .cbf-lcr__vtable td) { padding: var(--spacing-200) var(--spacing-300); text-align: start; vertical-align: top; border-block-end: 1px solid var(--color-border-default); }
+  :global([data-cr-version] .cbf-lcr__vtable th) { font-weight: var(--typography-font-weight-semibold); color: var(--color-content-default-secondary); white-space: nowrap; }
+  :global([data-cr-version] .cbf-lcr__vtable .cbf-lcr__num) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  :global([data-cr-version] h5) { margin: 0; }
+  :global([data-cr-version] .cbf-lcr__cmp td:first-child) { inline-size: 28%; }
+  :global([data-cr-version] .cbf-lcr__what) { color: var(--color-content-default-secondary); }
+  :global([data-cr-version] .cbf-lcr__kind) { font-weight: var(--typography-font-weight-semibold); margin-inline-end: var(--spacing-100); }
+  :global([data-cr-version] tr[data-kind='removed'] td) { color: var(--color-content-default-secondary); }
+  :global([data-cr-version] h3), :global([data-cr-version] h4) { margin: 0; }
+  :global([data-cr-version] .cbf-lcr__rows) { margin: 0; padding: 0; list-style: none; }
+  :global([data-cr-version] .cbf-lcr__cat) { margin-block-start: var(--spacing-300); color: var(--color-content-default); }
+  :global([data-cr-version] .cbf-lcr__line) { display: flex; justify-content: space-between; gap: var(--spacing-400); color: var(--color-content-default-secondary); }
+  :global([data-cr-version] .cbf-lcr__amount) { font-variant-numeric: tabular-nums; color: var(--color-content-default); }
+  :global([data-cr-version] [aria-pressed='true']) { font-weight: var(--typography-font-weight-semibold); }
+</style>

@@ -19,9 +19,10 @@
  *          and simultaneously carry a change the COR called mandatory.
  * VENDOR   nothing at all while the review is still 'in-review' — an unfinished
  *          review read as a work list is worse than no review — and once it is
- *          returned, the same marks as a working checklist, each with "Mark
- *          addressed". Working the list down is what clears the resubmit gate in
- *          the reconciliation rail.
+ *          returned, the same marks as a working list. A mark is addressed when
+ *          the vendor changes its line, replies, or attaches a document: it is
+ *          worked out, never ticked (decision 56). Working the list down is what
+ *          clears the resubmit gate in the reconciliation rail.
  *
  * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
  * LISTEN   'cbf-lib:review'   detail: { review, counts }
@@ -44,9 +45,10 @@
  * row templates and the rail's pass/fail glyphs.
  *
  * bcn-lego-checked: every element here is a lego — panel = esa-card, status and
- * severity = esa-badge, counts = esa-stat, decisions and jumps = esa-button, the
- * return memo = esa-textarea, "Mark addressed" = esa-checkbox, the approved and
- * under-review states = esa-alert-box, the no-marks state = esa-empty-state. I
+ * severity = esa-badge, decisions and jumps = esa-button, the
+ * return memo and a reply = esa-textarea, a reply's document = esa-file-upload,
+ * the history = esa-collapsible, the sign-off record = esa-dialog with
+ * esa-text-field and esa-date-picker, the no-marks state = esa-empty-state. I
  * walked the catalog (ls node_modules/@esa/ecology/src/components/): there is no
  * review/comment/annotation/approval lego of any kind — esa-danger-zone is the
  * nearest destructive-action panel and is not a review surface. What this file
@@ -55,11 +57,11 @@
  */
 import EsaCard from '@esa/ecology/esa-card.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
-import EsaStat from '@esa/ecology/esa-stat.astro';
-import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
 import EsaEmptyState from '@esa/ecology/esa-empty-state.astro';
-import { costLines, categoryOf, contract } from '../../data/lib-entry.mjs';
+import EsaCollapsible from '@esa/ecology/esa-collapsible.astro';
+import { costLines, categoryOf } from '../../data/lib-entry.mjs';
 import {
   SEVERITIES,
   severityMeta,
@@ -68,15 +70,22 @@ import {
   seedReview,
   reviewCounts,
   statusText,
-  statusBadge,
   isAddressed,
+  cycleOf,
 } from '../../data/lib-review.mjs';
 
 // SSR renders the seeded review; the script re-renders from sessionStorage on
 // mount if the tab already carries a review in flight.
 const review = seedReview();
-const counts = reviewCounts(review);
-const badge = statusBadge(review);
+
+interface Props {
+  /** How the COR marks a line on this page. /lib-entry's rows carry a flag
+      button; /lib-entry-spreadsheet marks a line on its page. */
+  howto?: string;
+}
+const {
+  howto = 'Use the flag button at the end of a row to mark a line, with a reason and what has to change.',
+} = Astro.props;
 
 const lineOf = (id: string) => costLines.find((l: any) => l.id === id);
 const lineLabel = (id: string) => lineOf(id)?.label ?? id;
@@ -94,55 +103,47 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
       {/* ── Who this is, where it stands ─────────────────────────────────── */}
       <header class="cbf-lrp__head repel" data-gap="md">
         <div class="stack" data-gap="2xs">
-          <div class="cluster" data-gap="xs">
-            <h2 id="cbf-lrp-title" class="typography-heading-md" data-rp-title>
-              BPA review of this budget
-            </h2>
-            <span data-rp-badge>
-              <EsaBadge value={badge.value} variant={badge.variant} size="sm" />
-            </span>
-          </div>
+          {/* No status badge here: the page names the budget's status once, by its
+              heading (cbf-lib-status-badge), and the line below says what happened. */}
+          <h2 id="cbf-lrp-title" class="typography-heading-md" data-rp-title>
+            BPA review of this budget
+          </h2>
           <p class="cbf-lrp__status typography-body-md" data-rp-status>{statusText(review, 'vendor')}</p>
-          <p class="cbf-lrp__meta typography-body-sm">
-            Cycle {reviewMeta.cycle} · submitted {reviewMeta.submittedOn} by {reviewMeta.vendorContact} ·
-            reviewer {reviewMeta.reviewer}, {reviewMeta.reviewerRole}
-          </p>
+          {/* A change request the COR opened and the vendor has not started
+              (CCR-31): the COR's reason, and what starting does. The approved
+              budget stays on the page under this card, still in force. */}
+          <div class="stack" data-gap="xs" data-rp-change-start hidden>
+            <blockquote class="cbf-lrp__reason">
+              <p class="typography-body-md" data-rp-change-reason></p>
+            </blockquote>
+            <p class="cbf-lrp__status typography-body-md" data-rp-change-how></p>
+          </div>
+          {/* Beyond the first release (docs/lib-mvp-scope.md: the cycle count is
+              deferred). The line above already says who did what, and when. */}
+          <div class="cluster" data-gap="xs">
+            <CbfMvpPlus>
+              <p class="cbf-lrp__meta typography-body-sm">
+                Cycle <span data-rp-cycle>{cycleOf(review)}</span> · submitted by {reviewMeta.vendorContact}
+              </p>
+            </CbfMvpPlus>
+          </div>
         </div>
 
-        <div class="cbf-lrp__counts cluster" data-gap="lg">
-          <div class="cbf-lrp__num">
-            <EsaStat value={String(counts.required)} label="Changes required" sub="must be fixed" />
-          </div>
-          <div class="cbf-lrp__num">
-            <EsaStat value={String(counts.questions)} label="Questions" sub="must be answered" />
-          </div>
-          <div class="cbf-lrp__num">
-            <EsaStat value={`${counts.addressed}/${counts.total}`} label="Addressed" sub="by the vendor" />
-          </div>
+        {/* The approved budget is a document people keep: print it or save it as a PDF. */}
+        <div class="cluster" data-gap="sm">
+          {/* Answered by cbf-lib-change-request, which owns versions and change requests. */}
+          {/* Printing lives with the versions, so any version can be printed. */}
+          {/* On a later version: mark, on the lines, what changed from the one before. */}
+          {/* The contracting officer's workbook, of the budget on screen. */}
+          <span data-cr-workbook hidden><EsaButton size="sm" variant="secondary" appearance="outline" icon="download">Download Excel file</EsaButton></span>
+          <span data-cr-start hidden><EsaButton size="sm" variant="primary" icon="plus">Start a change request</EsaButton></span>
+          {/* The vendor's own door: a line item transfer needs no change request. */}
+          <span data-cr-transfer hidden><EsaButton size="sm" variant="primary" icon="plus">Start a line item transfer</EsaButton></span>
+          <span data-rp-change-go hidden>
+            <EsaButton size="sm" variant="primary" icon="pencil">Start the change</EsaButton>
+          </span>
         </div>
       </header>
-
-      {/* ── The vendor, while the COR is still working: no marks, no guessing ── */}
-      <div data-rp-role="vendor" data-rp-when="in-review">
-        <EsaAlertBox variant="info" title="This budget is with BPA">
-          Nothing is needed from you during the review. If BPA needs changes, the budget comes back
-          to you with the marked lines shown here.
-        </EsaAlertBox>
-      </div>
-
-      {/* ── Approved ─────────────────────────────────────────────────────── */}
-      <div data-rp-when="approved">
-        <EsaAlertBox variant="success" title="Approved">
-          This line item budget is approved for {contract.fiscalYear}. The marks below stay in the
-          contract file.
-        </EsaAlertBox>
-      </div>
-
-      {/* ── How the COR marks a line. Said once, where they start. ───────── */}
-      <p class="cbf-lrp__howto typography-body-sm" data-rp-role="cor">
-        Use the flag button at the end of a row to mark a line, with a reason and what has to
-        change. The vendor sees your marks only after you return the budget.
-      </p>
 
       {/* ── The memo: written by the COR, read by the vendor ─────────────── */}
       <div class="stack" data-gap="xs" data-rp-memo-wrap>
@@ -166,14 +167,12 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
 
       {/* ── The marks ─────────────────────────────────────────────────────── */}
       <div class="stack" data-gap="sm" data-rp-list-wrap>
-        <div class="repel" data-gap="sm">
+        <div class="cluster" data-gap="xs">
           <h3 class="typography-title">Marked lines</h3>
-          <span class="cbf-lrp__count typography-body-sm" role="status" data-rp-outstanding>
-            {counts.outstanding} of {counts.total} outstanding
-          </span>
+          <span class="cbf-lrp__tally typography-body-sm" data-rp-tally></span>
         </div>
 
-        <ul class="cbf-lrp__list stack" data-gap="xs" data-rp-list>
+        <ul class="cbf-lrp__list" data-rp-list>
           {review.flags.map((f: any) => (
             <li
               class="cbf-lrp__item"
@@ -183,18 +182,18 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
               data-addressed={String(isAddressed(review, f.lineId))}
             >
               <div class="cbf-lrp__item-body stack" data-gap="2xs">
-                <div class="cluster" data-gap="2xs">
+                <div class="cbf-lrp__row">
                   {/* Both severities ship rendered; the item reveals one. */}
                   <span data-rp-sev={SEVERITIES.REQUIRED}>
                     <EsaBadge
-                      value={severityMeta[SEVERITIES.REQUIRED].short}
+                      value={severityMeta[SEVERITIES.REQUIRED].label}
                       variant={severityMeta[SEVERITIES.REQUIRED].variant}
                       size="sm"
                     />
                   </span>
                   <span data-rp-sev={SEVERITIES.QUESTION}>
                     <EsaBadge
-                      value={severityMeta[SEVERITIES.QUESTION].short}
+                      value={severityMeta[SEVERITIES.QUESTION].label}
                       variant={severityMeta[SEVERITIES.QUESTION].variant}
                       size="sm"
                     />
@@ -202,21 +201,50 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
                   <span class="cbf-lrp__line" data-rp-line>{lineLabel(f.lineId)}</span>
                   <span class="cbf-lrp__sep" aria-hidden="true">·</span>
                   <span class="cbf-lrp__cat typography-body-sm" data-rp-cat>{lineCat(f.lineId)}</span>
+                  {/* What the vendor has done about this mark, said on every row. */}
+                  <span class="cbf-lrp__state typography-body-sm" data-rp-state hidden></span>
                   <span data-rp-done-badge>
                     <EsaBadge value="Addressed" variant="success" size="sm" />
                   </span>
+                  <span data-rp-accepted-badge hidden>
+                    <EsaBadge value="Accepted" variant="success" size="sm" />
+                  </span>
                 </div>
 
-                <p class="cbf-lrp__reason typography-body-sm" data-rp-reason>{reasonLabel(f.reason)}</p>
                 <p class="cbf-lrp__note typography-body-md" data-rp-note>{f.note}</p>
-                <p class="cbf-lrp__by typography-body-sm" data-rp-by>{f.author} · {f.date}</p>
+                {/* One line of record: why, who and when. */}
+                <p class="cbf-lrp__by typography-body-sm" data-rp-by>{reasonLabel(f.reason)} · {f.author} · {f.date}</p>
+                {/* What the line was when it was returned and what it is now: the
+                    COR's second-round question, answered on the mark itself. */}
+                <p class="cbf-lrp__diff typography-body-sm" data-rp-diff hidden></p>
+                {/* The vendor's answer: written by them, read by the COR. */}
+                <p class="cbf-lrp__reply typography-body-md" data-rp-reply-read hidden></p>
+                <p class="cbf-lrp__diff typography-body-sm" data-rp-files-read hidden></p>
+                {/* Closed until the vendor chooses to reply, so three marks do not
+                    push the budget off the screen. */}
+                <div class="cbf-lrp__respond stack" data-gap="xs" data-rp-role="vendor" data-rp-reply-wrap hidden>
+                  <esa-textarea
+                    data-rp-reply
+                    label="Your reply"
+                    rows="2"
+                    auto-resize
+                    help-text="The COR reads it when you resubmit."
+                  ></esa-textarea>
+                  <esa-file-upload data-rp-file label="Attach a document" multiple accept=".pdf,.doc,.docx,.xls,.xlsx" max-size-mb="25"></esa-file-upload>
+                </div>
               </div>
 
               <div class="cbf-lrp__item-actions cluster" data-gap="2xs">
                 <span data-rp-goto>
-                  <EsaButton size="sm" variant="secondary" appearance="soft" icon="arrow-right">
+                  <EsaButton size="sm" variant="ghost" icon="arrow-right">
                     Go to line
                   </EsaButton>
+                </span>
+                <span data-rp-role="cor" data-rp-accept>
+                  <EsaButton size="sm" variant="secondary" appearance="outline" icon="check">Accept</EsaButton>
+                </span>
+                <span data-rp-role="cor" data-rp-unaccept hidden>
+                  <EsaButton size="sm" variant="ghost">Undo</EsaButton>
                 </span>
                 <span data-rp-role="cor" data-rp-edit>
                   <EsaButton size="sm" variant="secondary" appearance="outline" icon="pencil">Edit</EsaButton>
@@ -224,13 +252,8 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
                 <span data-rp-role="cor" data-rp-remove>
                   <EsaButton size="sm" variant="ghost" icon="trash-2">Remove</EsaButton>
                 </span>
-                <span data-rp-role="vendor" class="cbf-lrp__addressed">
-                  <esa-checkbox
-                    data-rp-addressed
-                    label="Mark addressed"
-                    size="md"
-                    checked={isAddressed(review, f.lineId)}
-                  ></esa-checkbox>
+                <span data-rp-role="vendor" data-rp-respond>
+                  <EsaButton size="sm" variant="secondary" appearance="outline">Reply</EsaButton>
                 </span>
               </div>
             </li>
@@ -240,11 +263,39 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
         <div data-rp-empty hidden={review.flags.length > 0}>
           <EsaEmptyState
             title="No lines are marked"
-            description="Use the flag button on a row to mark a line that has to change."
+            description={howto}
             size="sm"
           />
         </div>
       </div>
+
+      {/* ── What the COR changed while reviewing (decisions 29, 40, 42) ───────── */}
+      <div class="stack" data-gap="xs" data-rp-coredits-wrap hidden>
+        <h3 class="typography-title"><span data-rp-role="cor">Your changes to the submitted budget</span><span data-rp-role="vendor">Changed by the COR</span></h3>
+        <ul class="cbf-lrp__plain stack" data-gap="3xs" data-rp-coredits></ul>
+        <p class="cbf-lrp__by typography-body-sm" data-rp-role="cor">The vendor is told what you changed. They do not have to accept it.</p>
+      </div>
+
+      {/* ── What else changed since the budget was returned (COR, second round) ── */}
+      <div class="stack" data-gap="xs" data-rp-role="cor" data-rp-changes-wrap hidden>
+        <h3 class="typography-title">Other lines changed since you returned it</h3>
+        <ul class="cbf-lrp__plain stack" data-gap="3xs" data-rp-changes></ul>
+      </div>
+
+      {/* ── A submitted budget the vendor needs back ─────────────────────── */}
+      <div class="stack" data-gap="xs" data-rp-role="vendor" data-rp-pullback-wrap hidden>
+        <esa-textarea
+          data-rp-pullback
+          label="Need to change something?"
+          rows="2"
+          auto-resize
+          help-text="Only the COR can return a submitted budget. Say what you need to change."
+        ></esa-textarea>
+        <span data-rp-pullback-send>
+          <EsaButton size="sm" variant="secondary" appearance="outline">Ask the COR to return it</EsaButton>
+        </span>
+      </div>
+      <p class="cbf-lrp__reply typography-body-md" data-rp-pullback-read hidden></p>
 
       {/* ── The decisions only the COR can make ───────────────────────────── */}
       <div class="cbf-lrp__decide repel" data-gap="sm" data-rp-role="cor">
@@ -254,39 +305,93 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
             <EsaButton size="md" variant="ghost">Reopen review</EsaButton>
           </span>
           <span data-rp-return>
-            <EsaButton size="md" variant="warning" appearance="outline" icon="corner-up-left">
+            <EsaButton size="md" variant="warning" appearance="outline" icon="arrow-left">
               Return for revision
             </EsaButton>
           </span>
           <span data-rp-approve>
             <EsaButton size="md" variant="primary" icon="check">Approve budget</EsaButton>
           </span>
+          {/* The contracting officer signs outside CBFish; the COR records it here. */}
+          <span data-rp-signoff>
+            <EsaButton size="md" variant="primary" icon="check">Record contracting officer’s sign-off</EsaButton>
+          </span>
         </div>
       </div>
 
       {/* ── What the vendor does next ────────────────────────────────────── */}
       <p class="cbf-lrp__next typography-body-sm" data-rp-role="vendor" data-rp-next></p>
+
+      {/* ── What has happened, and the email each step sent ───────────────── */}
+      <div data-rp-history-wrap>
+        <EsaCollapsible title="History" icon="history" flush>
+          <ul class="cbf-lrp__plain stack" data-gap="3xs" data-rp-history></ul>
+        </EsaCollapsible>
+        <template data-rp-history-tpl>
+          <li class="cbf-lrp__event cluster" data-gap="xs">
+            <span class="typography-body-sm" data-h-text></span>
+            <span data-h-email>
+              <EsaButton size="sm" variant="ghost">View email</EsaButton>
+            </span>
+          </li>
+        </template>
+      </div>
     </div>
   </EsaCard>
 </section>
 
+{/* A preview of the email a step sends. Nothing is sent from the prototype. */}
+<esa-dialog data-rp-email size="md" heading="Email preview">
+  <div class="stack" data-gap="sm">
+    <p class="cbf-lrp__meta typography-body-sm" data-e-to></p>
+    <p class="typography-title" data-e-subject></p>
+    <div class="stack" data-gap="xs" data-e-body></div>
+    {/* How the reader gets from the email to the budget. */}
+    <span data-e-open>
+      <EsaButton size="sm" variant="secondary" appearance="outline" icon="arrow-right" href="#">Open the line item budget</EsaButton>
+    </span>
+  </div>
+</esa-dialog>
+
+{/* The contracting officer signs outside CBFish; the COR records who and when. */}
+<esa-dialog data-rp-signoff-dialog size="sm" heading="Record the sign-off">
+  <div class="stack" data-gap="md">
+    <esa-text-field data-so-by label="Contracting officer" value={reviewMeta.contractingOfficer}></esa-text-field>
+    <esa-date-picker data-so-on label="Date signed"></esa-date-picker>
+  </div>
+  <div slot="footer" class="cluster cbf-lrp__dialog-actions" data-gap="sm">
+    <span data-so-cancel><EsaButton size="md" variant="ghost">Cancel</EsaButton></span>
+    <span data-so-save><EsaButton size="md" variant="primary" icon="check">Record sign-off</EsaButton></span>
+  </div>
+</esa-dialog>
+
 <script>
   import '@esa/ecology/esa-textarea';
-  import '@esa/ecology/esa-checkbox';
-  import { costLines, categoryOf } from '../../data/lib-entry.mjs';
-  import {
+  import '@esa/ecology/esa-file-upload';
+  import '@esa/ecology/esa-text-field';
+  import '@esa/ecology/esa-date-picker';
+  import { costLines, categoryOf, categories } from '../../data/lib-entry.mjs';
+  import { reviewTitle, changeWaiting,
     reasonLabel,
     reviewMeta,
     loadReview,
     saveReview,
     reviewCounts,
     statusText,
-    statusBadge,
     isAddressed,
-    requiredFlags,
+    blockingFlags,
     fireReview,
     blankReview,
+    eventFor,
+    logEvent,
+    emailFor,
+    EVENT_LABEL,
+    SEVERITIES,
+    cycleOf,
+    versionInForce,
   } from '../../data/lib-review.mjs';
+  import '@esa/ecology/esa-dialog';
+  import { usd } from '../../data/lib-entry.mjs';
   import { isBlank } from '../../data/lib-demo.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-review-panel]');
@@ -307,7 +412,46 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
       Array.from(scope.querySelectorAll<HTMLElement>(sel));
     const role = () => (document.documentElement.dataset.cbfRole === 'cor' ? 'cor' : 'vendor');
 
-    const lineOf = (id: string) => costLines.find((l: any) => l.id === id);
+    /* The lines as the page's table holds them now: a line added since the page
+       loaded can be marked too, and its name comes from here. */
+    let liveLines: any[] = costLines;
+    let liveAmounts: Record<string, number> = {};
+    /** The budget as it stands, in the shape a snapshot keeps. */
+    const BPA_HAS_IT = new Set(['in-review', 'cor-approved']);
+    const pictureNow = () => Object.fromEntries(liveLines.map((l: any) => [l.id, { label: l.label || '', amount: Math.round((liveAmounts[l.id] ?? 0) * 100) / 100 }]));
+    document.addEventListener('cbf-lib:totals', (e: Event) => {
+      const d = (e as CustomEvent).detail ?? {};
+      if (!Array.isArray(d.lines)) return;
+      liveLines = d.lines;
+      if (d.amounts) liveAmounts = d.amounts;
+      /* A budget that is returned and has no picture of itself yet (the seeded
+         one) takes it now, before the vendor changes anything. */
+      if (review.status === 'returned' && !review.snapshot && Object.keys(liveAmounts).length) {
+        review.snapshot = pictureNow();
+        saveReview(review);
+      }
+      /* While BPA has the budget the COR may change it (decision 40). Its picture
+         as the vendor submitted it is kept, so what the COR changed can be said. */
+      if (BPA_HAS_IT.has(review.status) && !review.corBase && Object.keys(liveAmounts).length) {
+        review.corBase = pictureNow();
+        saveReview(review);
+      }
+      if (BPA_HAS_IT.has(review.status) && review.corBase) renderCorEdits();
+      /* A marked line the vendor has changed since the return is addressed. */
+      if (review.status === 'returned' && review.snapshot) {
+        const now = pictureNow();
+        let moved = false;
+        (review.flags ?? []).forEach((f: any) => {
+          const w = review.snapshot[f.lineId];
+          const n = now[f.lineId];
+          const changed = !!w && (!n || n.amount !== w.amount || n.label !== w.label);
+          if (!!f.changed !== changed) { f.changed = changed; moved = true; }
+        });
+        if (moved) commit();
+      }
+      if (review.status === 'in-review' && review.snapshot) render();
+    });
+    const lineOf = (id: string) => liveLines.find((l: any) => l.id === id) ?? costLines.find((l: any) => l.id === id);
     const lineLabel = (id: string) => lineOf(id)?.label || 'Untitled line';
     const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
 
@@ -316,15 +460,6 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
     };
     const show = (el: Element | null, on: boolean) => {
       if (el) (el as HTMLElement).hidden = !on;
-    };
-    /** esa-badge renders <span.esa-badge><span.esa-badge__text>. */
-    const setBadge = (wrap: Element | null, value: string, variant: string) => {
-      const b = wrap?.querySelector('.esa-badge');
-      if (!b) return;
-      setText(b.querySelector('.esa-badge__text') ?? b, value);
-      ['primary', 'secondary', 'success', 'warning', 'danger', 'info'].forEach((v) =>
-        b.classList.toggle(`esa-badge--${v}`, v === variant),
-      );
     };
     const setDisabled = (wrap: Element | null, off: boolean) => {
       const btn = wrap?.querySelector('button');
@@ -342,17 +477,161 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
       li.dataset.addressed = String(isAddressed(review, f.lineId));
       setText($('[data-rp-line]', li), lineLabel(f.lineId));
       setText($('[data-rp-cat]', li), lineCat(f.lineId));
-      setText($('[data-rp-reason]', li), reasonLabel(f.reason));
       setText($('[data-rp-note]', li), f.note || 'No note written.');
-      setText($('[data-rp-by]', li), `${f.author} · ${f.date}`);
-      const box = $('[data-rp-addressed]', li) as any;
-      if (box) box.checked = isAddressed(review, f.lineId);
+      setText($('[data-rp-by]', li), `${reasonLabel(f.reason)} · ${f.author} · ${f.date}`);
+
+      const reviewing = review.status === 'in-review';
+      const question = f.severity === SEVERITIES.QUESTION;
+      /* The exchange: the vendor replies, the COR reads it and accepts. */
+      const reply = $('[data-rp-reply]', li) as any;
+      if (reply) {
+        reply.label = question ? 'Your answer' : 'Your reply';
+        if (reply.value !== (f.reply ?? '')) reply.value = f.reply ?? '';
+      }
+      /* The reply opens when the vendor asks for it, and stays open once used. */
+      const files: string[] = f.files ?? [];
+      const answering = review.status === 'returned' && !f.accepted;
+      const open = answering && (li.dataset.open === 'true' || !!f.reply || files.length > 0);
+      show($('[data-rp-reply-wrap]', li), open);
+      show($('[data-rp-respond]', li), answering && !open);
+      setText($('[data-rp-respond] .esa-button__label', li), question ? 'Answer' : 'Reply');
+      const read = $('[data-rp-reply-read]', li);
+      setText(read, f.reply ? `${reviewMeta.vendorContact}: “${f.reply}”` : '');
+      show(read, !!f.reply && role() === 'cor');
+      const filesRead = $('[data-rp-files-read]', li);
+      setText(filesRead, files.length ? `Attached: ${files.join(', ')}` : '');
+      show(filesRead, files.length > 0);
+      show($('[data-rp-accepted-badge]', li), !!f.accepted);
+      /* Every row says where the mark stands with the vendor: what they did
+         about it, that they did nothing, or that it has not reached them yet. */
+      const did = f.changed ? 'changed the line item'
+        : f.reply && files.length ? `${question ? 'answered' : 'replied'} and attached a document`
+        : f.reply ? (question ? 'answered' : 'replied')
+        : files.length ? `attached ${files.length === 1 ? 'a document' : `${files.length} documents`}` : '';
+      const cor = role() === 'cor';
+      const state = f.accepted ? ''
+        : reviewing ? (did ? `Vendor ${did}` : f.sent ? 'No response from the vendor' : 'New mark, not sent to the vendor yet')
+        : review.status === 'returned' ? (did ? '' : cor ? 'Not addressed by the vendor yet' : 'Not addressed yet')
+        : '';
+      const stateEl = $('[data-rp-state]', li);
+      setText(stateEl, state);
+      show(stateEl, !!state);
+      if (stateEl) stateEl.dataset.none = String(!did);
+      /* "Addressed" is for the wait between return and resubmission. After that
+         the COR reads what changed and the reply themselves. */
+      show($('[data-rp-done-badge]', li), review.status === 'returned' && !f.accepted && isAddressed(review, f.lineId));
+      show($('[data-rp-unaccept]', li), reviewing && !!f.accepted);
+
+      /* What the line was when it was returned, and what it is now. */
+      const diff = $('[data-rp-diff]', li);
+      const was = review.snapshot?.[f.lineId];
+      const now = pictureNow()[f.lineId];
+      let text = '';
+      if (reviewing && was && role() === 'cor') {
+        if (!now) text = `Deleted since you returned it. It was ${usd(was.amount)}.`;
+        else if (was.amount !== now.amount) text = `Was ${usd(was.amount)} when you returned it. Now ${usd(now.amount)}.`;
+        else if (was.label !== now.label) text = `Renamed since you returned it. It was “${was.label}”. The amount is unchanged.`;
+      }
+      setText(diff, text);
+      show(diff, !!text);
+      /* "Accept" answers the vendor: it says their change, reply or document
+         settles this mark. So it is offered only when there is something of
+         theirs to accept, and it names what. A mark the COR has only just made,
+         or one the vendor did nothing about, has nothing to accept; taking it
+         back is "Remove mark", on the line. */
+      /* A mark that has been to the vendor and back can be settled either way,
+         answered or not: the COR may decide it is fine as it stands. */
+      const responded = !!text || !!f.changed || !!f.reply || files.length > 0;
+      show($('[data-rp-accept]', li), reviewing && !f.accepted && (responded || !!f.sent));
+      setText($('[data-rp-accept] .esa-button__label', li), !responded ? 'Accept as is' : text || f.changed ? 'Accept change' : question ? 'Accept answer' : files.length && !f.reply ? 'Accept document' : 'Accept reply');
+    };
+
+    /** What the COR changed on the submitted budget, line by line. */
+    const renderCorEdits = () => {
+      const wrap = $('[data-rp-coredits-wrap]');
+      const list = $('[data-rp-coredits]');
+      if (!wrap || !list) return;
+      list.replaceChildren();
+      const base = review.corBase;
+      if (!BPA_HAS_IT.has(review.status) || !base || !Object.keys(liveAmounts).length) { show(wrap, false); return; }
+      const now = pictureNow();
+      const rows: string[] = [];
+      Object.entries(now).forEach(([id, n]: [string, any]) => {
+        const w = base[id];
+        if (!w) rows.push(`Added: ${n.label || 'Untitled line'}, ${usd(n.amount)}`);
+        else if (w.amount !== n.amount) rows.push(`${n.label || 'Untitled line'}: ${usd(w.amount)} as submitted, now ${usd(n.amount)}`);
+        else if (w.label !== n.label) rows.push(`Renamed: “${w.label}” is now “${n.label}”`);
+      });
+      Object.entries(base).forEach(([id, w]: [string, any]) => { if (!now[id]) rows.push(`Removed: ${w.label || 'Untitled line'}, ${usd(w.amount)} as submitted`); });
+      rows.forEach((t) => { const li = document.createElement('li'); li.className = 'typography-body-sm'; li.textContent = t; list.appendChild(li); });
+      show(wrap, rows.length > 0);
+    };
+
+    /** Lines the vendor changed, added or removed that carry no mark. */
+    const renderChanges = () => {
+      const wrap = $('[data-rp-changes-wrap]');
+      const list = $('[data-rp-changes]');
+      if (!wrap || !list) return;
+      list.replaceChildren();
+      const snap = review.snapshot;
+      if (review.status !== 'in-review' || !snap || !Object.keys(liveAmounts).length) { show(wrap, false); return; }
+      const now = pictureNow();
+      const marked = new Set((review.flags ?? []).map((f: any) => f.lineId));
+      const rows: string[] = [];
+      Object.entries(now).forEach(([id, n]: [string, any]) => {
+        if (marked.has(id)) return;
+        const w = snap[id];
+        if (!w) rows.push(`Added: ${n.label || 'Untitled line'}, ${usd(n.amount)}`);
+        else if (w.amount !== n.amount) rows.push(`${n.label || 'Untitled line'}: was ${usd(w.amount)}, now ${usd(n.amount)}`);
+      });
+      Object.entries(snap).forEach(([id, w]: [string, any]) => {
+        if (!now[id] && !marked.has(id)) rows.push(`Removed: ${w.label || 'Untitled line'}, was ${usd(w.amount)}`);
+      });
+      rows.forEach((t) => { const li = document.createElement('li'); li.className = 'typography-body-sm'; li.textContent = t; list.appendChild(li); });
+      show(wrap, rows.length > 0);
+    };
+
+    /** The history, newest first, each step with the email it sent. */
+    const renderHistory = () => {
+      const list = $('[data-rp-history]');
+      const tpl = $<HTMLTemplateElement>('[data-rp-history-tpl]');
+      if (!list || !tpl) return;
+      list.replaceChildren();
+      const events = [...(review.history ?? [])].reverse();
+      events.forEach((ev: any, i: number) => {
+        const li = (tpl.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+        setText($('[data-h-text]', li), `${ev.when} · ${EVENT_LABEL[ev.kind as keyof typeof EVENT_LABEL] ?? ev.kind}`);
+        const mail = emailFor(ev.kind, review);
+        const btn = $('[data-h-email]', li);
+        if (btn) { btn.hidden = !mail; btn.dataset.kind = ev.kind; btn.dataset.index = String(i); }
+        list.appendChild(li);
+      });
+      show($('[data-rp-history-wrap]'), events.length > 0);
     };
 
     const renderList = () => {
       const list = $('[data-rp-list]');
       if (!list || !itemTemplate) return;
-      const flags = review.flags ?? [];
+      /* Grouped by kind: the changes required together, then the questions.
+         Inside each, the budget's own order, top to bottom (cost category, then
+         the line's place in it), so a group reads the way the page does. A mark
+         keeps its place when it is answered or accepted. */
+      const all = liveLines.length ? liveLines : costLines;
+      const place = (f: any) => {
+        const l: any = lineOf(f.lineId);
+        const cat = categories.findIndex((c: any) => c.key === l?.category);
+        const at = all.findIndex((x: any) => x.id === f.lineId);
+        return (f.severity === SEVERITIES.QUESTION ? 1e8 : 0) + (cat < 0 ? 999 : cat) * 10000 + (at < 0 ? 9999 : at);
+      };
+      const flags = [...(review.flags ?? [])].sort((a: any, b: any) => place(a) - place(b));
+      const open = flags.filter((f: any) => !f.accepted);
+      const nReq = open.filter((f: any) => f.severity === SEVERITIES.REQUIRED).length;
+      const nQ = open.length - nReq;
+      setText($('[data-rp-tally]'), [
+        nReq ? `${nReq} ${nReq === 1 ? 'change' : 'changes'} required` : '',
+        nQ ? `${nQ} ${nQ === 1 ? 'question' : 'questions'}` : '',
+        flags.length - open.length ? `${flags.length - open.length} accepted` : '',
+      ].filter(Boolean).join(' · '));
       const existing = new Map($$('[data-rp-item]', list).map((li) => [li.dataset.lineId!, li]));
 
       flags.forEach((f: any) => {
@@ -372,57 +651,144 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
     const render = () => {
       const counts = reviewCounts(review);
       const r = role();
-      const badge = statusBadge(review);
 
-      root.dataset.status = review.status;
-      setBadge($('[data-rp-badge]'), badge.value, badge.variant);
-      setText($('[data-rp-title]'), r === 'cor' ? 'Your review of this budget' : 'BPA review of this budget');
+      /* Nothing to review in a draft. Once approved, the marks, their counts and
+         the memo are off the page (decision 49): only the status line is left,
+         and for the COR the way to reopen. */
+      /* A draft that has been through a round keeps its history on the page;
+         one that never has shows nothing. Approved keeps the status and history. */
+      root.toggleAttribute('hidden', review.status === 'not-started' || review.status === 'draft');
+      root.dataset.status = review.status === 'cor-approved' ? 'approved' : review.status;
+      const final = review.status === 'approved' || review.status === 'cor-approved';
+      root.toggleAttribute('data-final', final);
+      /* Each stage offers only what its reader came to do: decide while
+         reviewing, take it back once returned, record the sign-off once approved. */
+      const reviewing = review.status === 'in-review';
+      show($('[data-rp-return]'), reviewing);
+      show($('[data-rp-approve]'), reviewing);
+      show($('[data-rp-signoff]'), review.status === 'cor-approved');
+      /* For a change request the last step is the amendment (CCR-26). */
+      setText($('[data-rp-signoff] .esa-button__label'), review.change ? 'Record that the amendment was issued' : 'Record contracting officer’s sign-off');
+      const memo = $('[data-rp-memo]') as any;
+      if (memo) { memo.disabled = !reviewing; if (memo.value !== (review.memo ?? '')) memo.value = review.memo ?? ''; }
+      show($('[data-rp-memo-wrap]'), !final);
+      show($('[data-rp-list-wrap]'), !final);
+      setText($('[data-rp-title]'), reviewTitle(review, r));
+      /* Approved with nothing open: the COR's door to a change (CCR-1), and the
+         versions once there is more than one. */
+      const idle = review.status === 'approved' && !review.change;
+      show($('[data-cr-start]'), idle && r === 'cor');
+      show($('[data-cr-transfer]'), idle && r !== 'cor');
+      show($('[data-cr-workbook]'), review.status === 'approved' || review.status === 'cor-approved');
+      /* The vendor's way into a change the COR opened. */
+      const toStart = r !== 'cor' && changeWaiting(review);
+      show($('[data-rp-change-start]'), toStart);
+      show($('[data-rp-change-go]'), toStart);
+      if (toStart) {
+        const v = versionInForce(review);
+        const total = usd(review.change.base?.total ?? 0);
+        setText($('[data-rp-change-reason]'), review.change.reason);
+        setText($('[data-rp-change-how]'), review.change.kind === 'transfer'
+          ? `Starting the change makes version ${v + 1}, a copy of this budget you can edit. Move money between its line items: the total must stay ${total}. Version ${v} stays in force until the amendment is issued.`
+          : `Starting the change makes version ${v + 1}, a copy of this budget you can edit. Add, change or remove line items. Version ${v} stays in force until the amendment is issued.`);
+      }
       setText($('[data-rp-status]'), statusText(review, r));
-
-      const stats = $$('.cbf-lrp__counts .esa-stat__value');
-      if (stats[0]) stats[0].textContent = String(counts.required);
-      if (stats[1]) stats[1].textContent = String(counts.questions);
-      if (stats[2]) stats[2].textContent = `${counts.addressed}/${counts.total}`;
-      setText($('[data-rp-outstanding]'), `${counts.outstanding} of ${counts.total} outstanding`);
+      setText($('[data-rp-cycle]'), String(cycleOf(review)));
 
       renderList();
+      renderChanges();
+      renderCorEdits();
+      renderHistory();
+
+      /* A submitted budget the vendor needs back: they ask, the COR decides. */
+      const asked = !!review.pullback;
+      show($('[data-rp-pullback-wrap]'), reviewing && !asked);
+      const askedRead = $('[data-rp-pullback-read]');
+      setText(askedRead, !asked ? '' : r === 'cor'
+        ? `${reviewMeta.vendorContact} asked you to return this budget: “${review.pullback}”`
+        : `You asked ${reviewMeta.reviewer} to return this budget: “${review.pullback}”`);
+      show(askedRead, reviewing && asked);
 
       // Memo — the COR's textarea is the source; the vendor reads what was issued.
       const memoRead = $('[data-rp-memo-read] p');
       setText(memoRead, review.memo || 'No cover note was written.');
       setText(
         $('[data-rp-memo-read] footer'),
-        `${reviewMeta.reviewer} · ${review.status === 'approved' ? 'approved' : reviewMeta.returnedOn}`,
+        `${reviewMeta.reviewer} · ${[...(review.history ?? [])].reverse().find((e: any) => e.kind === 'returned')?.when ?? reviewMeta.returnedOn}`,
       );
 
       // COR decisions. Approve stays shut while a REQUIRED mark stands — a budget
       // cannot be approved and carry a mandatory change at the same time.
-      const blocking = requiredFlags(review).length;
+      const blocking = blockingFlags(review).length;
       setDisabled($('[data-rp-approve]'), blocking > 0);
-      setDisabled($('[data-rp-return]'), counts.total === 0 || review.status === 'returned');
-      show($('[data-rp-reopen]'), review.status !== 'in-review');
+      setDisabled($('[data-rp-return]'), counts.total === 0);
+      /* Taking it back is possible until the contracting officer has signed. */
+      show($('[data-rp-reopen]'), review.status === 'returned' || review.status === 'cor-approved');
+      show($('.cbf-lrp__decide'), review.status !== 'approved');
       setText(
         $('[data-rp-decide-note]'),
-        blocking > 0
+        final && review.change
+          ? `Record the amendment once it is issued: that is when version ${versionInForce(review) + 1} replaces version ${versionInForce(review)}. Reopening the review withdraws your approval.`
+          : final
+          ? 'Record the sign-off once the contracting officer has signed. Reopening the review withdraws your approval.'
+          : review.status === 'returned'
+          ? 'Reopening the review takes the budget back: the vendor can no longer change it or see your marks.'
+          : blocking > 0
           ? `Approval is blocked by ${blocking} required change${blocking === 1 ? '' : 's'}. You can still return the budget.`
           : counts.total === 0
-            ? 'Nothing is marked. Approving accepts the budget as submitted.'
-            : 'Only questions are outstanding. You can approve or return the budget.',
+            ? 'Nothing is marked, so there is nothing to return. Approving accepts the budget as submitted.'
+            : (review.flags ?? []).every((f: any) => f.accepted)
+              ? 'Every marked line is accepted. You can approve the budget.'
+              : 'Only questions are open. You can approve or return the budget.',
       );
 
       // What the vendor does next.
       setText(
         $('[data-rp-next]'),
-        review.status === 'approved'
-          ? 'Nothing further is needed on this budget.'
+        review.status === 'cor-approved'
+          ? 'Nothing is needed from you unless the contracting officer asks for changes.'
+          : review.status === 'approved'
+          ? ''
           : counts.outstanding === 0
-            ? 'Every marked line is addressed. Resubmit the budget under Reconciliation.'
-            : `Fix each line, then mark it addressed. You can resubmit once all ${counts.total} are addressed.`,
+            ? 'Every marked line is addressed. You can resubmit the budget.'
+            : '',
       );
+    };
+
+    /** A change of status goes on the record, and a return keeps a picture of
+        the budget for the next round's "what changed". */
+    let lastStatus = review.status;
+    const track = () => {
+      /* A budget that has not been started has no earlier version to compare with. */
+      if (review.status === 'not-started' && review.snapshot) { review.snapshot = null; lastStatus = review.status; return true; }
+      let ev = eventFor(lastStatus, review.status);
+      if (!ev) return false;
+      /* A change request ends with the amendment, not a sign-off of its own. */
+      if (ev === 'approved' && review.change) ev = 'amended';
+      if (review.status === 'returned' && Object.keys(liveAmounts).length) review.snapshot = pictureNow();
+      /* What the COR changed belongs to one stay with BPA; the next starts from what is submitted then. */
+      if (!BPA_HAS_IT.has(review.status)) review.corBase = null;
+      /* A new round starts clean: what was accepted or asked last time is settled. */
+      if (ev === 'returned' || ev === 'reopened') review.pullback = '';
+      /* What the COR accepted stays settled. Every other mark is open again:
+         its last answer did not settle it. */
+      if (ev === 'returned') (review.flags ?? []).forEach((f: any) => { f.sent = true; if (!f.accepted) { f.reply = ''; f.files = []; f.changed = false; } });
+      logEvent(review, ev);
+      /* Approving hands the budget to the contracting officer. */
+      if (ev === 'cor-approved') logEvent(review, 'to-co');
+      lastStatus = review.status;
+      return true;
+    };
+    const announce = (kind: string) => {
+      const mail = emailFor(kind, review);
+      if (mail) toast(`Email sent to ${mail.to}. It is in the history below.`);
     };
 
     /** Save, repaint, and tell the grid and the rail. */
     const commit = () => {
+      track();
+      /* A change to the review is a new review: other surfaces compare by identity. */
+      review = { ...review };
       saveReview(review);
       render();
       fireReview(review);
@@ -433,12 +799,31 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
       const incoming = (e as CustomEvent).detail?.review;
       if (!incoming || incoming === review) return;
       review = incoming;
+      /* The stage lens jumped here: nothing happened to put on the record. */
+      if (review.jump) { delete review.jump; lastStatus = review.status; saveReview(review); render(); return; }
+      /* Submitting happens in the rail, and the stage lens moves status too. */
+      if (track()) saveReview(review);
+      lastStatus = review.status;
       render();
     });
 
     document.addEventListener('cbf-role:change', render);
 
     root.addEventListener('click', (e: Event) => {
+      if ((e.target as HTMLElement).closest('[data-rp-change-go]')) {
+        const r0 = loadReview();
+        if (!changeWaiting(r0)) return;
+        /* The changed budget is a draft from here, with a review of its own.
+           `jump`: not a stage change to log. */
+        const next = {
+          ...r0, status: 'draft',
+          flags: [], memo: '', snapshot: null, pullback: '', signoff: null, copiedFrom: '', copied: '',
+          change: { ...r0.change, begun: true },
+        };
+        saveReview(next);
+        fireReview({ ...next, jump: true });
+        return;
+      }
       const t = e.target as HTMLElement;
       const li = t.closest('[data-rp-item]') as HTMLElement | null;
 
@@ -452,26 +837,75 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
           );
           return;
         }
+        if (t.closest('[data-rp-respond]')) {
+          li.dataset.open = 'true';
+          render();
+          ($('[data-rp-reply]', li) as any)?.focus?.();
+          return;
+        }
+        if (t.closest('[data-rp-accept]') || t.closest('[data-rp-unaccept]')) {
+          const f = (review.flags ?? []).find((x: any) => x.lineId === lineId);
+          if (f) f.accepted = !!t.closest('[data-rp-accept]');
+          commit();
+          return;
+        }
         if (t.closest('[data-rp-remove]')) {
           review.flags = (review.flags ?? []).filter((f: any) => f.lineId !== lineId);
-          review.addressed = (review.addressed ?? []).filter((id: string) => id !== lineId);
           commit();
           return;
         }
       }
 
+      const mailBtn = t.closest('[data-h-email]') as HTMLElement | null;
+      if (mailBtn) {
+        const mail = emailFor(mailBtn.dataset.kind!, review);
+        const dlg = document.querySelector<any>('[data-rp-email]');
+        if (mail && dlg) {
+          setText(dlg.querySelector('[data-e-to]'), `To ${mail.to}`);
+          setText(dlg.querySelector('[data-e-subject]'), mail.subject);
+          const body = dlg.querySelector('[data-e-body]') as HTMLElement;
+          body.replaceChildren(...mail.body.map((line: string) => { const para = document.createElement('p'); para.className = 'typography-body-md'; para.textContent = line; return para; }));
+          /* The email's link lands its reader on this budget, as themselves. The
+             contracting officer has no screen here yet, so theirs has no link. */
+          const as = mail.to === reviewMeta.reviewer ? 'cor' : mail.to === reviewMeta.vendorContact ? 'contractor' : '';
+          const open = dlg.querySelector('[data-e-open]') as HTMLElement;
+          open.hidden = !as;
+          open.querySelector('a')?.setAttribute('href', `${window.location.pathname}?role=${as}`);
+          dlg.show();
+        }
+        return;
+      }
+      if (t.closest('[data-rp-pullback-send]')) {
+        const text = String(($('[data-rp-pullback]') as any)?.value ?? '').trim();
+        if (!text) { toast('Say what you need to change, then send the request.'); return; }
+        review.pullback = text;
+        logEvent(review, 'pullback');
+        commit();
+        announce('pullback');
+        return;
+      }
       if (t.closest('[data-rp-return]')) {
         review.status = 'returned';
-        review.addressed = [];
         commit();
         { const n = reviewCounts(review).total;
           toast(`Budget returned to ${reviewMeta.vendorContact} with ${n} mark${n === 1 ? '' : 's'}.`); }
         return;
       }
       if (t.closest('[data-rp-approve]')) {
-        review.status = 'approved';
+        /* The COR's approval is not the last word: the contracting officer signs off (decision 40). */
+        review.status = 'cor-approved';
         commit();
-        toast('Line item budget approved. The vendor has been notified.', 'success');
+        toast('Line item budget approved. It now waits for the contracting officer’s sign-off.', 'success');
+        return;
+      }
+      if (t.closest('[data-rp-signoff]')) {
+        /* Who signed and when goes on the record with the approval. */
+        const on = signDlg?.querySelector('[data-so-on]') as any;
+        if (on && !on.value) on.value = isoOf(reviewMeta.today);
+        if (on) on.label = review.change ? 'Date the amendment was issued' : 'Date signed';
+        if (signDlg) signDlg.heading = review.change ? 'Record the amendment' : 'Record the sign-off';
+        setText(signDlg?.querySelector('[data-so-save] .esa-button__label'), review.change ? 'Record amendment' : 'Record sign-off');
+        signDlg?.show();
         return;
       }
       if (t.closest('[data-rp-reopen]')) {
@@ -488,22 +922,196 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
         setText($('[data-rp-memo-read] p'), review.memo || 'No cover note was written.');
         return;
       }
-      if (el.dataset && 'rpAddressed' in el.dataset) {
+      if (el.dataset && 'rpReply' in el.dataset) {
         const li = el.closest('[data-rp-item]') as HTMLElement | null;
-        if (!li) return;
-        const id = li.dataset.lineId!;
-        const on = !!el.checked;
-        review.addressed = on
-          ? Array.from(new Set([...(review.addressed ?? []), id]))
-          : (review.addressed ?? []).filter((x: string) => x !== id);
-        commit();
+        const f = (review.flags ?? []).find((x: any) => x.lineId === li?.dataset.lineId);
+        if (f) { f.reply = String(el.value ?? '').trim(); commit(); }
+        return;
       }
+      if (el.dataset && 'rpFile' in el.dataset) {
+        const li = el.closest('[data-rp-item]') as HTMLElement | null;
+        const f = (review.flags ?? []).find((x: any) => x.lineId === li?.dataset.lineId);
+        if (f) { f.files = ((e as CustomEvent).detail?.files ?? []).map((x: File) => x.name); commit(); }
+      }
+    });
+
+    /* ── The sign-off record ─────────────────────────────────────────────── */
+    const signDlg = document.querySelector<any>('[data-rp-signoff-dialog]');
+    const isoOf = (mdy: string) => { const [m, d, y] = mdy.split('/'); return `${y}-${m}-${d}`; };
+    const mdyOf = (iso: string) => { const [y, m, d] = iso.split('-'); return `${m}/${d}/${y}`; };
+    signDlg?.addEventListener('click', (e: Event) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-so-cancel]')) { signDlg.close(); return; }
+      if (!t.closest('[data-so-save]')) return;
+      const by = signDlg.querySelector('[data-so-by]') as any;
+      const on = signDlg.querySelector('[data-so-on]') as any;
+      const name = String(by?.value ?? '').trim();
+      if (!name) { by.errorText = 'Enter who signed.'; return; }
+      if (!on?.value) { on.errorText = 'Enter the date it was signed.'; return; }
+      review.signoff = { by: name, on: mdyOf(String(on.value)) };
+      const changing = !!review.change;
+      const next = versionInForce(review) + 1;
+      review.status = 'approved';
+      signDlg.close();
+      commit();
+      toast(changing ? `Amendment recorded. Version ${next} is now in force.` : 'Sign-off recorded. The line item budget is approved.', 'success');
     });
 
     const toast = (message: string, kind: 'success' | 'info' = 'info') => {
       const sb = document.querySelector('[data-snackbar]') as any;
       (sb?.[kind] ?? sb?.info)?.call(sb, message, { duration: 4000 });
     };
+
+    /* ── A mark shows on the line it is about ─────────────────────────────────
+       The list above is the index; a vendor working down the budget still has to
+       see, at the line, that it has an issue and what it is (GOV.UK's rule for
+       errors: say it at the top AND beside the thing, in the same words). So on
+       the spreadsheet a marked row is tinted, the COR's words sit under its name,
+       and each cost category's
+       heading counts its marks so a folded category still says it has some. An
+       addressed mark goes quiet. The grid already writes the mark on its row; it
+       takes the heading count. A mark is about a line: no cell is singled out,
+       because the COR has no way to mark one.
+       Drawn onto the budget's own rows after they render, the way
+       cbf-lib-change-request draws what changed, and redrawn when they do. */
+    const escHtml = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const marksShown = () => (role() === 'cor' ? review.status === 'in-review' || review.status === 'returned' : review.status === 'returned');
+    /* The row says a reply is possible and shows the one written; writing it
+       happens in the line's side panel, which the link opens. On the spreadsheet the box also carries the way to the next mark. */
+    const gotoNext = (from: string) => {
+      const order = (document.querySelector<HTMLElement>('[data-lib-body]')?.dataset.issueOrder ?? '').split(' ').filter(Boolean);
+      if (!order.length) return;
+      const to = order[(order.indexOf(from) + 1) % order.length];
+      const row = document.querySelector<HTMLElement>(`tr[data-id="${to}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      (row.querySelector<HTMLElement>('[data-issue-box] button') ?? row.querySelector<HTMLElement>('.cbf-libss__name button'))?.focus({ preventScroll: true });
+    };
+    const linkBtn = (text: string, attr: string, id: string) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'cbf-lrp-issue__act'; b.textContent = text; b.setAttribute(attr, id);
+      return b;
+    };
+    const replyBox = (host: HTMLElement, f: any, id: string, done: boolean, withNext: boolean) => {
+      let box = host.querySelector<HTMLElement>(':scope > [data-issue-box]');
+      const can = role() !== 'cor' && review.status === 'returned' && !f.accepted;
+      const next = withNext && !done;
+      if (!can && !next) { box?.remove(); return; }
+      const replied = String(f.reply ?? '').trim();
+      const files: string[] = f.files ?? [];
+      const open = false;
+      const key = [can, open, open ? '' : replied, open ? '' : files.join(','), f.severity, next].join('|');
+      if (!box) {
+        box = document.createElement('span');
+        box.dataset.issueBox = '';
+        box.className = 'cbf-lrp-issue cbf-lrp-issue--box typography-body-sm';
+        /* Typing and clicking in here is not the table's business: its keys
+           move between cells and its rows open on a click. */
+        box.addEventListener('keydown', (e) => e.stopPropagation());
+        box.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const t = e.target as HTMLElement;
+          const lineId = box!.dataset.line ?? '';
+          const flag = (review.flags ?? []).find((x: any) => x.lineId === lineId);
+          if (t.closest('[data-issue-next]')) { gotoNext(lineId); return; }
+          if (t.closest('[data-issue-reply-open]')) {
+            /* The reply is written in the line's side panel, with the line's
+               fields beside it. Each table already has its own way in. */
+            const tr = box!.closest('tr');
+            (tr?.querySelector<HTMLElement>('.cbf-libss__mark') ?? tr?.querySelector<HTMLElement>('[data-peek-open]'))?.click();
+          }
+        });
+        host.appendChild(box);
+      }
+      box.dataset.line = id;
+      if (box.dataset.key === key) return;
+      box.dataset.key = key;
+      box.replaceChildren();
+      const question = f.severity === SEVERITIES.QUESTION;
+      if (replied) { const p = document.createElement('span'); p.className = 'cbf-lrp-issue__text'; p.textContent = `Your ${question ? 'answer' : 'reply'}: “${replied}”`; box.append(p); }
+      if (files.length) { const p = document.createElement('span'); p.className = 'cbf-lrp-issue__text'; p.textContent = `Attached: ${files.join(', ')}`; box.append(p); }
+      const acts = document.createElement('span'); acts.className = 'cbf-lrp-issue__acts';
+      if (can) acts.append(linkBtn(replied || files.length ? `Edit ${question ? 'answer' : 'reply'}` : question ? 'Answer' : 'Reply', 'data-issue-reply-open', id));
+      if (next) acts.append(linkBtn('Next marked line', 'data-issue-next', id));
+      box.append(acts);
+    };
+    const markIssues = () => {
+      const body = document.querySelector<HTMLElement>('[data-lib-body]');
+      if (!body) return;
+      const on = marksShown();
+      const flags: any[] = on ? review.flags ?? [] : [];
+      const byLine = new Map<string, any>(flags.map((f) => [f.lineId, f]));
+      const perCat: Record<string, number> = {};
+      const order: string[] = [];
+      body.querySelectorAll<HTMLElement>('tr[data-id], tr[data-line]').forEach((tr) => {
+        const id = tr.dataset.id ?? tr.dataset.line ?? '';
+        const f = byLine.get(id);
+        const done = f ? isAddressed(review, id) : false;
+        const state = !f ? '' : done ? 'done' : f.severity;
+        if (state) { if (tr.dataset.issue !== state) tr.dataset.issue = state; } else if (tr.dataset.issue) delete tr.dataset.issue;
+        if (f && !done) {
+          order.push(id);
+          const cat = tr.closest<HTMLElement>('tbody[data-group], tbody[data-cat]');
+          const key = cat?.dataset.group ?? cat?.dataset.cat ?? '';
+          perCat[key] = (perCat[key] ?? 0) + 1;
+        }
+        /* The COR's words under the name: the spreadsheet only (the grid has its own). */
+        const host = tr.querySelector<HTMLElement>('.cbf-libss__name');
+        if (!host) {
+          /* The grid writes the mark on its own row; the reply goes with it. */
+          const gridMark = tr.querySelector<HTMLElement>('.cbf-lct__mark');
+          if (gridMark) { if (f) replyBox(gridMark, f, id, done, false); else gridMark.querySelector(':scope > [data-issue-box]')?.remove(); }
+          return;
+        }
+        let note = host.querySelector<HTMLElement>(':scope > [data-issue-note]');
+        if (!f) { note?.remove(); host.querySelector(':scope > [data-issue-box]')?.remove(); return; }
+        /* Under the line's name: what kind of mark, then the COR's words, then the
+           way to the next one. The line itself opens the mark (its flag). */
+        const sevKey = done ? 'done' : f.severity;
+        const sevText = done ? 'Addressed' : f.severity === SEVERITIES.REQUIRED ? 'Change required' : 'Question';
+        const html = `<span class="cbf-lrp-issue__sev" data-sev="${escHtml(sevKey)}">${sevText}</span>`
+          + (done
+            ? (f.accepted ? `<span>The COR accepted this.</span>` : f.changed ? `<span>You changed this line since it was returned. The COR sees the change when you resubmit.</span>` : '')
+            : `<span class="cbf-lrp-issue__text">${escHtml(f.note)}</span>`);
+        if (!note) {
+          note = document.createElement('span');
+          note.dataset.issueNote = '';
+          note.className = 'cbf-lrp-issue typography-body-sm';
+          host.appendChild(note);
+        }
+        if (note.innerHTML !== html) note.innerHTML = html;
+        replyBox(host, f, id, done, true);
+      });
+      /* One marked line has nowhere "next" to go. */
+      body.querySelectorAll<HTMLElement>('[data-issue-next]').forEach((b) => { if (b.hidden !== order.length < 2) b.hidden = order.length < 2; });
+      body.dataset.issueOrder = order.join(' ');
+      /* Each cost category's heading counts what is still open in it. */
+      body.querySelectorAll<HTMLElement>('tbody[data-group], tbody[data-cat]').forEach((tb) => {
+        const host = tb.querySelector<HTMLElement>('.cbf-libss__grouphead') ?? tb.querySelector<HTMLElement>('.cbf-lct__cathead-row .cluster');
+        if (!host) return;
+        const key = tb.dataset.group ?? tb.dataset.cat ?? '';
+        /* A folded category has no rows to count: count from the marks themselves. */
+        const n = perCat[key] ?? flags.filter((f) => !isAddressed(review, f.lineId) && costLines.find((l: any) => l.id === f.lineId)?.category === key && !body.querySelector(`tr[data-id="${f.lineId}"], tr[data-line="${f.lineId}"]`)).length;
+        let tag = host.querySelector<HTMLElement>(':scope > [data-issue-count]');
+        const text = n ? `${n} marked ${n === 1 ? 'line' : 'lines'} to address` : '';
+        if (!text) { tag?.remove(); return; }
+        /* Straight after the category's name and its line count, before anything
+           else the heading says (its note, its indirect setting, its sum). */
+        const after = host.querySelector<HTMLElement>(':scope > .cbf-libss__count, :scope > [data-cat-count]');
+        if (!tag) { tag = document.createElement('span'); tag.dataset.issueCount = ''; tag.className = 'cbf-lrp-issue__count typography-body-sm'; }
+        if (after ? tag.previousElementSibling !== after : tag.parentElement !== host) { if (after) after.after(tag); else host.appendChild(tag); }
+        if (tag.textContent !== text) tag.textContent = text;
+      });
+    };
+    let issueFrame = 0;
+    /* One pass per frame, never put off: cancelling and asking again starved it
+       whenever something else changed the budget's rows every frame. */
+    const queueIssues = () => { if (issueFrame) return; issueFrame = requestAnimationFrame(() => { issueFrame = 0; markIssues(); }); };
+    const issueBody = document.querySelector('[data-lib-body]');
+    if (issueBody) new MutationObserver(queueIssues).observe(issueBody, { childList: true, subtree: true });
+    document.addEventListener('cbf-lib:review', queueIssues);
+    document.addEventListener('cbf-role:change', queueIssues);
+    queueIssues();
 
     render();
     // Announce once after mount so the grid and the rail start from this state
@@ -513,6 +1121,87 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
 </script>
 
 <style>
+  /* bcn-lego-checked: a mark drawn onto a table row the budget rendered: its
+     tint, the outlined cell, the note under the name and its two text buttons.
+     Checked Ecology: esa-badge, esa-button and esa-alert-box are elements with
+     their own boxes and cannot be written into the spreadsheet's string-built
+     rows from here without re-rendering the table; checked Beacon (no inline
+     review-mark pattern on a grid row). These are the row's own decoration,
+     token-driven, beside cbf-lib-change-request's change marks. */
+  /* A tinted row walks its own ramp by the SAME steps a plain row walks the grey
+     one (cbf-libss-table): an editable cell 1, a locked cell 2, any cell with
+     the row under the pointer 3, a locked cell in that row and the cell pointed
+     at 4. Only the hue differs. Ramp tokens, no mixing. Used by a COR's mark
+     here and by cbf-lib-change-request's new and removed lines. */
+  :global(tr.cbf-libss__row[data-issue='required']), :global(tr.cbf-lcr-ghost) { --cbf-tint-1: var(--color-red-1); --cbf-tint-2: var(--color-red-2); --cbf-tint-3: var(--color-red-3); --cbf-tint-4: var(--color-red-4); }
+  :global(tr.cbf-libss__row[data-issue='question']) { --cbf-tint-1: var(--color-yellow-1); --cbf-tint-2: var(--color-yellow-2); --cbf-tint-3: var(--color-yellow-3); --cbf-tint-4: var(--color-yellow-4); }
+  :global(tr[data-cr-changed='added']) { --cbf-tint-1: var(--color-green-1); --cbf-tint-2: var(--color-green-2); --cbf-tint-3: var(--color-green-3); --cbf-tint-4: var(--color-green-4); }
+  :global(:is(tr.cbf-libss__row[data-issue='required'], tr.cbf-libss__row[data-issue='question'], tr[data-cr-changed='added'], tr.cbf-lcr-ghost)) { --cbf-libss-over: var(--cbf-tint-4); }
+  :global(:is(tr.cbf-libss__row[data-issue='required'], tr.cbf-libss__row[data-issue='question'], tr[data-cr-changed='added'], tr.cbf-lcr-ghost) > td) { background: var(--cbf-tint-1) !important; }
+  :global(:is(tr.cbf-libss__row[data-issue='required'], tr.cbf-libss__row[data-issue='question'], tr[data-cr-changed='added'], tr.cbf-lcr-ghost) > td.cbf-libss__cell--ro) { background: var(--cbf-tint-2) !important; }
+  @media (hover: hover) and (pointer: fine) {
+    :global(:is(tr.cbf-libss__row[data-issue='required'], tr.cbf-libss__row[data-issue='question'], tr[data-cr-changed='added'], tr.cbf-lcr-ghost):hover > td) { background: var(--cbf-tint-3) !important; }
+    :global(:is(tr.cbf-libss__row[data-issue='required'], tr.cbf-libss__row[data-issue='question'], tr[data-cr-changed='added'], tr.cbf-lcr-ghost):hover > td.cbf-libss__cell--ro) { background: var(--cbf-tint-4) !important; }
+  }
+  /* A row made taller by a note under its name keeps every other cell's value on
+     the name's line, at the top, not floating in the middle of the taller row. */
+  :global(tr.cbf-libss__row:has(.cbf-libss__name > [data-issue-note], .cbf-libss__name > [data-cr-was]) > td) { vertical-align: top; }
+  :global(.cbf-libss__name:has(> [data-issue-note])) { flex-wrap: wrap; }
+  :global(.cbf-lrp-issue__sev[data-sev='question']) { color: var(--color-content-warning, inherit); }
+  :global(.cbf-lrp-issue) {
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-100);
+    padding: 0 var(--spacing-200) var(--spacing-200);
+    color: var(--color-content-default);
+  }
+  /* On its own line, above the COR's words. */
+  :global(.cbf-lrp-issue__sev) { font-weight: var(--typography-font-weight-semibold); }
+  :global(.cbf-lrp-issue__sev[data-sev='required']) { color: var(--color-content-danger); }
+  :global(.cbf-lrp-issue__sev[data-sev='done']) { color: var(--color-content-success); }
+  :global(.cbf-lrp-issue__text) { max-inline-size: 72ch; }
+  :global(.cbf-lrp-issue__acts) { display: flex; gap: var(--spacing-300); }
+  :global(.cbf-lrp-issue--box) { max-inline-size: 72ch; }
+  :global(.cbf-lrp-issue--box > esa-textarea), :global(.cbf-lrp-issue--box > esa-file-upload) { align-self: stretch; }
+  :global(.cbf-lct__mark > .cbf-lrp-issue--box) { padding: 0; }
+  /* The list in the card is an INDEX of the marks, for the vendor and the COR
+     alike: which lines, what kind, and the way to each. The COR's words are on
+     the line, and a mark is written, changed, replied to and removed in the
+     line's side sheet, so none of that is said or done twice up here. What the
+     index does add, on a resubmitted budget, is the vendor's response to each
+     mark and the COR's "Accept". */
+  .cbf-lrp__note,
+  .cbf-lrp__by:not([data-rp-role]),
+  .cbf-lrp [data-rp-edit],
+  .cbf-lrp [data-rp-remove],
+  .cbf-lrp [data-rp-respond],
+  .cbf-lrp [data-rp-reply-wrap] { display: none !important; }
+  :global(.cbf-lrp-issue__act) {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--color-content-brand, var(--color-background-brand));
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  :global(.cbf-lrp-issue__act:focus-visible) { outline: 2px solid var(--focus-ring-color, var(--color-background-brand)); outline-offset: 2px; }
+  :global(.cbf-lrp-issue__count) {
+    padding: 0 var(--spacing-200);
+    border-radius: var(--border-radius-sm, 4px);
+    background: var(--color-red-3);
+    color: var(--color-content-danger);
+    font-weight: var(--typography-font-weight-semibold);
+    white-space: nowrap;
+  }
+
+  /* bcn-lego-checked: no esa- lego is a quotation; this is the same quoted-reason
+     treatment cbf-lib-change-request uses for the COR's words (.cbf-lcr__reason). */
+  .cbf-lrp__reason { margin: 0; padding-inline-start: var(--spacing-400); border-inline-start: 2px solid var(--color-border-default-strong); }
+  .cbf-lrp__reason p { margin: 0; max-inline-size: 76ch; }
+
   /* ── Role and status reveal ───────────────────────────────────────────────
      Both lenses are server-rendered; the document's role attribute reveals one.
      Written as :global(html[...]) so the scoped class still does the selecting. */
@@ -521,15 +1210,14 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
     display: none !important;
   }
 
-  /* Status-only blocks. */
-  .cbf-lrp [data-rp-when] { display: none; }
-  .cbf-lrp[data-status='in-review'] [data-rp-when='in-review'],
-  .cbf-lrp[data-status='approved'] [data-rp-when='approved'] { display: block; }
-  :global(html[data-cbf-role='cor']) .cbf-lrp [data-rp-when='in-review'] { display: none; }
+  .cbf-lrp[hidden] { display: none; }
+  .cbf-lrp__next:empty { display: none; }
+  /* A mark is edited or removed only while the COR is reviewing. */
+  .cbf-lrp:not([data-status='in-review']) [data-rp-edit],
+  .cbf-lrp:not([data-status='in-review']) [data-rp-remove] { display: none !important; }
 
   /* The vendor sees nothing of an unfinished review — not the memo, not the marks,
      not even how many there are (the counts would leak the review's shape). */
-  :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] .cbf-lrp__counts,
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-list-wrap],
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-memo-wrap],
   :global(html:not([data-cbf-role='cor'])) .cbf-lrp[data-status='in-review'] [data-rp-next] {
@@ -538,14 +1226,9 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
 
   /* ── Head ─────────────────────────────────────────────────────────────── */
   .cbf-lrp__head { --align: flex-start; }
-  .cbf-lrp__status { color: var(--color-content-default); max-inline-size: 72ch; }
+  .cbf-lrp__status { color: var(--color-content-default); max-inline-size: 90ch; text-wrap: balance; }
   .cbf-lrp__meta { color: var(--color-content-default-secondary); }
-  .cbf-lrp__counts { --align: flex-end; }
-  /* Supporting figures inside a strip — a step down from the page-hero stat. */
-  .cbf-lrp__num { --stat-value-size: var(--font-size-500); }
-  .cbf-lrp__num :global(.esa-stat__value) { font-variant-numeric: tabular-nums; }
 
-  .cbf-lrp__howto { color: var(--color-content-default-secondary); max-inline-size: 76ch; }
 
   /* ── The memo, quoted rather than boxed: it is someone's words. ────────── */
   .cbf-lrp__memo {
@@ -557,41 +1240,70 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
   .cbf-lrp__memo-by { color: var(--color-content-default-secondary); margin-block-start: var(--spacing-100); }
 
   /* ── The marks ────────────────────────────────────────────────────────── */
-  .cbf-lrp__count { color: var(--color-content-default-secondary); font-variant-numeric: tabular-nums; }
-  .cbf-lrp__list { list-style: none; margin: 0; padding: 0; }
-
-  .cbf-lrp__item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--spacing-400);
-    padding: var(--spacing-300) var(--spacing-400);
+  /* bcn-lego-checked: an index of marks is one list in one frame, not a card
+     per mark: esa-card would give every row its own border and padding, and
+     there is no esa- list or table row lego (checked the catalog). Rows are
+     divided by the hairline the budget table uses. Beacon is not cloned here. */
+  .cbf-lrp__tally { color: var(--color-content-default-secondary); font-variant-numeric: tabular-nums; }
+  .cbf-lrp__list {
+    list-style: none; margin: 0; padding: 0;
     border: 1px solid var(--color-border-default);
     border-radius: var(--radius-200);
-    /* Severity is carried by the badge and a background tint INSIDE the item —
-       never a colored left border. */
-    background: var(--color-background-utility-danger-subtle);
+    background: var(--color-background-elevation-raised);
+    overflow: hidden;
+    /* One grid for every row: the line column is as wide as the longest line
+       needs, so the actions start right after it AND on one edge down the list. */
+    display: grid;
+    grid-template-columns: fit-content(72ch) max-content 1fr;
   }
-  .cbf-lrp__item[data-severity='question'] { background: var(--color-background-utility-warning-subtle); }
-  .cbf-lrp__item[data-addressed='true'] { background: var(--color-background-elevation-sunken); }
+  .cbf-lrp__item {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    /* The actions follow the line they act on, not the far edge of the card:
+       on a wide screen that edge is a long way from the name. */
+    column-gap: var(--spacing-300);
+    min-block-size: 2.75rem;
+    padding: var(--spacing-100) var(--spacing-200) var(--spacing-100) var(--spacing-300);
+  }
+  .cbf-lrp__item + .cbf-lrp__item { border-block-start: 1px solid var(--cbf-gray-100, var(--color-border-default-subtle)); }
+  @media (hover: hover) and (pointer: fine) {
+    .cbf-lrp__item:hover { background: var(--color-gray-2); }
+  }
+  /* The kind of mark sits in a column of its own, so the line names start on
+     one edge whichever badge is beside them; anything said under a name
+     (the vendor's response) starts on that edge too. */
+  .cbf-lrp__item-body { min-inline-size: 0; --cbf-lrp-kind: 8.5rem; }
+  /* The badge is held out of the flow in its column, so text that wraps comes
+     back to the name's edge, not to the badge's. */
+  .cbf-lrp__row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-100); row-gap: var(--spacing-50); padding-inline-start: calc(var(--cbf-lrp-kind) + var(--spacing-100)); }
+  .cbf-lrp__row > [data-rp-sev] { position: absolute; inset-block-start: 0; inset-inline-start: 0; }
+  .cbf-lrp__item-body > p { padding-inline-start: calc(var(--cbf-lrp-kind) + var(--spacing-100)); }
 
-  .cbf-lrp__item-body { flex: 1 1 28rem; min-inline-size: 0; }
   .cbf-lrp__item-actions { flex: none; --align: center; }
+  @media (max-width: 640px) {
+    .cbf-lrp__list { grid-template-columns: 1fr; }
+    .cbf-lrp__item { grid-template-columns: 1fr; row-gap: var(--spacing-50); }
+    .cbf-lrp__row { padding-inline-start: 0; }
+    .cbf-lrp__row > [data-rp-sev] { position: static; }
+    .cbf-lrp__item-body > p { padding-inline-start: 0; }
+  }
 
   /* One severity badge shows; the other is rendered and hidden. */
   .cbf-lrp__item [data-rp-sev] { display: none; }
   .cbf-lrp__item[data-severity='required'] [data-rp-sev='required'],
   .cbf-lrp__item[data-severity='question'] [data-rp-sev='question'] { display: inline-flex; }
-  .cbf-lrp__item [data-rp-done-badge] { display: none; }
-  .cbf-lrp__item[data-addressed='true'] [data-rp-done-badge] { display: inline-flex; }
   /* An addressed mark stays readable, just visibly settled. */
   .cbf-lrp__item[data-addressed='true'] .cbf-lrp__note { color: var(--color-content-default-secondary); }
 
   .cbf-lrp__line { font-weight: var(--typography-font-weight-semibold); color: var(--color-content-default); }
   .cbf-lrp__sep { color: var(--color-content-default-tertiary); }
+  /* Where the mark stands always takes its own line under the name and its
+     section, whatever the name's length; the badges stay up beside the name. */
+  .cbf-lrp__state { order: 1; flex-basis: 100%; color: var(--color-content-default-secondary); }
+  .cbf-lrp__state[data-none='false'] { color: var(--color-content-default); }
   .cbf-lrp__cat { color: var(--color-content-default-secondary); }
-  .cbf-lrp__reason { color: var(--color-content-default-secondary); font-weight: var(--typography-font-weight-medium); }
   .cbf-lrp__note { color: var(--color-content-default); max-inline-size: 76ch; }
   .cbf-lrp__by { color: var(--color-content-default-secondary); }
 
@@ -603,6 +1315,15 @@ const lineCat = (id: string) => categoryOf(lineOf(id)?.category)?.label ?? '';
   }
   .cbf-lrp__decide-note { color: var(--color-content-default-secondary); }
   .cbf-lrp__next { color: var(--color-content-default-secondary); }
+  /* Toggled from script; the layout primitives set a display of their own. */
+  .cbf-lrp [hidden] { display: none !important; }
+  .cbf-lrp__diff { margin: 0; color: var(--color-content-default-secondary); }
+  .cbf-lrp__reply { margin: 0; max-inline-size: 76ch; }
+  .cbf-lrp__plain { margin: 0; padding: 0; list-style: none; }
+  .cbf-lrp__plain :global(li) { color: var(--color-content-default-secondary); }
+  .cbf-lrp__event { align-items: center; }
+  .cbf-lrp__respond { max-inline-size: 76ch; margin-block-start: var(--spacing-200); }
+  :global(.cbf-lrp__dialog-actions) { justify-content: flex-end; }
 
   /* Layout primitives set display:flex, which would beat the UA [hidden] rule. */
   [hidden] { display: none !important; }

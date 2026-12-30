@@ -1,0 +1,58 @@
+---
+/*
+ * cbf-scope-switch — the prototype's scope lens: the first release, or everything.
+ *
+ * A prototype explores more than the first release will ship. This lens lets one
+ * prototype be read both ways: FULL VISION shows everything that has been
+ * explored, with the parts beyond the first release tagged "MVP+"; MVP hides
+ * those parts, so what is left on screen is the first release.
+ *
+ * Sets <html data-cbf-scope="full | mvp"> and fires `cbf-scope:change` with
+ * { value, switched } on document. A feature is marked beyond the first release
+ * in one of two ways:
+ *   · wrap it in cbf-mvp-plus (it gets the "MVP+" tag, and goes in MVP);
+ *   · or put the bare attribute `data-mvp-plus` on it (dashed outline in full
+ *     vision, gone in MVP), which is what markup built in a script uses.
+ * Script that has to decide for itself reads the attribute on <html>.
+ *
+ * The control is the shared cbf-lens-switch; this file supplies the two options
+ * and the one rule that does the hiding.
+ */
+import CbfLensSwitch from './cbf-lens-switch.astro';
+
+interface Props {
+  /** The scope the page opens on when nothing is stored yet. */
+  initial?: 'full' | 'mvp';
+  /** sessionStorage key. One key for all prototypes: the lens is about how you are
+      reading, so it carries from one prototype to the next. */
+  storageKey?: string;
+}
+const { initial = 'full', storageKey = 'cbf-scope' } = Astro.props;
+
+const options = [
+  { key: 'full', label: 'Full vision', who: 'Everything. MVP+ parts are tagged or outlined.' },
+  { key: 'mvp', label: 'MVP', who: 'The first release only. MVP+ parts are hidden.' },
+];
+---
+
+<CbfLensSwitch
+  options={options}
+  label="Scope"
+  attr="cbf-scope"
+  param="scope"
+  storageKey={storageKey}
+  event="cbf-scope:change"
+  initial={initial}
+/>
+
+<style is:global>
+  /* The whole mechanism: in MVP, what is marked beyond it is not there. */
+  html[data-cbf-scope='mvp'] [data-mvp-plus] { display: none !important; }
+  /* A part marked by the bare attribute has no tag of its own (one per row of a
+     table would be noise), so in full vision it is outlined instead. The
+     cbf-mvp-plus wrapper has no box, and carries the tag. */
+  html[data-cbf-scope='full'] [data-mvp-plus]:not(.cbf-mvp-plus) {
+    outline: 1px dashed var(--color-content-utility-info);
+    outline-offset: 2px;
+  }
+</style>

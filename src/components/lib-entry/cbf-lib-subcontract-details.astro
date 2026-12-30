@@ -20,8 +20,18 @@
 // subLineAmount, subSheetIssues), so the contract's grid reads the same issues
 // on the parent line.
 //
+// HOW THE BUDGET IS ITEMIZED (docs/lib-workbook-requirements.md, WB-15, WB-16):
+// by cost category on the grid, as an estimate by task
+// (cbf-lib-sub-task-estimate), or as a bid schedule of pay items
+// (cbf-lib-sub-pay-items). This section holds the choice and the totals; the
+// page shows the one section that matches. A cost share can be a percentage, so
+// each line can show BPA's part and the other funders' (WB-22, WB-23).
+//
 // EVENTS: listens to 'cbf-lib:totals' from the grid below (its live lines and
-// total) and 'cbf-role:change'. Toggles the page's [data-sub-lib] wrapper.
+// total), 'cbf-lib:sub-change' from the task estimate and the bid schedule, and
+// 'cbf-role:change'. Toggles the page's [data-sub-lib] wrapper, and dispatches
+// 'cbf-lib:sub-state' { layout } after every repaint (layout is null for a
+// subcontract already bid out, which has no budget to itemize).
 //
 // bcn-lego-checked: the type is esa-radio-group; cost share is esa-checkbox;
 // every value is esa-text-field / esa-textarea; the winning bid is
@@ -33,6 +43,7 @@
 import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaCard from '@esa/ecology/esa-card.astro';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
 import {
   subcontractSheets,
   costLines,
@@ -95,15 +106,26 @@ const title = parent?.label || 'New subcontract';
           <esa-radio-group data-lsd-type size="md" label="Type of subcontract"></esa-radio-group>
         </div>
         <p class="cbf-lsd__body" data-lsd-needs>{subTypeOf(sheet.type).needs}</p>
+        {/* Three shapes a subcontract's budget arrives in; the workbook prints the one used. */}
+        <div class="stack" data-gap="2xs" data-lsd-layout-wrap>
+          <div data-lsd-layout-inert>
+            <esa-radio-group data-lsd-layout size="md" label="How the budget is itemized"></esa-radio-group>
+          </div>
+          <p class="cbf-lsd__body" data-lsd-layout-help></p>
+        </div>
       </div>
 
       <div class="stack" data-gap="md">
+        {/* Beyond the first release (docs/lib-mvp-scope.md, cut), with cost share and bids below. */}
+        <CbfMvpPlus>
         <div class="stack" data-gap="sm" data-lsd-estimator>
           <h2 class="cbf-lsd__h2">Who prepared the budget</h2>
           <p class="cbf-lsd__body">Someone who could credibly bid the work, such as an engineer or a general contractor.</p>
           <esa-text-field data-lsd-field="estimatorName" size="md" label="Name"></esa-text-field>
           <esa-text-field data-lsd-field="estimatorBasis" size="md" label="Role and basis for the budget" placeholder="e.g. Civil engineer, priced from 2026 bids"></esa-text-field>
         </div>
+
+        </CbfMvpPlus>
 
         {/* Often unknown at budget time — bid out, or an engineer's estimate. */}
         <div class="stack" data-gap="sm">
@@ -116,21 +138,28 @@ const title = parent?.label || 'New subcontract';
             placeholder="e.g. B (157) and E (60)"></esa-textarea>
         </div>
 
+        <CbfMvpPlus>
         <div class="stack" data-gap="sm">
           <esa-checkbox data-lsd-costshare label="BPA is cost-sharing a larger project"></esa-checkbox>
           <div class="stack" data-gap="2xs" data-lsd-costshare-wrap hidden>
             <p class="cbf-lsd__body">The budget covers the whole project, not only BPA’s part. The contract’s line carries BPA’s share.</p>
             <div class="cbf-lsd__narrow">
-              <esa-text-field data-lsd-field="bpaShare" size="md" prefix="$" inputmode="decimal" label="BPA’s share"></esa-text-field>
+              <esa-text-field data-lsd-field="sharePct" size="md" suffix="%" inputmode="decimal" label="BPA’s share, as a percentage"
+                help-text="Applied to the whole project total. A bid schedule also shows it on each pay item."></esa-text-field>
+            </div>
+            <div class="cbf-lsd__narrow">
+              <esa-text-field data-lsd-field="bpaShare" size="md" prefix="$" inputmode="decimal" label="Or BPA’s share as one amount"
+                help-text="Used only when no percentage is entered."></esa-text-field>
             </div>
           </div>
         </div>
+        </CbfMvpPlus>
       </div>
     </div>
   </EsaCard>
 
   {/* ── Already bid out: the tabulation, the winner, the bid itself ── */}
-  <section class="stack" data-gap="lg" data-lsd-bids hidden>
+  <section class="stack" data-gap="lg" data-lsd-bids data-mvp-plus hidden>
     <div class="stack" data-gap="sm">
       <h2 class="cbf-lsd__h2">Bid results</h2>
       <div class="cbf-lsd__narrow">
@@ -186,6 +215,9 @@ const title = parent?.label || 'New subcontract';
     SUB_VENDORS, subVendor, budgetRules, indirectConfig, indirectScopes, withResolvedIndirect, pct,
     subcontractSheets,
     SUB_TYPES,
+    SUB_LAYOUTS,
+    subLayout,
+    subSharePct,
     subTypeOf,
     subItemized,
     subProjectTotal,
@@ -200,6 +232,13 @@ const title = parent?.label || 'New subcontract';
   const sheet: any = root ? (subcontractSheets as any)[root.dataset.sheet!] : null;
 
   if (root && sheet) {
+    /* Prototype device: ?itemize=tasks or ?itemize=pay-items opens the page on that
+       way of itemizing, and &share=50 on a cost share of that percentage, so a
+       worked example can be linked to. */
+    const params = new URLSearchParams(location.search);
+    if (SUB_LAYOUTS.some((l: any) => l.value === params.get('itemize'))) sheet.layout = params.get('itemize');
+    if (Number(params.get('share')) > 0) sheet.costShare = { ...(sheet.costShare ?? {}), on: true, pct: Number(params.get('share')) };
+
     /* The grid's live lines; until it reports, the seeded ones. */
     let lines: any[] = sheet.lines;
 
@@ -277,7 +316,15 @@ const title = parent?.label || 'New subcontract';
 
     const paint = () => {
       const itemized = subItemized(sheet);
-      show(grid, itemized);
+      const layout = subLayout(sheet);
+      /* The grid is one of three ways to itemize; the other two are their own sections. */
+      show(grid, itemized && layout === 'categories');
+      show(q('[data-lsd-layout-wrap]'), itemized);
+      /* Switching changes the total, and nothing typed the other ways is lost: say both. */
+      setText(q('[data-lsd-layout-help]'), `${SUB_LAYOUTS.find((l: any) => l.value === layout)?.help ?? ''} Only this one counts toward the total. What you entered the other ways is kept.`);
+      /* A percentage and an amount can't both set the share: the percentage wins. */
+      const amountField: any = q('[data-lsd-field="bpaShare"]');
+      if (amountField) amountField.disabled = cor() || subSharePct(sheet) != null;
       show(q('[data-lsd-estimator]'), itemized);
       show(q('[data-lsd-bids]'), !itemized);
       setText(q('[data-lsd-needs]'), subTypeOf(sheet.type).needs);
@@ -293,12 +340,15 @@ const title = parent?.label || 'New subcontract';
         setText(fileName, sheet.bids.file ? `Attached: ${sheet.bids.file}` : '');
       }
 
-      const extra = itemized ? indirect : 0;
+      /* Only the grid prices the subcontractor's own indirect. */
+      const extra = itemized && layout === 'categories' ? indirect : 0;
       setText(q('[data-lsd-project]'), usd(subProjectTotal(sheet, lines) + extra));
       setText(q('[data-lsd-project-label]'), itemized
         ? (sheet.costShare?.on ? 'Whole project total' : 'Subcontract total')
         : 'Winning bid');
-      setText(q('[data-lsd-line]'), usd(subLineAmount(sheet, lines) + (sheet.costShare?.on ? 0 : extra)));
+      setText(q('[data-lsd-line]'), usd(subSharePct(sheet) != null
+        ? subLineAmount(sheet, lines, extra)
+        : subLineAmount(sheet, lines) + (sheet.costShare?.on ? 0 : extra)));
       setText(q('[data-lsd-line-label]'), sheet.costShare?.on ? 'BPA’s share, on the contract’s LIB' : 'On the contract’s LIB');
 
       const errors = subSheetIssues(sheet, lines);
@@ -308,6 +358,7 @@ const title = parent?.label || 'New subcontract';
         return li;
       }));
       show(q('[data-lsd-issues-wrap]'), errors.length > 0);
+      document.dispatchEvent(new CustomEvent('cbf-lib:sub-state', { detail: { layout: itemized ? layout : null } }));
     };
 
     /* The COR reads; the vendor edits. */
@@ -315,9 +366,11 @@ const title = parent?.label || 'New subcontract';
       const ro = cor();
       qa('esa-text-field, esa-checkbox, esa-textarea, esa-file-upload, esa-select').forEach((el: any) => { el.disabled = ro; });
       /* esa-radio-group has no disabled property — inert its wrapper instead. */
-      qa('[data-lsd-type-wrap], [data-lsd-winner-wrap]').forEach((el) => { (el as any).inert = ro; });
+      qa('[data-lsd-type-wrap], [data-lsd-winner-wrap], [data-lsd-layout-inert]').forEach((el) => { (el as any).inert = ro; });
       qa('[data-lsd-edit]').forEach((el) => show(el, !ro));
       show(q('[data-lsd-file]'), !ro);
+      const amountField: any = q('[data-lsd-field="bpaShare"]');
+      if (amountField) amountField.disabled = ro || subSharePct(sheet) != null;
     };
 
     /* ── Fill ── */
@@ -325,6 +378,9 @@ const title = parent?.label || 'New subcontract';
       const type: any = q('[data-lsd-type]');
       type.options = SUB_TYPES.map(({ value, label }: any) => ({ value, label }));
       type.value = sheet.type;
+      const layout: any = q('[data-lsd-layout]');
+      layout.options = SUB_LAYOUTS.map(({ value, label }: any) => ({ value, label }));
+      layout.value = subLayout(sheet);
     });
     customElements.whenDefined('esa-checkbox').then(() => {
       (q('[data-lsd-costshare]') as any).checked = !!sheet.costShare?.on;
@@ -332,11 +388,13 @@ const title = parent?.label || 'New subcontract';
     customElements.whenDefined('esa-text-field').then(() => {
       const set = (k: string, v: any) => { const el: any = q(`[data-lsd-field="${k}"]`); if (el) el.value = valText(v); };
       set('bpaShare', sheet.costShare?.bpaShare);
+      set('sharePct', sheet.costShare?.pct);
       set('estimatorName', sheet.estimator?.name);
       set('estimatorBasis', sheet.estimator?.basis);
       set('engineerEstimate', sheet.bids?.engineerEstimate);
       renderBids();
       paintRole();
+      paint();
     });
     customElements.whenDefined('esa-select').then(() => {
       const el: any = q('[data-lsd-vendor]');
@@ -358,7 +416,8 @@ const title = parent?.label || 'New subcontract';
       if (typeof e.detail?.indirect === 'number') indirect = budgetRules.indirect ? e.detail.indirect : 0;
       paint();
     });
-    document.addEventListener('cbf-role:change', paintRole);
+    document.addEventListener('cbf-lib:sub-change', paint);
+    document.addEventListener('cbf-role:change', () => { paintRole(); paint(); });
 
     /* ── Edits ── */
     const onEdit = (e: any) => {
@@ -371,6 +430,9 @@ const title = parent?.label || 'New subcontract';
       } else if (el.matches('[data-lsd-type]')) {
         if (e.type !== 'change' || !value) return;
         sheet.type = value;
+      } else if (el.matches('[data-lsd-layout]')) {
+        if (e.type !== 'change' || !value) return;
+        sheet.layout = value;
       } else if (el.matches('[data-lsd-costshare]')) {
         if (e.type !== 'change') return;
         sheet.costShare = { ...(sheet.costShare ?? {}), on: !!(el as any).checked };
@@ -382,6 +444,7 @@ const title = parent?.label || 'New subcontract';
       } else if ((el.dataset as any)?.lsdField) {
         const f = (el.dataset as any).lsdField;
         if (f === 'bpaShare') sheet.costShare.bpaShare = numOrNull(value);
+        else if (f === 'sharePct') sheet.costShare.pct = numOrNull(value);
         else if (f === 'estimatorName') sheet.estimator.name = String(value);
         else if (f === 'estimatorBasis') sheet.estimator.basis = String(value);
         else if (f === 'engineerEstimate') sheet.bids.engineerEstimate = numOrNull(value);

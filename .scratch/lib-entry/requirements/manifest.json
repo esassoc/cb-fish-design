@@ -1,0 +1,25 @@
+{
+  "feature": "lib-entry",
+  "state": "exploring",
+  "revision": 0,
+  "scope": [
+    "src/pages/lib-entry.astro",
+    "src/pages/lib-entry/subcontract/[sheet].astro",
+    "src/pages/lib-entry-spreadsheet.astro",
+    "src/components/lib-entry/**",
+    "src/components/lib-entry-spreadsheet/**",
+    "src/data/lib-entry.mjs",
+    "src/data/lib-entry-nav.mjs",
+    "src/data/lib-review.mjs",
+    "src/data/lib-start.mjs",
+    "src/data/lib-import.mjs",
+    "src/data/lib-demo.mjs",
+    "src/data/lib-org-contracts.mjs",
+    "src/lib/lib-entry-view.ts",
+    "src/lib/lib-spreadsheet-store.ts",
+    ".scratch/lib-entry/spec.md",
+    "docs/lib-mvp-scope.md",
+    "docs/lib-discovery-requirements.md"
+  ],
+  "baseline": null
+}

@@ -1,0 +1,266 @@
+---
+// cbf-lib-sub-pay-items — a subcontract's budget as a BID SCHEDULE of pay items.
+//
+// WHY IT EXISTS: construction is not priced by cost category. An engineer's
+// estimate or a bid lists numbered pay items, each with a quantity, a unit and a
+// unit price, and that is the form the contracting officer reads it in
+// (docs/lib-workbook-requirements.md, WB-16). The grid cannot hold that shape, so
+// a subcontract can be itemized this way instead of by cost category. The choice
+// is made in cbf-lib-subcontract-details ("How the budget is itemized"); this
+// section shows only while it is "As a bid schedule of pay items".
+//
+// WHAT IT HOLDS (src/data/lib-entry.mjs, sheet.payItems):
+//   • the item number is the item's place in the list, never typed (WB-20);
+//   • when BPA's share is a percentage, every item shows BPA's part and the
+//     other funders' part, and the contract's line carries BPA's (WB-22);
+//   • an item can be a lump sum ("LS"). The grid refuses a lump sum on a
+//     subcontract and whether BPA accepts one on construction is open (Q-54), so
+//     lump sums are pointed out on this page, to the vendor and the COR alike,
+//     and not blocked (WB-21). Nothing else carries the note to the COR yet.
+//
+// EVENTS (on `document`):
+//   LISTEN   'cbf-lib:sub-state'   { layout } — show or hide, repaint the shares
+//   LISTEN   'cbf-role:change'     the COR reads, the vendor edits
+//   DISPATCH 'cbf-lib:sub-change'  after every edit, so the totals above follow
+//
+// bcn-lego-checked: every value is esa-text-field, the unit is esa-select, every
+// action is esa-button and the lump-sum note is esa-alert-box. The catalog has no
+// table lego (ls node_modules/@esa/ecology/src/components/), so the schedule is a
+// plain semantic <table> holding those legos, as the bid tabulation in
+// cbf-lib-subcontract-details is. Beacon is not cloned on this machine.
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import EsaButton from '@esa/ecology/esa-button.astro';
+
+interface Props {
+  /** The subcontract sheet id — a key of subcontractSheets. */
+  sheetId: string;
+}
+const { sheetId } = Astro.props;
+---
+<section class="cbf-lpi stack" data-gap="md" data-lpi data-sheet={sheetId} hidden>
+  <header class="stack" data-gap="2xs">
+    <h2 class="typography-heading-sm cbf-lpi__title">Bid schedule</h2>
+    <p class="cbf-lpi__body">Pay items are numbered in the order they are listed.</p>
+  </header>
+
+  <div class="cbf-lpi__scroll">
+    <table class="cbf-lpi__table" aria-label="Pay items">
+      <thead>
+        <tr>
+          <th scope="col" class="cbf-lpi__no">Item</th>
+          <th scope="col">Description</th>
+          <th scope="col" class="cbf-lpi__qty">Quantity</th>
+          <th scope="col" class="cbf-lpi__unit">Unit</th>
+          <th scope="col" class="cbf-lpi__price">Unit price</th>
+          <th scope="col" class="cbf-lpi__num">Extended price</th>
+          <th scope="col" class="cbf-lpi__num" data-lpi-share>BPA’s share</th>
+          <th scope="col" class="cbf-lpi__num" data-lpi-share>Other funders</th>
+          <th scope="col"><span class="cbf-lpi__sr">Remove</span></th>
+        </tr>
+      </thead>
+      <tbody data-lpi-rows></tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="5">Total</th>
+          <td class="cbf-lpi__num" data-lpi-total></td>
+          <td class="cbf-lpi__num" data-lpi-share data-lpi-total-bpa></td>
+          <td class="cbf-lpi__num" data-lpi-share data-lpi-total-other></td>
+          <td></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  <span data-lpi-edit>
+    <EsaButton size="sm" variant="ghost" icon="plus" data-lpi-add>Add pay item</EsaButton>
+  </span>
+
+  <div data-lpi-lump-wrap hidden>
+    <EsaAlertBox variant="info" title="Lump-sum pay items">
+      <span data-lpi-lump></span>
+    </EsaAlertBox>
+  </div>
+
+  <template data-lpi-tpl>
+    <tr>
+      <td class="cbf-lpi__no" data-lpi-no></td>
+      <td><esa-text-field data-k="desc" size="sm" placeholder="e.g. Mobilization"></esa-text-field></td>
+      <td class="cbf-lpi__qty"><esa-text-field data-k="qty" size="sm" inputmode="decimal"></esa-text-field></td>
+      <td class="cbf-lpi__unit"><esa-select data-k="unit" size="sm"></esa-select></td>
+      <td class="cbf-lpi__price"><esa-text-field data-k="price" size="sm" prefix="$" inputmode="decimal"></esa-text-field></td>
+      <td class="cbf-lpi__num" data-lpi-amount></td>
+      <td class="cbf-lpi__num" data-lpi-share data-lpi-bpa></td>
+      <td class="cbf-lpi__num" data-lpi-share data-lpi-other></td>
+      <td class="cbf-lpi__act"><span data-lpi-edit><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove pay item" data-lpi-remove /></span></td>
+    </tr>
+  </template>
+</section>
+
+<script>
+  import '@esa/ecology/esa-text-field';
+  import '@esa/ecology/esa-select';
+  import {
+    subcontractSheets, subItemized, subLayout, subShareOf, subSharePct,
+    PAY_UNITS, payItemNo, payItemAmount, payItemsTotal, payItemLumps, newSubId, usd,
+  } from '../../data/lib-entry.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lpi]');
+  const sheet: any = root ? (subcontractSheets as any)[root.dataset.sheet!] : null;
+
+  if (root && sheet) {
+    sheet.payItems ??= [];
+    const q = <T extends HTMLElement = HTMLElement>(sel: string, r: ParentNode = root) => r.querySelector(sel) as T | null;
+    const qa = (sel: string, r: ParentNode = root) => Array.from(r.querySelectorAll<HTMLElement>(sel));
+    const setText = (el: Element | null, t: string) => { if (el && el.textContent !== t) el.textContent = t; };
+    const cor = () => document.documentElement.dataset.cbfRole === 'cor';
+    const numOrNull = (v: any) => {
+      const t = String(v ?? '').replace(/[$,\s]/g, '');
+      return t === '' || Number.isNaN(Number(t)) ? null : Number(t);
+    };
+    const active = () => subItemized(sheet) && subLayout(sheet) === 'pay-items';
+    const rowOf = (id: string) => q(`tr[data-item="${id}"]`);
+
+    /* The figures: what is worked out from what was typed. Never touches a field. */
+    const paint = () => {
+      root.hidden = !active();
+      if (root.hidden) return;
+      const shared = subSharePct(sheet) != null;
+      qa('[data-lpi-share]').forEach((el) => { el.hidden = !shared; });
+      sheet.payItems.forEach((item: any, i: number) => {
+        const tr = rowOf(item.id);
+        if (!tr) return;
+        const amount = payItemAmount(item);
+        const bpa = subShareOf(sheet, amount) ?? 0;
+        setText(q('[data-lpi-no]', tr), payItemNo(i));
+        setText(q('[data-lpi-amount]', tr), usd(amount));
+        setText(q('[data-lpi-bpa]', tr), usd(bpa));
+        setText(q('[data-lpi-other]', tr), usd(amount - bpa));
+      });
+      const total = payItemsTotal(sheet);
+      const bpaTotal = subShareOf(sheet, total) ?? 0;
+      setText(q('[data-lpi-total]'), usd(total));
+      setText(q('[data-lpi-total-bpa]'), usd(bpaTotal));
+      setText(q('[data-lpi-total-other]'), usd(total - bpaTotal));
+      const lumps = payItemLumps(sheet).length;
+      q('[data-lpi-lump-wrap]')!.hidden = lumps === 0;
+      setText(q('[data-lpi-lump]'), `${lumps} pay item${lumps === 1 ? ' is a lump sum' : 's are lump sums'}. BPA’s rules for subcontract budgets ask for a quantity and a rate on every cost. ${lumps === 1 ? 'It doesn’t' : 'They don’t'} block this subcontract.`);
+    };
+
+    const paintRole = () => {
+      const ro = cor();
+      qa('esa-text-field, esa-select').forEach((el: any) => { el.disabled = ro; });
+      qa('[data-lpi-edit]').forEach((el) => { el.hidden = ro; });
+    };
+
+    /* The rows: rebuilt only when an item is added or removed. */
+    const render = () => {
+      const body = q('[data-lpi-rows]')!;
+      body.replaceChildren();
+      sheet.payItems.forEach((item: any, i: number) => {
+        const tr = q<HTMLTemplateElement>('[data-lpi-tpl]')!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+        tr.dataset.item = item.id;
+        body.appendChild(tr);
+        const set = (k: string, v: any, label: string) => {
+          const el: any = q(`[data-k="${k}"]`, tr);
+          if (k === 'unit') el.options = PAY_UNITS.map((u: any) => ({ label: u.label, value: u.value }));
+          el.value = v == null ? '' : String(v);
+          el.setAttribute('aria-label', `Item ${payItemNo(i)} ${label}`);
+        };
+        set('desc', item.desc, 'description');
+        set('qty', item.qty, 'quantity');
+        set('unit', item.unit ?? 'EA', 'unit');
+        set('price', item.price, 'unit price');
+      });
+      paintRole();
+      paint();
+    };
+
+    Promise.all([customElements.whenDefined('esa-text-field'), customElements.whenDefined('esa-select')]).then(render);
+
+    const onEdit = (e: any) => {
+      const el = e.target as any;
+      const k = el.dataset?.k;
+      const item = sheet.payItems.find((x: any) => x.id === (el.closest?.('tr[data-item]') as HTMLElement | null)?.dataset.item);
+      if (!k || !item) return;
+      if (k === 'unit') { if (e.type !== 'change') return; item.unit = String(el.value || 'EA'); }
+      else if (k === 'desc') item.desc = String(el.value ?? '');
+      else item[k] = numOrNull(el.value);
+      paint();
+      document.dispatchEvent(new CustomEvent('cbf-lib:sub-change'));
+    };
+    root.addEventListener('input', onEdit);
+    root.addEventListener('change', onEdit);
+
+    root.addEventListener('click', (e: any) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-lpi-add]')) {
+        const item = { id: newSubId('pay'), desc: '', qty: null, unit: 'EA', price: null };
+        sheet.payItems.push(item);
+        render();
+        (q(`tr[data-item="${item.id}"] [data-k="desc"]`) as any)?.focus?.();
+      } else if (t.closest('[data-lpi-remove]')) {
+        const id = (t.closest('tr[data-item]') as HTMLElement | null)?.dataset.item;
+        sheet.payItems = sheet.payItems.filter((x: any) => x.id !== id);
+        render();
+      } else {
+        return;
+      }
+      document.dispatchEvent(new CustomEvent('cbf-lib:sub-change'));
+    });
+
+    document.addEventListener('cbf-lib:sub-state', paint);
+    document.addEventListener('cbf-role:change', paintRole);
+  }
+</script>
+
+<style>
+  .cbf-lpi[hidden],
+  .cbf-lpi [hidden] { display: none !important; }
+
+  .cbf-lpi__title { margin: 0; }
+  .cbf-lpi__body {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--color-content-default-secondary);
+  }
+  /* The schedule is wider than a phone; it scrolls inside its own box. */
+  .cbf-lpi__scroll { overflow-x: auto; }
+  .cbf-lpi__table {
+    width: 100%;
+    min-width: 52rem;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .cbf-lpi__table th {
+    text-align: left;
+    padding: var(--spacing-100) var(--spacing-150);
+    font-size: 13px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default-secondary);
+    border-bottom: 1px solid var(--color-border-default);
+  }
+  .cbf-lpi__table td { padding: var(--spacing-100) var(--spacing-150); vertical-align: middle; }
+  .cbf-lpi__table tfoot th,
+  .cbf-lpi__table tfoot td {
+    border-bottom: 0;
+    border-top: 1px solid var(--color-border-default);
+    font-size: 14px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default);
+  }
+  .cbf-lpi__table .cbf-lpi__num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cbf-lpi__no { width: 4rem; font-variant-numeric: tabular-nums; color: var(--color-content-default-secondary); }
+  .cbf-lpi__qty { width: 7rem; }
+  .cbf-lpi__unit { width: 11rem; }
+  .cbf-lpi__price { width: 9rem; }
+  .cbf-lpi__act { width: 1%; text-align: right; }
+  .cbf-lpi__sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

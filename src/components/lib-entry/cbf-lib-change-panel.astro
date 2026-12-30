@@ -73,6 +73,7 @@ import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
         <div class="stack" data-gap="2xs">
           <div class="cluster" data-gap="xs">
             <h2 id="cbf-lcp-title" class="typography-heading-md" data-cp-title></h2>
+            <span data-cp-plus hidden><EsaBadge value="MVP+" variant="info" size="sm" /></span>
             <span data-cp-version>
               <EsaBadge value={`Version ${changeRequest.version}, draft`} variant="info" size="sm" />
             </span>
@@ -156,7 +157,7 @@ import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
   import '@esa/ecology/esa-dialog';
   import '@esa/ecology/esa-radio-group';
   import '@esa/ecology/esa-textarea';
-  import { contract, categoryOf, priceLines, isDerivedFringe, usd } from '../../data/lib-entry.mjs';
+  import { contract, budgetCeiling, ceilingPhrase, categoryOf, priceLines, isDerivedFringe, usd } from '../../data/lib-entry.mjs';
   import { isBlank } from '../../data/lib-demo.mjs';
   import {
     CHANGE_STAGE, APPROVED_STAGE, CHANGE_TYPES, changeType, loadChange, saveChange,
@@ -238,6 +239,10 @@ import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
       const m = mode();
       root.hidden = m === 'off';
       root.dataset.mode = m;
+      /* Copy only is the first release (decision 47): comparing the copy with its
+         source is beyond it, so that mode of the panel goes in MVP scope. */
+      root.toggleAttribute('data-mvp-plus', m === 'renewal');
+      show($('[data-cp-plus]'), m === 'renewal');
       if (m === 'off' || m === 'prompt' || !live) {
         if (m !== 'change' && m !== 'renewal') sendChanges([]);
         return;
@@ -253,7 +258,7 @@ import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
         }
         const diff = diffBudget(approved, live);
         const net = live.total - approved.total;
-        const over = live.total - contract.contractValue;
+        const over = live.total - budgetCeiling();
         setText($('[data-cp-title]'), `Change request ${change.number}`);
         show($('[data-cp-version]'), true);
         show($('[data-cp-edit]'), true);
@@ -267,7 +272,7 @@ import { LIB_STAGE_KEY } from '../../data/lib-entry-nav.mjs';
         stat('now', usd(live.total), 'Proposed budget', `Version ${change.version}`);
         stat(
           'net', signedUsd(net), 'Net change',
-          over > 0.005 ? `${usd(over)} over the contract value` : `Within the ${usd(contract.contractValue)} contract value`,
+          over > 0.005 ? `${usd(over)} over ${ceilingPhrase()}` : `Within ${ceilingPhrase()}`,
         );
         const offBalance = change.type === 'transfer' && Math.abs(net) > 0.005;
         show($('[data-cp-transfer]'), offBalance);
