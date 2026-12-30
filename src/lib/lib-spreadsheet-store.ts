@@ -15,15 +15,18 @@
 // re-decides what a line costs.
 import {
   SHAPES, categories, categoryOf, contract, costLines, indirectConfig, priceLines,
-  syncFringeLines, submitChecksFor, positionKey, isSalaryLine, isDerivedFringe,
+  syncFringeLines, submitChecksFor, advisoriesFor, positionKey, isSalaryLine, isDerivedFringe,
   isScheduleRated, effectiveRate, workElements, weShort, trips, tripOf, tripLabel,
   createTrip, removeTrip, NO_TRIP, TRAVEL_KINDS, VEHICLE_KINDS, MEETING_KINDS, OTHER_KINDS,
   EQUIPMENT_CLASSES, travelKind, vehicleKind, kindOfLine,
   seedCountFor, travelLocality, acctCodeOf, fringePctOf, pct,
   TIME_UNITS, effectiveQty, gsaKeyForVehicle, qtyFmt,
   fringeDefaults, fringeMode, setFringeMode, seedBenefitLines,
+  indirectTreatmentOf, indirectOverrideOf, TREATMENT_BASIS, blockOf, indirectChoicesFor, indirectChoiceOf, treatmentShortText,
   subcontractSheets, blankSubSheet, subCategories, subIndirectCfg, subLineAmount, subLineProblem, budgetRules,
+  untitledPositionLines, unlocatedTravel, undescribedLines, untypedVehicles,
 } from '../data/lib-entry.mjs';
+import { loadReview, seedReview, flagFor, isAddressed, isIssued, marksLive, severityMeta, reasonLabel, vendorLockWhy } from '../data/lib-review.mjs';
 import * as V from './lib-entry-view';
 
 export { workElements, contract, trips, tripLabel };
@@ -31,7 +34,7 @@ export type Line = any;
 export type ViewKey = 'category' | 'we' | 'code' | 'all';
 export interface ViewState {
   view: ViewKey;
-  filter: 'all' | 'attention';
+  filter: 'all' | 'attention' | 'marked';
   sort: 'manual' | 'amount' | 'name';
   search: string;
   collapsed: Record<string, boolean>;
@@ -119,35 +122,36 @@ export function exitSub() {
   touch();
 }
 
+/** The indirect rate block (cbf-lib-indirect-config) owns the rate and what it
+    applies to; this takes what it broadcasts. While a subcontract's budget is on
+    screen the change is the main budget's, so it waits there. */
+export function setIndirect(cfg: any) {
+  if (!cfg) return;
+  if (store.sub) { outer.cfg = cfg; return; }
+  store.cfg = cfg;
+  touch();
+}
+
 /** How many costs a subcontract's budget holds, not counting calculated fringe. */
 export const subCount = (l: Line) => (sheetOf(l)?.lines ?? []).filter((x: Line) => !isDerivedFringe(x)).length;
 
 let pricedCache: any = null;
 export const priced = () => (pricedCache ??= priceLines(store.lines, store.cfg));
-/** The submit checks of the budget on screen. Inside a subcontract the contract's
-    own two (its indirect rate, its ceiling) do not apply, and BPA's rule for
-    subcontracts does: every cost itemized, no lump sums, no contingency. */
+/** The checks the page head lists for a subcontract's budget. The contract's own
+    gate is the reconciliation rail's (see reconciliation()). Inside a subcontract
+    the contract's own two (its indirect rate, its ceiling) do not apply, and BPA's
+    rule for subcontracts does: every cost itemized, no lump sums, no contingency. */
 export function checks() {
-  /* Only what can go wrong on this page and be put right on it. The engine's list
-     is cut down: its two naming checks become one (a line item cannot be made here
-     without a name, so they fire only when one is cleared), and the indirect rate
-     is not a to-do, since nothing here picks it. Its wording is the grid's
-     ("line"); this version says "line item". */
+  /* Only what can go wrong on this page and be put right on it. A line item
+     without a name, a travel cost without a destination and a vehicle without a
+     type are not in the list: the store refuses each (see `holes`). The engine's
+     wording is the grid's ("line"); this version says "line item". */
   const words = (t: string) => t.replace(/\b(personnel|travel|vehicle) lines?\b/g, (m) => m.replace(/line/, 'line item'))
     .replace(/\b(\d+) lines?\b/g, (_, n) => `${n} line item${n === '1' ? '' : 's'}`).replace(/\bEvery line\b/, 'Every line item');
   const engine = (submitChecksFor(store.lines, store.cfg) as any[]).map((c) => ({ ...c, detail: words(c.detail) }));
   const by = (key: string) => engine.find((c) => c.key === key);
-  const count = (n: number) => `${n} line item${n === 1 ? '' : 's'}`;
-  const unnamed = store.lines.filter((l) => !isDerivedFringe(l) && !nameOf(l).trim()).length;
-  const vague = store.lines.filter((l) => isCustomVehicle(l) && !customVehicle(l)).length;
-  const vehicle = by('vehicle-type');
   const list = [
-    { key: 'named', label: 'Every line item has a name', pass: unnamed === 0,
-      detail: unnamed ? `${count(unnamed)} with no name` : 'Every line item is named' },
     { ...by('months'), label: 'No one is budgeted past the contract period' },
-    { ...by('located'), label: 'Every travel line item says where it goes' },
-    { key: 'vehicle-type', label: 'Every leased or motor pool vehicle says what it is', pass: vehicle.pass && vague === 0,
-      detail: !vehicle.pass ? vehicle.detail : vague ? `${count(vague)} with a vehicle that is not on the list and not described` : 'Every one has a vehicle type' },
     { ...by('nonzero'), label: 'No line item is $0' },
     by('ceiling'),
   ];
@@ -159,6 +163,68 @@ export function checks() {
       detail: bad ? `${bad} ${bad === 1 ? 'line item is' : 'line items are'} a lump sum or contingency` : 'No lump sums and no contingency' },
   ];
 }
+
+/* ── The COR's review ──────────────────────────────────────────────────────────
+   The review is /lib-entry's (src/data/lib-review.mjs): marks anchored to line
+   ids, a status, and the vendor's "addressed" ticks, kept in sessionStorage and
+   announced on the document as 'cbf-lib:review'. The table takes that event and
+   hands the review here, so the three surfaces read one copy of it, like the
+   lines. Who is looking (vendor or COR) is the page's role lens. */
+let review: any = typeof window === 'undefined' ? seedReview() : loadReview();
+export const reviewNow = () => review;
+export function setReview(r: any) {
+  /* The review panel changes its one object in place and sends it again, so the
+     same object is still news. */
+  if (!r) return;
+  review = r;
+  touch();
+}
+export const role = (): 'vendor' | 'cor' =>
+  (typeof document !== 'undefined' && document.documentElement.dataset.cbfRole === 'cor' ? 'cor' : 'vendor');
+/** Repaint every surface: the role lens changed, and with it what is shown. */
+export const refresh = () => touch();
+/** The scope lens (cbf-scope-switch). In MVP scope, what is beyond the first
+    release is not built into the table: accounting codes and a line's own
+    indirect treatment (docs/lib-mvp-scope.md). */
+/** The "MVP+" tag as markup, handed over by the table component (it is esa-badge,
+    which only a component can render). Empty until then, and in MVP scope. */
+let plusTagHtml = '';
+export const setPlusTag = (html: string) => { plusTagHtml = html; };
+export const plusTag = () => (mvp() ? '' : plusTagHtml);
+export const mvp = () => typeof document !== 'undefined' && document.documentElement.dataset.cbfScope === 'mvp';
+
+/** Who can type in the budget, and when (decision 40). The vendor in Draft and
+    Returned. The COR while BPA has it: Submitted (in review) and COR approved,
+    when the contracting officer may still want something changed. Once it is
+    approved, or while it is back with the vendor, the COR reads. */
+export const corCanEdit = () => role() === 'cor' && (review.status === 'in-review' || review.status === 'cor-approved');
+/* What is said over the table. To the vendor: why it can't be typed in. To the
+   COR in review: what they can do here, since both are open to them. */
+export function lockedWhy(): string {
+  if (role() !== 'cor') return vendorLockWhy(review);
+  if (review.status === 'in-review') return 'You can change this budget while you review it. To mark a line item for the vendor, select the flag on its row.';
+  if (review.status === 'cor-approved') return 'You can still change this budget until the contracting officer signs off.';
+  return '';
+}
+export const locked = () => (role() === 'cor' ? !corCanEdit() : !!vendorLockWhy(review));
+
+/** The mark on a line, if whoever is looking may see it: the COR always, the
+    vendor only once the review has been returned or approved. */
+export function markOf(l: Line) {
+  /* No marks on a draft or on an approved budget (decision 49). */
+  if (!marksLive(review)) return null;
+  const f = l ? flagFor(review, l.id) : null;
+  return f && (role() === 'cor' || isIssued(review)) ? f : null;
+}
+export const markDone = (l: Line) => isAddressed(review, l.id);
+/** While the COR is reviewing, every row has a flag button, marked or not: it
+ *  opens the line's side sheet at the review, where a mark is made or changed.
+ *  The side sheet is where everything about a line is done. */
+export const markQuick = () => role() === 'cor' && review.status === 'in-review';
+export const markText = (l: Line) => {
+  const f = markOf(l);
+  return f ? `${(severityMeta as any)[f.severity]?.label ?? 'Marked'}: ${reasonLabel(f.reason)}${markDone(l) ? '. Addressed' : ''}` : '';
+};
 
 const subs = new Set<() => void>();
 export const subscribe = (fn: () => void) => { subs.add(fn); return () => subs.delete(fn); };
@@ -177,23 +243,82 @@ export const byId = (id: string): Line | undefined => store.lines.find((l) => l.
 export const amountOf = (l: Line): number => priced().amounts[l.id] ?? 0;
 
 /* ── Actions ───────────────────────────────────────────────────────────────── */
-export function patch(id: string, p: Record<string, unknown>) {
+/* ── A line always says what it is ─────────────────────────────────────────
+   A position has its title, a travel cost its destination, a vehicle its type,
+   a line the vendor named its description. Nothing here can take that away: an
+   edit that would leave a line without it is refused, and a line started without
+   it is discarded if it is left that way. So there is no check for any of it at
+   submit; there is nothing to find. */
+const holes = (ls: Line[]) =>
+  untitledPositionLines(ls).length + unlocatedTravel(ls).length + undescribedLines(ls).length + untypedVehicles(ls).length
+  + ls.filter((l) => !isDerivedFringe(l) && !nameOf(l).trim()).length
+  + ls.filter((l) => isCustomVehicle(l) && !(l.desc ?? '').trim()).length;
+const refuse = (what: string) => {
+  if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('cbf-libss:refused', { detail: { what } }));
+  return false;
+};
+/* ── Starting the budget (cbf-lib-start, from the Not started stage) ─────────
+   The seeded budget stands in for the copy of the previous contract's. Starting
+   empty clears it; starting from the copy puts it back if it was cleared. */
+const seedLines = clone(costLines) as Line[];
+const seedTrips = clone(trips) as any[];
+export function startBudget(how: 'copy' | 'blank') {
+  if (store.sub) return;
+  if (how === 'blank') { store.lines = []; trips.splice(0, trips.length); }
+  else if (!store.lines.length) { store.lines = clone(seedLines); trips.splice(0, trips.length, ...clone(seedTrips)); }
+  touch();
+}
+
+/** A vehicle line whose kind needs a type and has none yet. */
+export const needsVehicleType = (l: Line) => !!l && untypedVehicles([l]).length > 0;
+/** Drop a line that was started and left without what it is. Returns whether it went. */
+export function discardHollow(id: string): boolean {
+  const index = store.lines.findIndex((l) => l.id === id);
+  const l = store.lines[index];
+  if (!l || !l.pending || !holes([l])) return false;
+  store.lines.splice(index, 1);
+  touch();
+  return true;
+}
+/** Drop a trip that was started and left without where it goes. */
+export function discardBlankTrip(key: string): boolean {
+  const t = tripOf(key);
+  if (!t || (t.locality ?? '').trim() || store.lines.some((l) => l.trip === key)) return false;
+  removeTrip(key);
+  touch();
+  return true;
+}
+
+export function patch(id: string, p: Record<string, unknown>): boolean {
+  if (locked()) return false;
   const l = byId(id);
-  if (!l || isDerivedFringe(l)) return;
+  if (!l || isDerivedFringe(l)) return false;
+  const before = holes([l]);
+  const prev = Object.fromEntries(Object.keys(p).map((k) => [k, [k in l, (l as any)[k]]]));
   Object.assign(l, p);
+  if (holes([l]) > before) {
+    for (const [k, [had, v]] of Object.entries(prev) as [string, [boolean, unknown]][]) { if (had) (l as any)[k] = v; else delete (l as any)[k]; }
+    return refuse('line');
+  }
+  if (l.pending && !holes([l])) delete l.pending;
   if ('qty' in p) settle(l, 'qty');
   if ('acctCode' in p) settle(l, 'acct');
   /* A position is keyed by its title: that key is what its fringe line and any
      line that follows its months find it by. */
   if (isSalaryLine(l) && 'label' in p) l.staffKey = positionKey(l.label);
   touch();
+  return true;
 }
 
-export function patchTrip(key: string, p: Record<string, unknown>) {
+export function patchTrip(key: string, p: Record<string, unknown>): boolean {
+  if (locked()) return false;
   const t = tripOf(key);
-  if (!t) return;
+  if (!t) return false;
+  /* A trip that has said where it goes keeps a destination. */
+  if ('locality' in p && !String(p.locality ?? '').trim() && (t.locality ?? '').trim()) return refuse('trip');
   Object.assign(t, p);
   touch();
+  return true;
 }
 
 let seq = 0;
@@ -284,6 +409,8 @@ export function add(category: string, seed: Record<string, any> = {}): string {
       if (code) { line.acctCode = code; line.assumed = [...(line.assumed ?? []), 'acct']; break; }
     }
   }
+  /* Started without what it is (its name cell opens next): it stays only once it has it. */
+  if (holes([line])) line.pending = true;
   store.lines.splice(at + 1, 0, line);
   touch();
   return line.id;
@@ -486,6 +613,8 @@ export const nameOf = (l: Line) => (isCustomVehicle(l)
     line's kind and place (travel, vehicles, fringe). */
 export const nameTyped = (l: Line) => ['label', 'position'].includes(V.identOf(l));
 
+/** How many type colors there are: the theme's categorical ramp. */
+export const TYPE_TONES = 8;
 export interface TypeSpec { label: string; field?: string; options?: { value: string; label: string }[] }
 const SUPPLIES_LUMP = 'lump';
 /** The "Type" select: what kind of line this is within its category. */
@@ -501,6 +630,11 @@ export function typeOf(l: Line): TypeSpec {
     const lump = { value: SUPPLIES_LUMP, label: 'Supplies lump sum' };
     const options = opts(EQUIPMENT_CLASSES).flatMap((o) => (o.value === 'expensed' && (!store.sub || l.shape === SHAPES.LUMP) ? [o, lump] : [o]));
     return { label: l.shape === SHAPES.LUMP ? lump.label : ((EQUIPMENT_CLASSES.find((c: any) => c.key === l.block) as any)?.label ?? 'Supplies'), field: 'block', options };
+  }
+  /* Rent or a utility: the type decides how indirect treats the line. */
+  if (l.category === 'rent-utilities') {
+    const blocks = (categoryOf(l.category) as any)?.blocks ?? [];
+    return { label: blocks.find((b: any) => b.key === blockOf(l))?.label ?? '', field: 'block', options: opts(blocks) };
   }
   if (l.category === 'personnel-fringe') return { label: 'Benefit total' };
   if (l.shape === SHAPES.TRAVEL) return { label: travelKind(l.travelKind)?.label ?? '', field: 'travelKind', options: opts(TRAVEL_KINDS) };
@@ -578,6 +712,8 @@ export function problemOf(l: Line): string | null {
     line's page. `null` is a calculated or fixed cell. */
 export type Edit = 'text' | 'number' | 'select' | 'we' | 'peek' | null;
 export function editOf(l: Line, col: string): Edit {
+  /* A budget nobody may change still opens: a line's page is where its mark is. */
+  if (locked()) return col === 'name' || col === 'calc' ? 'peek' : null;
   if (isDerivedFringe(l)) return col === 'name' || col === 'calc' ? 'peek' : null;
   switch (col) {
     case 'name': return nameTyped(l) ? 'text' : 'peek';
@@ -591,8 +727,37 @@ export function editOf(l: Line, col: string): Edit {
     case 'calc': return 'peek';
     case 'we': return 'we';
     case 'acct': return hasCode(l) ? 'text' : null;
+    /* A subcontract's split is the base's arithmetic: shown, never picked. */
+    case 'indirect': return l.category === 'subcontracts' ? null : 'select';
     default: return null;
   }
+}
+
+/* ── Indirect, line by line ────────────────────────────────────────────────────
+   Every line answers for itself: it takes the default for its cost
+   group, or a person overrides that with a reason. The answer and
+   where it came from are the engine's (indirectTreatmentOf); this only words it
+   for a cell. */
+export const hasIndirect = () => !store.sub && budgetRules.indirect !== false && (store.cfg?.rate ?? 0) > 0;
+export const treatmentOf = (l: Line) => priced().treatments?.[l.id] ?? indirectTreatmentOf(l, amountOf(l), store.cfg);
+/** A person's exception that has no reason yet, so it does not count. */
+export const indirectPending = (l: Line) => !!l?.indirectOverride?.mode && !indirectOverrideOf(l);
+export function indirectText(l: Line): string {
+  if (indirectPending(l)) return 'Needs a reason';
+  return treatmentShortText(treatmentOf(l));
+}
+export function indirectWhy(l: Line): string {
+  if (indirectPending(l)) return 'Open the line item and give a reason to apply this override.';
+  const t = treatmentOf(l);
+  return `${(TREATMENT_BASIS as any)[t.basis].label}: ${t.detail}`;
+}
+/** Is this line treated differently from its cost group? */
+export const indirectDiffers = (l: Line) => l.category !== 'subcontracts' && !!l.indirectOverride?.mode;
+export const indirectValue = (l: Line): string => indirectChoiceOf(l);
+export const indirectOptions = (l: Line): { label: string; value: string }[] => indirectChoicesFor(l, amountOf(l), store.cfg);
+export function indirectPatch(l: Line, value: string): Record<string, unknown> {
+  if (value.startsWith('o:')) return { indirectOverride: { mode: value.slice(2), reason: l.indirectOverride?.reason ?? '' } };
+  return { indirectOverride: undefined };
 }
 
 /* ── Factors: the numbers a line multiplies ────────────────────────────────────
@@ -609,7 +774,7 @@ export const FACTOR_SLOTS = 5;
 export function factorLabels(category: string): string[] {
   if ((categoryOf(category) as any)?.derived) return [];
   switch (category) {
-    case 'personnel-salary': return ['Staff', 'Time budgeted', 'Time unit'];
+    case 'personnel-salary': return ['Staff', 'Time budgeted', 'Time unit', 'Unit'];
     case 'travel': return ['Quantity', 'Unit', 'Duration or distance', 'Unit', 'Travel days (75%)'];
     case 'vehicles': return ['Vehicle type', 'Quantity', 'Unit', 'Miles per month'];
     case 'meetings': return ['Quantity', 'Unit', 'Duration', 'Unit'];
@@ -641,13 +806,14 @@ export function factorsOf(l: Line): (Factor | null)[] {
   if (isSalaryLine(l)) {
     return [
       { key: 'staff', text: qtyFmt(l.staff ?? 1), edit: 'number' },
-      /* The number carries its unit, and says "each" on the only rows where it
-         could be taken for the total: a position held by more than one person. */
-      /* The unit stays with this number: the Time unit cell beside it reads as part
-         of the rate ("/hour"), and a bare "350" does not say 350 of what. */
-      { key: 'qty', text: `${numText(l.qty ?? 0)} ${unitFor(l.qty ?? 0, timeUnitOf(l)?.plural)}${(l.staff ?? 1) > 1 ? ' each' : ''}`, edit: 'number' },
+      { key: 'qty', text: numText(l.qty ?? 0), edit: 'number' },
       /* Read with the rate beside it: "$4,750" "/month". */
       { key: 'timeUnit', text: `/${(timeUnitOf(l)?.label ?? '').toLowerCase()}`, edit: 'select' },
+      /* The number's unit, in its own cell beside it like every other unit in the
+         table. It is the time unit again, in the plural, and says "each" on the
+         only rows where the number could be taken for the total: a position held
+         by more than one person. */
+      { key: 'qtyUnit', text: `${unitFor(l.qty ?? 0, timeUnitOf(l)?.plural)}${(l.staff ?? 1) > 1 ? ' each' : ''}`, edit: null, why: 'Follows the time unit' },
     ];
   }
   const qty: Factor = l.qtyFrom
@@ -676,6 +842,7 @@ export function optionsOf(l: Line, col: string): { label: string; value: string;
     const t = typeOf(l);
     return (t.options ?? []).map((o) => ({ ...o, checked: o.label === t.label }));
   }
+  if (col === 'indirect') return indirectOptions(l).map((o) => ({ ...o, checked: o.value === indirectValue(l) }));
   if (col === 'timeUnit') return TIME_UNITS.map((u: any) => ({ label: u.label, value: u.key, checked: u.key === (l.timeUnit ?? 'month') }));
   if (col === 'vehicleType') return V.vehicleTypeOptions().map((o: any) => ({ ...o, checked: o.value === l.vehicleType,
     label: o.value === 'custom' && isCustomVehicle(l) && customVehicle(l) ? `Another type: ${customVehicle(l)}` : o.label }));
@@ -685,6 +852,7 @@ export function optionsOf(l: Line, col: string): { label: string; value: string;
 /** The patch a select pick makes. */
 export function selectPatch(l: Line, col: string, value: string): Record<string, unknown> {
   if (col === 'type') return typePatch(l, value);
+  if (col === 'indirect') return indirectPatch(l, value);
   if (col === 'timeUnit') return { timeUnit: value, qtyUnit: (TIME_UNITS.find((u: any) => u.key === value) as any)?.plural ?? 'months' };
   if (col === 'vehicleType') return { vehicleType: value, ...(l.shape === SHAPES.AUTHORITY ? { gsaKey: gsaKeyForVehicle(l.vehicleKind, value) } : {}) };
   return {};
@@ -722,7 +890,8 @@ export function cellPatch(col: string, value: string, l?: Line): Record<string, 
       return { [col]: num(value) };
     case 'qtyUnit': return { qtyUnit: value.trim() };
     case 'acct': return { acctCode: value.trim() };
-    case 'vehicleDesc': return { desc: value.trim() };
+    /* Describing a vehicle is what makes it "another type": both land together. */
+    case 'vehicleDesc': return { desc: value.trim(), ...selectPatch(l, 'vehicleType', 'custom') };
     default: return {};
   }
 }
@@ -768,6 +937,7 @@ export interface Group {
 
 const matches = (l: Line, vs: ViewState) => {
   if (vs.filter === 'attention' && !problemOf(l)) return false;
+  if (vs.filter === 'marked' && !markOf(l)) return false;
   const q = vs.search.trim().toLowerCase();
   return !q || nameOf(l).toLowerCase().includes(q) || codeOf(l).toLowerCase().includes(q);
 };
@@ -852,7 +1022,9 @@ export function templatesFor(category: string, { inTrip = false } = {}): { label
     case 'travel':
       return [
         ...(inTrip ? [] : [{ label: 'Trip', hint: 'A journey. Its line items go under it.', seed: null, trip: true }]),
-        ...TRAVEL_KINDS.map((k: any) => ({ label: k.label, hint: [k.countLabel, k.durationLabel].filter(Boolean).join(' × '), seed: { travelKind: k.key } })),
+        /* A travel cost belongs to a trip, which is where it says where it goes:
+           outside one, the only thing to add is the trip. */
+        ...(inTrip ? TRAVEL_KINDS.map((k: any) => ({ label: k.label, hint: [k.countLabel, k.durationLabel].filter(Boolean).join(' × '), seed: { travelKind: k.key } })) : []),
       ];
     case 'vehicles':
       return VEHICLE_KINDS.map((k: any) => ({ label: k.label, hint: k.gsaKind ? 'GSA rate' : '', seed: { vehicleKind: k.key } }));
@@ -895,6 +1067,7 @@ const P: Record<string, string> = {
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
   open: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
   link: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
@@ -924,9 +1097,15 @@ export interface Col { key: string; label: string; icon: string; num?: boolean; 
   kind?: boolean;
   /** A heading too long for its own column runs over the next one too (`over`),
       and that next column then has no heading of its own (`under`). */
-  over?: number; under?: boolean }
+  over?: number; under?: boolean;
+  /** Beyond the first release: the heading carries the MVP+ tag. */
+  plus?: boolean }
 
-const NAME_LABEL: Record<string, string> = { 'personnel-salary': 'Position', 'personnel-fringe': 'Benefit', supplies: 'Item' };
+/* The name and rate headings are the category's own, the same words the grid
+   shows: a price is a "Cost per unit", a published or pay rate a "Rate". Only a
+   fringe line's name differs, since here it is named for its position. */
+const colsOf = (category: string) => (categories.find((c: any) => c.key === category) as any)?.columns ?? {};
+const nameLabel = (category: string) => (category === 'personnel-fringe' ? 'Benefit' : colsOf(category).line);
 
 /** The columns of a group. Grouped by category, a group shows its own factor
     columns. The other views mix categories, so they show what every line shares
@@ -935,12 +1114,15 @@ export function columnsFor(vs: ViewState, category = ''): Col[] {
   const tail: Col[] = [
     { key: 'amount', label: 'Amount', icon: 'sigma', num: true },
     ...(SHOW_WE ? [{ key: 'we', label: 'Work elements', icon: 'list' }] : []),
-    { key: 'acct', label: 'Accounting code', icon: 'text' },
+    ...(mvp() ? [] : [{ key: 'acct', label: 'Accounting code', icon: 'text', plus: true }]),
+    /* Whether the indirect rate reaches this line. A subcontract's own budget
+       carries no indirect, so it has no such column. */
+    ...(hasIndirect() ? [{ key: 'indirect', label: 'Indirect', icon: 'select' }] : []),
   ];
   const head: Col[] = [
     /* "Benefit" only when fringe is typed by benefit category; a calculated fringe
        line is named for its position. */
-    { key: 'name', label: (category === 'personnel-fringe' && fringeMode.mode !== 'categories' ? '' : NAME_LABEL[category]) || 'Line item', icon: 'text' },
+    { key: 'name', label: (category === 'personnel-fringe' && fringeMode.mode !== 'categories' ? '' : nameLabel(category)) || 'Line item', icon: 'text' },
     { key: 'type', label: 'Type', icon: 'select' },
   ];
   if (vs.view !== 'category') return [...head, { key: 'calc', label: 'Calculation', icon: 'sigma' }, ...tail];
@@ -951,12 +1133,17 @@ export function columnsFor(vs: ViewState, category = ''): Col[] {
   const slots: Col[] = labels.length
     ? labels.map((label, i) => ({ key: `f${i}`, label, icon: '', num: !TEXT_FACTORS.has(label), slot: i, span: spans[i] }))
     : [{ key: 'f0', label: '', icon: 'hash', slot: 0, span: FACTOR_SLOTS }];
-  const rate: Col = { key: 'rate', label: 'Rate', icon: 'dollar', num: true };
+  const rate: Col = { key: 'rate', label: colsOf(category).rate || 'Rate', icon: 'dollar', num: true };
   /* A position is read pay first: what it is paid, per what, for how long (the
      time sits beside the unit it is counted in), and last how many people, the
      multiplier that is usually 1. */
   /* It has no Type column either, so its name takes that column's room. */
-  if (category === 'personnel-salary') return [{ ...head[0], span: 2 }, rate, { ...slots[2], span: 1 }, { ...slots[1], span: 2 }, { ...slots[0], span: 2 }, ...tail];
+  /* "Time budgeted" heads the number and its unit together, as "Duration or
+     distance" does on a travel line item. */
+  /* Five cells sit on the six shared factor columns, so one takes two. It is the
+     time unit ("/pay period"), not Staff: Staff is a one-digit number and was
+     18rem wide when it took the spare. */
+  if (category === 'personnel-salary') return [{ ...head[0], span: 2 }, rate, { ...slots[2], span: 2 }, { ...slots[1], span: 1, over: 2 }, { ...slots[3], span: 1, under: true }, { ...slots[0], span: 1 }, ...tail];
   /* A subcontract has no type or rate on its row: the name, then the door into its
      own budget across everything up to the amount. */
   if (category === 'subcontracts') return [{ ...head[0], span: 2 }, { ...slots[0], span: FACTOR_SLOTS + 1 }, ...tail.map((c) => (c.key === 'acct' ? { ...c, label: '' } : c))];
@@ -971,7 +1158,9 @@ export function columnsFor(vs: ViewState, category = ''): Col[] {
 }
 const gridOf = (vs: ViewState) =>
   (vs.view === 'category' ? ['name', 'type', 'fn', 'fu', 'fn', 'fu', 'fl', 'rate', 'amount', 'we', 'acct'] : ['name', 'type', 'calc', 'amount', 'we', 'acct'])
-    .filter((k) => SHOW_WE || k !== 'we');
+    .filter((k) => SHOW_WE || k !== 'we')
+    .filter((k) => !mvp() || k !== 'acct')
+    .concat(hasIndirect() ? ['indirect'] : []);
 
 const weTags = (l: Line) =>
   V.allocEntries(l).map(([id, share]) => `<span class="cbf-libss__tag" data-we="${esc(id)}" title="${esc(weShort(id))}">${esc(id)} <span class="cbf-libss__tag-share">${share}%</span></span>`).join('');
@@ -992,7 +1181,13 @@ function td(l: Line, o: { col: string; label: string; inner: string; edit: Edit;
     return `${plain.slice(0, open)}<esa-tooltip class="cbf-libss__tip" position="left" text="${esc(tip)}">${TIP_OPEN}${plain.slice(open, -5)}</span></esa-tooltip></td>`;
   }
   if (o.assumed) o = { ...o, why: 'Filled in for you. Check it, then type over it or press Enter to keep it.', inner: `${o.inner}<span class="visually-hidden"> (filled in for you, not confirmed)</span>` };
-  const attrs = `class="cbf-libss__cell${o.num ? ' cbf-libss__cell--num' : ''}${o.edit ? '' : ' cbf-libss__cell--ro'}${o.assumed ? ' cbf-libss__cell--assumed' : ''}" data-col="${o.col}"${(o.span ?? 1) > 1 ? ` colspan="${o.span}"` : ''}`;
+  /* Shaded = you cannot type in it. That is also true of a value that is looked
+     up or follows another line (a GSA lodging or per diem rate, the mileage
+     rate, a quantity tied to another line): clicking it opens the line, where
+     the place or the schedule it comes from is chosen, but the number itself is
+     not typed. So it takes the locked shade too; only the name stays plain. */
+  const fixed = !o.edit || (o.edit === 'peek' && o.col !== 'name');
+  const attrs = `class="cbf-libss__cell${o.num ? ' cbf-libss__cell--num' : ''}${fixed ? ' cbf-libss__cell--ro' : ''}${o.assumed ? ' cbf-libss__cell--assumed' : ''}" data-col="${o.col}"${(o.span ?? 1) > 1 ? ` colspan="${o.span}"` : ''}`;
   if (!o.edit) return `<td ${attrs}><span class="cbf-libss__ro"${o.why ? ` title="${esc(o.why)}"` : ''}>${o.inner}</span></td>`;
   const label = `${o.label}, ${nameOf(l) || 'untitled line item'}`;
   return `<td ${attrs}><button type="button" class="cbf-libss__cellbtn" data-cell data-id="${esc(l.id)}" data-col="${o.col}" data-edit="${o.edit}" aria-label="${esc(label)}"${o.why ? ` title="${esc(o.why)}"` : ''}>${o.inner || (o.empty ? `<span class="cbf-libss__empty${o.need ? ' cbf-libss__empty--need' : ''}">${o.empty}</span>` : '')}</button></td>`;
@@ -1007,19 +1202,34 @@ function cell(l: Line, c: Col, row: Row, slot: number): string {
   if (c.key.startsWith('f')) {
     const f = factorsOf(l)[slot] ?? null;
     if (!f) return `<td class="cbf-libss__cell cbf-libss__cell--ro" data-col="${c.key}"${(c.span ?? 1) > 1 ? ` colspan="${c.span}"` : ''}></td>`;
-    return td(l, { col: f.key, label: c.label, inner: esc(f.text), edit: f.edit, span: c.span, why: f.why, num: NUMBER_FACTORS.has(f.key),
+    return td(l, { col: f.key, label: c.label, inner: esc(f.text), edit: locked() ? null : f.edit, span: c.span, why: f.why, num: NUMBER_FACTORS.has(f.key),
       assumed: isAssumed(l, f.key), need: NUMBER_FACTORS.has(f.key),
       empty: NUMBER_FACTORS.has(f.key) ? 'Enter' : f.key === 'qtyUnit' ? 'Add a unit' : f.key === 'vehicleType' ? (isCustomVehicle(l) ? 'Describe the vehicle' : 'Pick a type') : '' });
   }
   const edit = editOf(l, c.key);
   const base = { col: c.key, label: c.label, edit, num: c.num };
   switch (c.key) {
-    case 'type': { const t = typeOf(l).label; return td(l, { ...base, inner: t ? `<span class="cbf-libss__tag" data-kind="type">${esc(t)}</span>` : '' }); }
+    case 'type': {
+      const spec = typeOf(l);
+      const t = spec.label;
+      /* A type's color is its place in its category's own list, so the same type
+         is the same color on every line item and a new line item changes none. A
+         type nobody picked (calculated, a benefit total) stays neutral. */
+      const at = spec.options?.findIndex((o) => o.label === t) ?? -1;
+      const tone = at >= 0 ? ` data-tone="${(at % TYPE_TONES) + 1}"` : '';
+      return td(l, { ...base, inner: t ? `<span class="cbf-libss__tag" data-kind="type"${tone}>${esc(t)}</span>` : '' });
+    }
     case 'rate': return td(l, { ...base, inner: esc(rateText(l)), why: isDerivedFringe(l) ? 'Calculated from the salary lines' : isScheduleRated(l) && !isCustomVehicle(l) ? 'A published rate. Open the line item to change it.' : '' });
     case 'calc': return td(l, { ...base, inner: esc(formulaText(l)), why: 'Open the line item to change these numbers' });
     case 'amount': return td(l, { ...base, inner: esc(V.money(row.share ?? amountOf(l))), tip: amountFormula(l, row.share) });
     case 'we': return td(l, { ...base, inner: weTags(l) });
     case 'acct': return td(l, { ...base, inner: esc(codeOf(l)), empty: 'Add a code', assumed: isAssumed(l, 'acct') });
+    /* A line that differs from its group says so in words. It used to be drawn
+       as a chip, which read as an inconsistency: nothing said what the chip meant. */
+    case 'indirect': {
+      const text = esc(indirectText(l));
+      return td(l, { ...base, inner: indirectDiffers(l) ? `${text} · this line only` : text, why: indirectWhy(l) });
+    }
     default: return '';
   }
 }
@@ -1034,21 +1244,27 @@ function lineRow(row: Row, cols: Col[]): string {
   /* The type as the name: just the type under a trip, which states the place; with
      the place where no trip row does (a travel line item on its own). */
   const kind = cols[0].kind && !!typeOf(l).options;
+  /* Locked, the type is shown and not picked: the cell opens the line instead. */
+  const pick = kind && !locked();
+  const mark = markOf(l);
   const shown = !kind ? name : l.shape === SHAPES.TRAVEL && !l.trip ? name : typeOf(l).label;
   const nameCell = `
     <td class="cbf-libss__cell cbf-libss__cell--name" data-col="name" data-depth="${row.depth}"${(cols[0].span ?? 1) > 1 ? ` colspan="${cols[0].span}"` : ''}>
       <span class="cbf-libss__name">
-        <button type="button" class="cbf-libss__cellbtn" data-cell data-id="${esc(l.id)}" data-col="${kind ? 'type' : 'name'}" data-edit="${kind ? 'select' : edit}" aria-label="${kind ? 'Type' : esc(cols[0].label)}, ${esc(name || 'untitled line item')}">
+        <button type="button" class="cbf-libss__cellbtn" data-cell data-id="${esc(l.id)}" data-col="${pick ? 'type' : 'name'}" data-edit="${pick ? 'select' : edit}" aria-label="${pick ? 'Type' : esc(cols[0].label || 'Line item')}, ${esc(name || 'untitled line item')}">
           ${shown ? esc(shown) : '<span class="cbf-libss__empty">Untitled</span>'}
         </button>
         ${problem ? `<span class="cbf-libss__flag" title="${esc(problem)}">${ico('alert')}<span class="visually-hidden">${esc(problem)}</span></span>` : ''}
-        ${notes ? `<span class="cbf-libss__notes" title="${notes} comment${notes === 1 ? '' : 's'}">${ico('message')}${notes}</span>` : ''}
+        ${/* bcn-lego-checked: the COR's mark is a row control like "Open" beside it, repainted in the browser with the row, so it is a button here and not the server-rendered esa-icon-button. */''}
+        ${mark ? `<button type="button" class="cbf-libss__mark" data-open="${esc(l.id)}" data-focus="mark" data-sev="${esc(mark.severity)}"${markDone(l) ? ' data-done' : ''} title="${esc(markText(l))}">${ico(markDone(l) ? 'check' : 'flag')}<span class="cbf-libss__mark-hit" aria-hidden="true"></span><span class="visually-hidden">BPA review. ${esc(markText(l))}. ${markQuick() ? 'Open the line item to change the mark.' : 'Open the line item.'}</span></button>`
+          : markQuick() ? `<button type="button" class="cbf-libss__mark cbf-libss__mark--add" data-open="${esc(l.id)}" data-focus="mark" title="Mark this line item">${ico('flag')}<span class="cbf-libss__mark-hit" aria-hidden="true"></span><span class="visually-hidden">Mark ${esc(name || 'this line item')} for the vendor</span></button>` : ''}
+        ${notes ? `<span class="cbf-libss__notes" data-mvp-plus title="${notes} comment${notes === 1 ? '' : 's'}">${ico('message')}${notes}</span>` : ''}
         <button type="button" class="cbf-libss__open" data-open="${esc(l.id)}" aria-label="Open ${esc(name || 'untitled line item')}">${ico('open')}Open</button>
       </span>
     </td>`;
   return `
-    <tr class="cbf-libss__row" data-id="${esc(l.id)}"${derived ? ' data-derived' : ''}${problem ? ' data-problem' : ''}>
-      <td class="cbf-libss__gutter">${derived ? '' : `<button type="button" class="cbf-libss__handle" data-row-menu="${esc(l.id)}" draggable="true" aria-haspopup="menu" title="Drag to move. Click for actions." aria-label="Actions for ${esc(name || 'untitled line item')}">${ico('grip')}</button>`}</td>
+    <tr class="cbf-libss__row" data-id="${esc(l.id)}"${derived ? ' data-derived' : ''}${problem ? ' data-problem' : ''}${mark ? ' data-marked' : ''}>
+      <td class="cbf-libss__gutter">${derived || locked() ? '' : `<button type="button" class="cbf-libss__handle" data-row-menu="${esc(l.id)}" draggable="true" aria-haspopup="menu" title="Drag to move. Click for actions." aria-label="Actions for ${esc(name || 'untitled line item')}">${ico('grip')}</button>`}</td>
       ${nameCell}
       ${cols.slice(1).map((c) => cell(l, c, row, c.slot ?? 0)).join('')}
     </tr>`;
@@ -1073,7 +1289,7 @@ function tripRow(t: any, vs: ViewState, span: number): [string, string] {
           <button type="button" class="cbf-libss__open" data-open-trip="${esc(t.key)}" aria-label="Open the trip to ${esc(tripLabel(t))}">${ico('open')}Open</button>
         </span>
       </td>
-      <td class="cbf-libss__cell cbf-libss__cell--num" data-col="occurrences"><button type="button" class="cbf-libss__cellbtn" data-cell data-trip-cell="${esc(t.key)}" data-col="occurrences" data-edit="number" aria-label="Times the trip to ${esc(tripLabel(t))} happens" title="Every line item under this trip repeats this many times">${n}</button></td>
+      <td class="cbf-libss__cell cbf-libss__cell--num${locked() ? ' cbf-libss__cell--ro' : ''}" data-col="occurrences"><button type="button" class="cbf-libss__cellbtn" data-cell data-trip-cell="${esc(t.key)}" data-col="occurrences" data-edit="number" aria-label="Times the trip to ${esc(tripLabel(t))} happens" title="Every line item under this trip repeats this many times">${n}</button></td>
       <td class="cbf-libss__cell cbf-libss__cell--ro"><span class="cbf-libss__ro">${n === 1 ? 'time' : 'times'}</span></td>
       <td class="cbf-libss__cell cbf-libss__cell--ro" colspan="${FACTOR_SLOTS - 2}"><span class="cbf-libss__ro">${kids.length} line item${kids.length === 1 ? '' : 's'}</span></td>
       <td class="cbf-libss__cell cbf-libss__cell--ro" data-col="rate"></td>
@@ -1081,7 +1297,7 @@ function tripRow(t: any, vs: ViewState, span: number): [string, string] {
       ${SHOW_WE ? '<td class="cbf-libss__cell cbf-libss__cell--ro" data-col="we"></td>' : ''}
       <td class="cbf-libss__cell cbf-libss__cell--ro" data-col="acct"></td>
     </tr>`;
-  const add = open ? `<tr class="cbf-libss__new cbf-libss__new--sub"><td class="cbf-libss__gutter"></td><td data-depth="1"><button type="button" class="cbf-libss__newbtn" data-new="travel" data-new-trip="${esc(t.key)}">${ico('plus')}New line item for this trip</button></td><td colspan="${span - 1}"></td></tr>` : '';
+  const add = open && !locked() ? `<tr class="cbf-libss__new cbf-libss__new--sub"><td class="cbf-libss__gutter"></td><td data-depth="1"><button type="button" class="cbf-libss__newbtn" data-new="travel" data-new-trip="${esc(t.key)}">${ico('plus')}New line item for this trip</button></td><td colspan="${span - 1}"></td></tr>` : '';
   return [head, add];
 }
 
@@ -1107,7 +1323,7 @@ function rowsHtml(g: Group, vs: ViewState, cols: Col[], span: number): string {
 const headRow = (cols: Col[]) => `
   <tr class="cbf-libss__heads">
     <th class="cbf-libss__gutter" aria-hidden="true"></th>
-    ${cols.filter((c) => !c.under).map((c) => `<th scope="col" class="cbf-libss__th${c.num && !c.over ? ' cbf-libss__th--num' : ''}" data-col="${c.key}"${(c.over ?? c.span ?? 1) > 1 ? ` colspan="${c.over ?? c.span}"` : ''}>${c.label ? `${c.icon ? ico(c.icon) : ''}<span>${c.label}</span>` : ''}</th>`).join('')}
+    ${cols.filter((c) => !c.under).map((c) => `<th scope="col" class="cbf-libss__th${c.num && !c.over ? ' cbf-libss__th--num' : ''}" data-col="${c.key}"${(c.over ?? c.span ?? 1) > 1 ? ` colspan="${c.over ?? c.span}"` : ''}>${c.label ? `${c.icon ? ico(c.icon) : ''}<span>${c.label}</span>${c.plus && plusTag() ? `&ensp;${plusTag()}` : ''}` : ''}</th>`).join('')}
   </tr>`;
 
 export function tableHtml(vs: ViewState): string {
@@ -1142,7 +1358,7 @@ export function tableHtml(vs: ViewState): string {
         </th>
       </tr>`;
     if (!open) return `<tbody data-group="${esc(g.key)}">${header}</tbody>`;
-    const add = g.addable ? `
+    const add = g.addable && !locked() ? `
       <tr class="cbf-libss__new">
         <td class="cbf-libss__gutter"></td>
         <td><button type="button" class="cbf-libss__newbtn" data-new="${esc(g.category)}" data-new-group="${esc(g.key)}">${ico('plus')}New line item</button></td>
@@ -1161,19 +1377,38 @@ export function tableHtml(vs: ViewState): string {
   return head + body;
 }
 
+/* ── What the reconciliation rail is told ────────────────────────────────────
+   cbf-lib-reconcile-rail is /lib-entry's, and it listens for the grid's
+   'cbf-lib:totals'. This is that event's detail, from this store's lines: the
+   money, and the engine's whole gate and COR notes, so the rail reads the same
+   here as beside the grid. The contract's budget only: a subcontract's has no
+   ceiling and no submit. */
+export function reconciliation() {
+  const p = priced();
+  const t = p.totals;
+  return {
+    lines: store.lines,
+    amounts: p.amounts,
+    config: store.cfg,
+    total: t.total,
+    direct: t.direct,
+    indirect: t.indirect,
+    indirectBase: t.indirectBase,
+    excluded: t.excluded,
+    excludedBy: t.excludedBy,
+    remaining: t.remaining,
+    pctOfValue: t.pctOfValue,
+    checks: submitChecksFor(store.lines, store.cfg),
+    advisories: advisoriesFor(store.lines, store.cfg),
+  };
+}
+
 /* ── The page's own rollups ────────────────────────────────────────────────── */
 export function rollups() {
   const t = priced().totals;
   return {
     sub: store.sub?.name ?? '',
     direct: V.money(t.direct),
-    indirect: V.money(t.indirect),
-    indirectNote: `${pct(store.cfg.rate)} of ${V.money(t.indirectBase)}`,
     total: V.money(t.total),
-    remaining: t.remaining < 0 ? `${V.money(Math.abs(t.remaining))} over` : V.money(t.remaining),
-    over: t.remaining < 0,
-    pct: Math.round(t.pctOfValue * 100),
-    value: V.money(contract.contractValue),
-    fringe: pct(fringePctOf({}), 1),
   };
 }

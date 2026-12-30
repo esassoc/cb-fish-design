@@ -13,16 +13,37 @@
  *   import   the workbook the vendor already keeps in Excel.
  *   blank    add lines section by section.
  *
- * It asks nothing else. How the vendor budgets fringe is a setup choice too, but
- * it means nothing before there is a salary line and a copied budget already
- * made it, so it lives in Budget settings with the rest (cbf-lib-settings).
+ * This screen asks ONE thing, where the lines come from, and shows no setting
+ * to fill in: a field that only matters to one of the paths is not put in front
+ * of a vendor who is taking another. A copied budget states the fringe and
+ * indirect terms it brings. An empty one has settings to choose (how fringe is
+ * budgeted, the indirect rate), so choosing it starts the budget and then shows
+ * Budget settings (cbf-lib-settings) as the step before the budget, "Set up this
+ * budget". It is a view in the budget's place, not a window over it. The usual
+ * answers are already chosen there, so it can be left as it is.
  *
  * All three land lines in the same grid through the same door, so none of them
  * is a commitment: a budget copied from last year can still take an import or a
- * hand-typed line. Changing an APPROVED budget is not offered here. That is a
- * change request and it starts from the approved budget (cbf-lib-change-panel).
+ * hand-typed line.
  *
- * WHEN IT SHOWS: the budget is blank (the demo's "Clear all entries") and the
+ * Changing an APPROVED budget is not offered here. A change starts from the
+ * approved budget itself, which stays on the page: once the COR has opened a
+ * change request, the review panel over it (cbf-lib-review-panel) carries the
+ * vendor's "Start the change" (CCR-31).
+ *
+ * WHEN IT SHOWS: to the vendor, while the budget is Not started (the LIB stage
+ * before Draft), and on the grid also whenever the budget is blank (the demo's
+ * "Clear all entries"). Choosing a path makes the budget a Draft. Used by both
+ * line item budget pages; it sits above the page's working area (the element
+ * marked `data-lib-body`) and hides it while it shows.
+ *
+ * In the prototype the page already holds a seeded budget, so from Not started
+ * that budget stands in for the copy of last year's: "Review and copy" reveals
+ * it, and the empty budget clears it. The spreadsheet page passes `basic`: it has
+ * no copy-from-another-contract or import dialog yet, so it offers the two paths
+ * it can carry out.
+ *
+ * (Grid, blank budget:) the
  * viewer is the vendor. While it shows, `<html data-cbf-lib-starting>` hides the
  * grid, the blocks under it and the reconciliation rail (a $0 total and a submit
  * checklist say nothing about a budget that does not exist yet; the contract
@@ -33,6 +54,8 @@
  * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
  * DISPATCH 'cbf-lib:open-copy'    detail: { whole: true, contract? }
  * DISPATCH 'cbf-lib:open-import'
+ * DISPATCH 'cbf-lib:open-settings' after the empty budget is started
+ * LISTEN   'cbf-lib:settings-closed' once, to go on to the first line
  * LISTEN   'cbf-lib:imported'     lines arrived by any path: the start is over
  *
  *
@@ -47,14 +70,26 @@
 import EsaCard from '@esa/ecology/esa-card.astro';
 import EsaButton from '@esa/ecology/esa-button.astro';
 import EsaBadge from '@esa/ecology/esa-badge.astro';
-import { contract, usd } from '../../data/lib-entry.mjs';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
+import { contract, usd, pct, indirectConfig, resolveIndirect, fringeDefaults } from '../../data/lib-entry.mjs';
 import { predecessor, budgetSummary } from '../../data/lib-start.mjs';
 
+interface Props {
+  /** Only the two paths every page can carry out: copy the previous contract's, or start empty. */
+  basic?: boolean;
+}
+const { basic = false } = Astro.props;
 const prev = predecessor();
 const sum = prev ? budgetSummary(prev) : null;
+/* The organization's indirect terms are known to the system (decision 3). */
+const ind = resolveIndirect(indirectConfig);
+const indirectText = ind.picks.length
+  ? `${pct(indirectConfig.rate)}${ind.segments.length > 1 ? ' blended' : ''} (${ind.picks.map((r) => r.label).join(', ')})`
+  : '';
+const fringeText = `${pct(fringeDefaults.pct, 1)} of salary per position`;
 ---
 
-<section class="cbf-lst" data-lib-start data-prev={prev?.id ?? ''} aria-labelledby="cbf-lst-title" hidden>
+<section class="cbf-lst" data-lib-start data-prev={prev?.id ?? ''} data-basic={basic || undefined} aria-labelledby="cbf-lst-title" hidden>
   <div class="stack" data-gap="lg">
     <header class="stack" data-gap="2xs">
       <h2 id="cbf-lst-title" class="typography-heading-md">Start this budget</h2>
@@ -76,6 +111,9 @@ const sum = prev ? budgetSummary(prev) : null;
               <p class="cbf-lst__text typography-body-md">
                 <span class="cbf-lst__detail">{prev.period} · {sum.lines} lines · {usd(sum.direct)}</span>
               </p>
+              <p class="cbf-lst__text cbf-lst__detail typography-body-sm">
+                Comes with its settings: fringe at {fringeText}{indirectText && `; indirect at ${indirectText}`}.
+              </p>
             </>
           ) : (
             <>
@@ -92,19 +130,28 @@ const sum = prev ? budgetSummary(prev) : null;
               <EsaButton size="md" variant="primary" icon="copy">Review and copy</EsaButton>
             </span>
           )}
-          <span data-start-copy-other>
-            <EsaButton size="md" variant="secondary" appearance={prev ? 'ghost' : 'outline'}>
-              {prev ? 'Choose another contract' : 'Choose a contract'}
-            </EsaButton>
-          </span>
+          {!basic && (
+            <span data-start-copy-other>
+              <EsaButton size="md" variant="secondary" appearance={prev ? 'ghost' : 'outline'}>
+                {prev ? 'Choose another contract' : 'Choose a contract'}
+              </EsaButton>
+            </span>
+          )}
         </div>
       </div>
     </EsaCard>
 
     <div class="grid" data-gap="lg" style="--grid-min: 22rem">
+      {/* Beyond the first release (docs/lib-mvp-scope.md, deferred). Quiet: the
+          tag sits by the card's own heading, so the grid keeps its cells. */}
+      {!basic && (
+      <CbfMvpPlus quiet>
       <EsaCard variant="outlined">
         <div class="stack" data-gap="sm">
-          <h3 class="typography-heading-sm">Import a spreadsheet</h3>
+          <div class="cluster" data-gap="xs">
+            <h3 class="typography-heading-sm">Import a spreadsheet</h3>
+            <EsaBadge value="MVP+" variant="info" size="sm" />
+          </div>
           <p class="cbf-lst__text typography-body-md">
             Upload the budget you keep in Excel. You check every line before it’s added.
           </p>
@@ -113,14 +160,17 @@ const sum = prev ? budgetSummary(prev) : null;
           </span>
         </div>
       </EsaCard>
+      </CbfMvpPlus>
+      )}
       <EsaCard variant="outlined">
         <div class="stack" data-gap="sm">
           <h3 class="typography-heading-sm">Start with an empty budget</h3>
           <p class="cbf-lst__text typography-body-md">
             Add lines section by section. For a new project with nothing to reuse.
           </p>
+          <p class="cbf-lst__text cbf-lst__detail typography-body-sm">You set up the budget next. The usual choices are already selected.</p>
           <span data-start-blank>
-            <EsaButton size="md" variant="secondary" appearance="outline" icon="plus">Add the first line</EsaButton>
+            <EsaButton size="md" variant="secondary" appearance="outline" icon="plus">Start an empty budget</EsaButton>
           </span>
         </div>
       </EsaCard>
@@ -129,7 +179,10 @@ const sum = prev ? budgetSummary(prev) : null;
 </section>
 
 <script>
-  import { isBlank, isAllSubs } from '../../data/lib-demo.mjs';
+  import { isBlank, isAllSubs, BLANK_KEY } from '../../data/lib-demo.mjs';
+  import { FRINGE_MODES } from '../../data/lib-entry.mjs';
+  import { chooseFringe } from '../../data/lib-start.mjs';
+  import { loadReview, saveReview, fireReview, blankReview } from '../../data/lib-review.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-lib-start]');
   if (root) init(root);
@@ -137,37 +190,96 @@ const sum = prev ? budgetSummary(prev) : null;
   function init(root: HTMLElement) {
     const html = document.documentElement;
     const isVendor = () => html.dataset.cbfRole !== 'cor';
+    const notStarted = () => loadReview().status === 'not-started';
+    /* The page holds the seeded budget: from Not started it stands in for the
+       copy of last year's. A blank grid has the real copy and import dialogs. */
+    const seeded = !isBlank();
+    const STARTED = 'cbf-lib-started';
+    const flag = () => { try { return window.sessionStorage?.getItem(STARTED) === '1'; } catch { return false; } };
     /* Once lines have arrived, or the vendor chose the empty budget, the start
        is over for this page load, whatever the role lens does next. */
-    let done = !isBlank() || isAllSubs();
+    let done = seeded || isAllSubs() || flag();
 
     const paint = () => {
-      const on = !done && isVendor();
+      const on = isVendor() && (notStarted() || !done);
       root.hidden = !on;
       html.toggleAttribute('data-cbf-lib-starting', on);
     };
-    const finish = () => { done = true; paint(); };
+    /** The contract the lines were copied from, when that is the path taken. */
+    let copying = '';
+    /** Choosing a path is what makes a budget a draft. */
+    const begin = () => {
+      const review = loadReview();
+      if (review.status !== 'not-started') return;
+      /* A budget that starts now has no review on it yet. */
+      const next = { ...blankReview(), status: 'draft', copiedFrom: copying, copied: copying };
+      saveReview(next);
+      fireReview(next);
+    };
+    const finish = () => { done = true; begin(); paint(); };
+
+    /* ── The empty budget's settings: chosen in Budget settings, over the budget ── */
+    const SETTINGS_KEY = 'cbf-lib-start-settings';
+    const openSettings = () => document.dispatchEvent(new CustomEvent('cbf-lib:open-settings', { detail: { setup: true } }));
+    /* The grid reloads to show its empty budget: the settings open once it has. */
+    try {
+      if (window.sessionStorage?.getItem(SETTINGS_KEY)) {
+        window.sessionStorage?.removeItem(SETTINGS_KEY);
+        window.requestAnimationFrame(() => window.requestAnimationFrame(openSettings));
+      }
+    } catch { /* no storage */ }
 
     root.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t.closest('[data-start-copy]')) {
-        document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { whole: true, contract: root.dataset.prev } }));
+        copying = root.querySelector('h3')?.textContent?.replace(/^Copy from\s*/, '').trim() ?? '';
+        if (seeded) { document.dispatchEvent(new CustomEvent('cbf-lib:start', { detail: { how: 'copy' } })); finish(); }
+        else document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { whole: true, contract: root.dataset.prev } }));
       } else if (t.closest('[data-start-copy-other]')) {
         document.dispatchEvent(new CustomEvent('cbf-lib:open-copy', { detail: { whole: true } }));
       } else if (t.closest('[data-start-import]')) {
         document.dispatchEvent(new CustomEvent('cbf-lib:open-import'));
       } else if (t.closest('[data-start-blank]')) {
+        copying = '';
+        /* The usual answer stands until Budget settings says otherwise. */
+        chooseFringe(FRINGE_MODES.some((m: any) => m.key === 'percent') ? 'percent' : FRINGE_MODES[0].key);
+        if (seeded && 'basic' in root.dataset) {
+          /* The spreadsheet empties its own budget. */
+          document.dispatchEvent(new CustomEvent('cbf-lib:start', { detail: { how: 'blank' } }));
+          finish();
+          openSettings();
+          return;
+        }
+        if (seeded) {
+          /* The grid renders its budget on the server: the cleared one needs a reload. */
+          try {
+            window.sessionStorage?.setItem(BLANK_KEY, '1');
+            window.sessionStorage?.setItem(STARTED, '1');
+            window.sessionStorage?.setItem(SETTINGS_KEY, '1');
+          } catch { /* no storage */ }
+          begin();
+          /* Without the stage from the address, or the reload would undo the start. */
+          const url = new URL(window.location.href);
+          url.searchParams.delete('lib');
+          window.location.replace(url.toString());
+          return;
+        }
         finish();
-        /* Straight into the grid's own "Add line", so the next thing on screen
-           is the list of line types rather than an empty table. */
-        window.requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>('[data-add-any-open]')?.click();
-        });
+        /* Settings first; once they are closed, straight into the grid's own
+           "Add line", so the next thing on screen is the list of line types
+           rather than an empty table. */
+        document.addEventListener('cbf-lib:settings-closed', () => {
+          window.requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>('[data-add-any-open]')?.click();
+          });
+        }, { once: true });
+        openSettings();
       }
     });
 
     document.addEventListener('cbf-lib:imported', (e: any) => { if (e.detail?.count) finish(); });
     document.addEventListener('cbf-role:change', paint);
+    document.addEventListener('cbf-lib:review', paint);
     paint();
   }
 </script>
@@ -186,10 +298,8 @@ const sum = prev ? budgetSummary(prev) : null;
   /* Page state, like the demo controls' reveal gate: while the start screen is
      up, the surfaces that only make sense once there are lines stand down, the
      reconciliation rail and its column included. */
-  html[data-cbf-lib-starting] .cbf-lib-entry__rail,
-  html[data-cbf-lib-starting] .cbf-lct,
-  html[data-cbf-lib-starting] .cbf-lic,
-  html[data-cbf-lib-starting] .cbf-lcs {
+  html[data-cbf-lib-starting] [data-lib-body] {
     display: none;
   }
+
 </style>

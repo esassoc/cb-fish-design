@@ -1,0 +1,79 @@
+---
+/*
+ * cbf-lib-status-switch — the prototype's LIB stage lens: where the line item
+ * budget itself is, as distinct from where its contract is.
+ *
+ * The five statuses of decision 40: Draft, Submitted, Returned, COR approved,
+ * Approved. The status is the review's own (`review.status`, lib-review.mjs), so
+ * this lens and the screen's real actions are one state seen two ways: switching
+ * here saves the review and fires `cbf-lib:review`, and submitting, returning or
+ * approving on the page moves this control.
+ *
+ * Sets <html data-cbf-lib-status>. `?lib=returned` in the URL sets it on load;
+ * with no parameter the control opens on whatever the stored review says.
+ *
+ * The control is the shared cbf-lens-switch; this file supplies the options and
+ * keeps it in step with the review.
+ */
+import CbfLensSwitch from '../shared/cbf-lens-switch.astro';
+import { LIB_STATUSES, seedReview } from '../../data/lib-review.mjs';
+---
+
+<CbfLensSwitch
+  options={LIB_STATUSES}
+  label="LIB stage"
+  attr="cbf-lib-status"
+  param="lib"
+  storageKey="cbf-lib-status"
+  event="cbf-lib-status:change"
+  initial={seedReview().status}
+/>
+
+<script>
+  import { LIB_STATUSES, loadReview, saveReview, fireReview, reviewAt, resubmittedSample } from '../../data/lib-review.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lens-switch][data-attr="cbf-lib-status"]');
+  if (root) {
+    const keys = LIB_STATUSES.map((s: any) => s.key);
+    /** Move the control without it firing: the review already changed. */
+    const show = (status: string) => {
+      if (!keys.includes(status)) return;
+      document.documentElement.dataset.cbfLibStatus = status;
+      /* The grid reads this to go read-only for the vendor, as it does for the COR. */
+      document.documentElement.toggleAttribute('data-cbf-lib-lock', status !== 'draft' && status !== 'returned');
+      const control = root.querySelector<HTMLElement & { value: string }>('[data-lens-control]');
+      if (control) control.value = status;
+      const who = root.querySelector<HTMLElement>('[data-lens-who]');
+      if (who) who.textContent = LIB_STATUSES.find((s: any) => s.key === status)?.who ?? '';
+      try { window.sessionStorage?.setItem('cbf-lib-status', status); } catch { /* no storage */ }
+    };
+    const apply = (status: string) => {
+      const review = loadReview();
+      if (review.status === status) { show(status); return; }
+      /* The lens jumps to a stage. A budget not yet submitted has no review on it,
+         and a stage the budget on screen never reached shows the sample review. */
+      /* While a change request is open the stages are the change's own, so the
+         lens only moves it along. */
+      const early = status === 'not-started' || (status === 'draft' && !review.change);
+      const unreviewed = !review.change && (!(review.history ?? []).length || (status === 'returned' && !(review.flags ?? []).length));
+      const moved = status === 'in-review' && review.status === 'returned' ? resubmittedSample(review) : review;
+      const next = early || unreviewed ? reviewAt(status) : { ...moved, status };
+      saveReview(next);
+      fireReview(next);
+    };
+
+    let fromUrl: string | null = null;
+    try { fromUrl = new URL(window.location.href).searchParams.get('lib'); } catch { /* ignore */ }
+    if (fromUrl && keys.includes(fromUrl)) apply(fromUrl);
+    show(loadReview().status);
+
+    document.addEventListener('cbf-lib-status:change', (e) => {
+      const d = (e as CustomEvent).detail;
+      if (d?.switched) apply(d.value);
+    });
+    document.addEventListener('cbf-lib:review', (e) => {
+      const status = (e as CustomEvent).detail?.review?.status;
+      if (status) show(status);
+    });
+  }
+</script>

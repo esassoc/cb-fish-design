@@ -104,6 +104,35 @@ export const contract = {
   capitalizationThreshold: 5_000,
   bpaCor: 'Marguerite Ozuna',
   contractManager: 'Devon Iwasaki',
+  /** The contractor's OWN number for this budget, in their books. Optional; it
+   *  prices nothing and is printed on the contracting officer's workbook (WB-18). */
+  vendorBudgetNo: '',
+};
+
+/**
+ * ── Items funded outside this budget (WB-24) ────────────────────────────────
+ * Part of a contract's value can pay for things that never appear as budget
+ * lines, because BPA buys or furnishes them itself (PIT tags are the usual one).
+ * The budget then reconciles to the contract value LESS those items, not to the
+ * contract value. Mutable on purpose, like `contract.capitalizationThreshold`:
+ * Budget settings edits it and the pricing engine reads it live. Empty to start,
+ * so a contract with none reconciles exactly as before.
+ */
+export const outsideItems = [];
+export const outsideTotal = () =>
+  outsideItems.reduce((a, i) => a + (Number(i.amount) > 0 ? Number(i.amount) : 0), 0);
+/** What the budget total is held to: the contract value less what is funded outside it. */
+export const budgetCeiling = () => contract.contractValue - outsideTotal();
+/**
+ * What the total is measured against, in words. With nothing funded outside the
+ * budget it is the contract value; otherwise it is what is left of it, and the
+ * sentence says how much was taken off so the figure can be traced.
+ */
+export const ceilingPhrase = () => {
+  const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  return outsideTotal() > 0
+    ? `${money(budgetCeiling())} (the ${money(contract.contractValue)} contract value minus ${money(outsideTotal())} funded outside this budget)`
+    : `the ${money(contract.contractValue)} contract value`;
 };
 
 /**
@@ -889,6 +918,32 @@ export const VENDOR_INDIRECT_RATES = [
 
 export const vendorRate = (id) => VENDOR_INDIRECT_RATES.find((r) => r.id === id);
 
+/**
+ * ── Where a line's indirect treatment comes from ────────────────────────────
+ * Two sources, and only two. The DEFAULT is the cost group's answer under the
+ * rate's base (MTDC excludes capital equipment and rent, and counts a subaward
+ * up to its first $25,000). An OVERRIDE is a person's determination for one
+ * line, included or excluded against the default, with the reason why.
+ *
+ * An organization's agreement may exclude costs of its own (fish food, power).
+ * The system does not know those: they are in a PDF nobody has read into data.
+ * So such a line is an override whose reason cites the agreement. Matching a
+ * line to a named exclusion in the terms is later work.
+ */
+
+/** Where a line's indirect treatment came from: the three a reviewer tells apart. */
+export const TREATMENT_BASIS = {
+  rule: { key: 'rule', label: 'Default' },
+  person: { key: 'person', label: 'Override' },
+};
+
+/** The ways a person can set a line's treatment against the automatic one. */
+export const TREATMENT_OVERRIDES = [
+  { key: 'applies', label: 'Indirect applies to all of it' },
+  { key: 'excluded', label: 'Excluded from indirect' },
+  { key: 'partial', label: 'Only part is subject to indirect' },
+];
+
 export const RATE_STATUS = {
   active: { label: 'Active', variant: 'success', usable: true },
   approved: { label: 'Approved', variant: 'success', usable: true },
@@ -1153,7 +1208,7 @@ export const categories = [
        column question, and a percentage stacked inside the rate cell cannot be
        compared down the roster. Every other category has no fringe cell and
        spans its rate column over the gap, so none of them loses usable width. */
-    columns: { line: 'Position title', qty: 'Time per person × staff', rate: 'Cost per unit', fringe: 'Fringe' },
+    columns: { line: 'Position', qty: 'Time per person × staff', rate: 'Rate', fringe: 'Fringe' },
     /* The type is a property of the position, so it sub-blocks the category the
        same way Supplies splits its two classes — each type subtotals on its own
        rather than the split being a word buried on every row. The split is
@@ -1189,7 +1244,7 @@ export const categories = [
        restated chain did — that multiplier lives on the trip head, and a column
        heading promising it over cells that do not show it is a heading that has
        to be reinterpreted per row. */
-    columns: { line: 'Travel line', qty: 'Count × duration', rate: 'Rate' },
+    columns: { line: 'Travel cost', qty: 'Count × duration', rate: 'Rate' },
     /** Trips ARE the sub-blocks: same machinery Supplies uses for its classes.
         The last block is not a trip — it is where travel that ISN'T a journey
         lives, and it is always present so there is somewhere to put one. */
@@ -1222,7 +1277,7 @@ export const categories = [
     iconPaths: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
     label: 'Vehicles',
     shapes: [SHAPES.AUTHORITY, SHAPES.QTY_RATE],
-    columns: { line: 'Vehicle line', qty: 'Months × usage', rate: 'Rate' },
+    columns: { line: 'Vehicle cost', qty: 'Months × usage', rate: 'Rate' },
     note: 'Pick a kind and a vehicle type. GSA kinds use the GSA rate unless you override it. Commercial and motor-pool kinds take your rate and show the GSA rate beside it.',
   },
   {
@@ -1238,7 +1293,7 @@ export const categories = [
     blocks: EQUIPMENT_CLASSES.map((c) => ({ key: c.key, label: c.label, note: c.note })),
     entersEquipment: true,
     /* The rate does not reach the whole category, so it is scoped by BLOCK here.
-       See `indirectScopes` — this is the only category that splits. */
+       See `indirectScopes`. Rent & utilities splits the same way, by type. */
     splitsIndirectScope: true,
     note: 'Enter every item here. New items file by the capitalization threshold, and you can move any line between Supplies and Capital equipment.',
   },
@@ -1251,6 +1306,17 @@ export const categories = [
     /* Both captions already say months, and a line is ONE space or utility —
        a second space is a second line. */
     fixedUnit: 'months',
+    /* Rent and utilities are one section and two answers for indirect: MTDC
+       leaves rent out and keeps utilities in. So the section splits by TYPE,
+       the same way Supplies & equipment splits by class, and the rate is scoped
+       by block. A line with no type yet is a utility (the common case, and the
+       one that stays in the base). */
+    blocks: [
+      { key: 'rent', label: 'Rent', note: 'Space you lease. MTDC excludes rent from the indirect base.' },
+      { key: 'utilities', label: 'Utilities', note: 'Power, fuel, phone and internet. Included in the indirect base unless your agreement excludes them.' },
+    ],
+    defaultBlock: 'utilities',
+    splitsIndirectScope: true,
     note: 'A line tied to a position takes that position’s staffing months.',
   },
   {
@@ -1315,7 +1381,7 @@ export const indirectScopes = categories.flatMap((c) =>
 /**
  * ── What a rate is applied TO is the agreement's, not the vendor's ──────────
  * A NICRA states its base. The common one in this program is MTDC — modified
- * total direct costs — which leaves out capital equipment and rent, and counts
+ * total direct costs — which leaves out capital equipment and rent (utilities stay in), and counts
  * only the first $25,000 of each subaward when the agreement says so. A de
  * minimis rate is by definition a share of MTDC.
  *
@@ -1330,7 +1396,7 @@ export const indirectScopes = categories.flatMap((c) =>
  */
 export const INDIRECT_BASES = {
   mtdc: { key: 'mtdc', label: 'Modified total direct costs', short: 'MTDC',
-    scopes: ['personnel-salary', 'personnel-fringe', 'travel', 'meetings', 'vehicles', 'supplies:expensed', 'other', 'subcontracts'] },
+    scopes: ['personnel-salary', 'personnel-fringe', 'travel', 'meetings', 'vehicles', 'supplies:expensed', 'rent-utilities:utilities', 'other', 'subcontracts'] },
   tdc: { key: 'tdc', label: 'Total direct costs', short: 'TDC', scopes: null },
   sw: { key: 'sw', label: 'Salaries and wages', short: 'S&W', scopes: ['personnel-salary'] },
   swf: { key: 'swf', label: 'Salaries, wages and fringe', short: 'S&W + fringe', scopes: ['personnel-salary', 'personnel-fringe'] },
@@ -1473,10 +1539,106 @@ export const withResolvedIndirect = (cfg) => {
 };
 
 /** The scope key one line falls under. */
-export const indirectScopeOf = (line) =>
-  categoryOf(line.category)?.splitsIndirectScope
-    ? `${line.category}:${line.block ?? ''}`
+export const indirectScopeOf = (line) => {
+  const c = categoryOf(line.category);
+  return c?.splitsIndirectScope
+    ? `${line.category}:${line.block || c.defaultBlock || ''}`
     : line.category;
+};
+
+/**
+ * An override counts only once it says why: a person may set a line's treatment
+ * against the automatic one, and the reason is what the COR reads.
+ */
+export const indirectOverrideOf = (line) => {
+  const o = line?.indirectOverride;
+  return o && o.mode && String(o.reason ?? '').trim() ? o : null;
+};
+
+/**
+ * ── How indirect treats ONE cost ────────────────────────────────────────────
+ * What a cost IS (its section, its kind) and how indirect TREATS it are two
+ * facts. This answers the second for a single line and says where the answer
+ * came from, so a reviewer can tell the agreement from a standard rule from a
+ * person's judgment:
+ *
+ *   1. a person's override, with its reason          → basis `person`
+ *   3. a rate that already has indirect inside it    → basis `rule`
+ *   4. the cost group the base leaves out or keeps   → basis `rule`, or `person`
+ *      when the budget's scope was changed from the base's own
+ *   5. the first $25,000 of a subcontract            → basis `rule`
+ *
+ * Returns `{ state, subject, excluded, basis, label, detail }`: `subject` is the
+ * dollars that enter the indirect base, `excluded` the rest of the line.
+ */
+export function indirectTreatmentOf(line, amount = 0, cfg = indirectConfig) {
+  const amt = r2(amount ?? 0);
+  const make = (state, subject, basis, detail) => {
+    const sub = r2(Math.max(0, Math.min(amt, subject)));
+    return {
+      state, subject: sub, excluded: r2(amt - sub), basis, detail,
+      label: state === 'applies' ? 'Indirect applies' : state === 'excluded' ? 'Excluded from indirect' : 'Partly subject to indirect',
+    };
+  };
+  const o = indirectOverrideOf(line);
+  if (o) {
+    const subject = o.mode === 'applies' ? amt : o.mode === 'excluded' ? 0 : (o.subject ?? 0);
+    return make(o.mode, subject, 'person', String(o.reason).trim());
+  }
+  if (line.loaded) return make('excluded', 0, 'rule', 'The rate already includes indirect, so it is not charged again.');
+
+  const scope = indirectScopeOf(line);
+  const scopeLabel = indirectScopes.find((x) => x.key === scope)?.label ?? 'This section';
+  const baseShort = INDIRECT_BASES[cfg.base]?.short ?? 'The base';
+  const reached = (cfg.appliesTo ?? []).includes(scope);
+  const inPreset = scopesForBase(cfg.base).includes(scope);
+  if (!reached) {
+    return inPreset
+      ? make('excluded', 0, 'person', `${scopeLabel} was excluded from the indirect base for this budget.`)
+      : make('excluded', 0, 'rule', `${baseShort} excludes ${scopeLabel}.`);
+  }
+  if (cfg.subawardCap && line.category === 'subcontracts' && amt > SUBAWARD_CAP) {
+    return make('partial', SUBAWARD_CAP, 'rule', `Only the first ${usd(SUBAWARD_CAP)} of each subcontract is included.`);
+  }
+  return inPreset
+    ? make('applies', amt, 'rule', `${baseShort} includes ${scopeLabel}.`)
+    : make('applies', amt, 'person', `${scopeLabel} was added to the indirect base for this budget.`);
+}
+
+/** Lines whose treatment a person set, each with a reason. Noted for the COR. */
+/* ── The words for a line's treatment ────────────────────────────────────────
+   The terms are the rate agreement's own: a cost is INCLUDED in the indirect
+   base or EXCLUDED from it, and what a line gets with no exception of its own
+   is the DEFAULT for its cost group under the base. */
+const scopeLabelOf = (line) => {
+  const sc = indirectScopes.find((s) => s.key === indirectScopeOf(line));
+  return sc ? sc.label : 'this cost group';
+};
+/** A treatment as amounts: "$620 excluded", "$25,000 included, $3,000 excluded". */
+export const treatmentAmountText = (t, amount) =>
+  t.state === 'applies' ? `${usd(amount)} included`
+    : t.state === 'excluded' ? `${usd(amount)} excluded`
+    : `${usd(t.subject)} included, ${usd(t.excluded)} excluded`;
+/** A treatment as one word for a cell. */
+export const treatmentShortText = (t) =>
+  t.state === 'partial' ? `${usd(t.subject)} included, ${usd(t.excluded)} excluded`
+    : t.state === 'excluded' ? 'Excluded' : 'Included';
+/** What the line holds now, as the value of its pick. */
+export const indirectChoiceOf = (line) =>
+  line.indirectOverride?.mode ? `o:${line.indirectOverride.mode}` : '';
+/** The choices for one line: the default for its cost group, or a person's
+    override against it, which needs a reason. */
+export const indirectChoicesFor = (line, amount, cfg = indirectConfig) => {
+  const auto = indirectTreatmentOf({ ...line, indirectOverride: undefined }, amount, cfg);
+  const out = auto.state === 'excluded';
+  return [
+    { label: `Default for ${scopeLabelOf(line)}: ${out ? 'excluded' : 'included'}`, value: '' },
+    out
+      ? { label: 'Override: include this line (reason required)', value: 'o:applies' }
+      : { label: 'Override: exclude this line (reason required)', value: 'o:excluded' },
+  ];
+};
+export const indirectOverrideLines = (lines = costLines) => lines.filter((l) => !!indirectOverrideOf(l));
 
 /** A scope's own subtotal, whichever level it sits at. */
 export const scopeAmount = (priced, key) =>
@@ -1771,6 +1933,16 @@ export const costLines = [
     qty: 1, qtyUnit: 'units', rate: 6_200, classOverride: true,
     allocations: { B: 100 } },
 
+  // ── An override against the default ───────────────────────────────────────
+  //    Supplies are included under MTDC, but this sponsor's agreement excludes
+  //    fish food. The system cannot know that, so the vendor says it: the line
+  //    stays a supply (what it IS) and is excluded with a reason.
+  { id: 'sup-f5', category: 'supplies', block: 'expensed', shape: SHAPES.QTY_RATE,
+    label: 'Fish feed — juvenile rearing', acctCode: '5510',
+    qty: 10, qtyUnit: 'bags', rate: 62,
+    indirectOverride: { mode: 'excluded', reason: 'Our rate agreement excludes fish food (NICRA 2026-14, section 3).' },
+    allocations: { E: 100 } },
+
   // ── Supplies & equipment — the `capital` block ────────────────────────────
   //    At $9,800 per item the threshold filed it here, which takes it out of
   //    the indirect base and onto Property Inventory.
@@ -1780,25 +1952,34 @@ export const costLines = [
     allocations: { B: 100 } },
 
   // ── Rent & utilities (shape A; one line's qty is LINKED to a position) ──
-  { id: 'rnt-1', category: 'rent-utilities', shape: SHAPES.QTY_RATE,
+  { id: 'rnt-1', category: 'rent-utilities', block: 'rent', shape: SHAPES.QTY_RATE,
     label: 'Office space', qty: 12, qtyUnit: 'months', rate: 900, acctCode: '5600',
     allocations: { A: 100 } },
-  { id: 'rnt-2', category: 'rent-utilities', shape: SHAPES.QTY_RATE,
+  { id: 'rnt-2', category: 'rent-utilities', block: 'utilities', shape: SHAPES.QTY_RATE,
     label: 'Internet and phone service', qty: 12, qtyUnit: 'months', rate: 210, acctCode: '5610',
     allocations: { A: 100 } },
-  { id: 'rnt-3', category: 'rent-utilities', shape: SHAPES.QTY_RATE,
+  { id: 'rnt-3', category: 'rent-utilities', block: 'utilities', shape: SHAPES.QTY_RATE,
     label: 'Cell phone — Natural Resource Spec. 3', acctCode: '5610',
     // ── Cross-line dependency: qty is not typed, it mirrors sal-1's months. ──
     qtyFrom: 'sal-1', qtyUnit: 'months', rate: 55,
     allocations: { B: 60, E: 40 } },
-  { id: 'rnt-4', category: 'rent-utilities', shape: SHAPES.QTY_RATE,
+  { id: 'rnt-4', category: 'rent-utilities', block: 'utilities', shape: SHAPES.QTY_RATE,
     label: 'Propane — hatchery building', qty: 8, qtyUnit: 'months', rate: 200,
+    allocations: { E: 100 } },
+  /* Utilities are included under MTDC, but this sponsor's agreement excludes
+     electricity: an override on one line, with the reason. */
+  { id: 'rnt-5', category: 'rent-utilities', block: 'utilities', shape: SHAPES.QTY_RATE,
+    label: 'Electricity — hatchery pumps', qty: 12, qtyUnit: 'months', rate: 45, acctCode: '5610',
+    indirectOverride: { mode: 'excluded', reason: 'Our rate agreement excludes electricity (NICRA 2026-14, section 3).' },
     allocations: { E: 100 } },
 
   // ── Other direct costs — the honorarium CORs asked for on tribal contracts ──
   { id: 'oth-1', category: 'other', shape: SHAPES.QTY_RATE, otherKind: 'honorarium',
     label: 'Elder honoraria — cultural resource review', acctCode: '5700',
     qty: 4, qtyUnit: 'recipients', rate: 250,
+    /* A person's judgment against the automatic answer (MTDC includes Other
+       direct costs), with the reason the COR reads. */
+    indirectOverride: { mode: 'excluded', reason: 'Paid straight through to the elders at cost. We add no overhead to honoraria.' },
     allocations: { C: 100 } },
 
   // ── Subcontracts (shape D — the detail recurses to its own sheet) ──
@@ -2030,19 +2211,25 @@ export function priceLines(lines = costLines, cfg = indirectConfig) {
   // unit is usually the category, but Supplies & Equipment splits by block: the
   // rate reaches expensed items and not capitalized ones, and those are two
   // blocks of one section rather than two sections. See `indirectScopes`.
-  /* A subaward counts only up to the cap when the picked agreement carries one —
-     the first $25,000 of each subcontract, not all of it and not none of it. */
-  /* A loaded rate already has indirect inside it, so it is never charged twice. */
-  const baseAmountOfLine = (l) =>
-    l.loaded ? 0 : cfg.subawardCap && l.category === 'subcontracts' ? Math.min(amounts[l.id] ?? 0, SUBAWARD_CAP) : (amounts[l.id] ?? 0);
+  /* The base is no longer a sum of whole cost groups: each line answers for
+     itself (see `indirectTreatmentOf`), so one excluded line inside a section
+     the rate reaches leaves the base without taking its neighbours along.
+     `baseByScope` is what each group WOULD put in the base if the rate reached
+     it — what the scope picker shows beside each group, ticked or not. */
+  const allScopes = { ...cfg, appliesTo: indirectScopes.map((x) => x.key) };
+  const treatments = {};
   const baseByScope = {};
   for (const l of lines) {
+    treatments[l.id] = indirectTreatmentOf(l, amounts[l.id] ?? 0, cfg);
     const k = indirectScopeOf(l);
-    baseByScope[k] = r2((baseByScope[k] ?? 0) + baseAmountOfLine(l));
+    baseByScope[k] = r2((baseByScope[k] ?? 0) + indirectTreatmentOf(l, amounts[l.id] ?? 0, allScopes).subject);
   }
-  const indirectBase = r2(
-    sum(lines.filter((l) => cfg.appliesTo.includes(indirectScopeOf(l))).map(baseAmountOfLine)),
-  );
+  const indirectBase = r2(sum(lines.map((l) => treatments[l.id].subject)));
+  const excludedBy = { rule: 0, person: 0 };
+  for (const l of lines) {
+    const t = treatments[l.id];
+    if (t.excluded) excludedBy[t.basis] = r2(excludedBy[t.basis] + t.excluded);
+  }
   const indirect = r2(indirectBase * cfg.rate);
   const direct = r2(sum(lines.map((l) => amounts[l.id])));
   const total = r2(direct + indirect);
@@ -2053,13 +2240,17 @@ export function priceLines(lines = costLines, cfg = indirectConfig) {
     byBlock,
     byCode,
     baseByScope,
+    treatments,
     totals: {
       direct,
+      /* Direct costs the indirect rate does not reach: direct − base. */
+      excluded: r2(direct - indirectBase),
+      excludedBy,
       indirectBase,
       indirect,
       total,
-      remaining: r2(contract.contractValue - total),
-      pctOfValue: total / contract.contractValue,
+      remaining: r2(budgetCeiling() - total),
+      pctOfValue: total / budgetCeiling(),
     },
   };
 }
@@ -2458,8 +2649,10 @@ export function autoFileEquipment(line, amounts) {
 }
 
 /** The sub-block a line renders under — nothing, in a category with no blocks. */
-export const blockOf = (line) =>
-  (categoryOf(line.category)?.blocks ? line.block : '') || '';
+export const blockOf = (line) => {
+  const c = categoryOf(line.category);
+  return (c?.blocks ? line.block || c.defaultBlock : '') || '';
+};
 
 /** The class on the other side from where this line currently sits. */
 export const thresholdTargetFor = (line) => (isCapitalLine(line) ? 'expensed' : 'capital');
@@ -2597,41 +2790,26 @@ export const uncodedLines = (lines = costLines) =>
 export function submitChecksFor(lines = costLines, cfg = indirectConfig) {
   const { totals } = priceLines(lines, cfg);
   const months = monthsOverPeriod(lines);
-  const untitled = untitledPositionLines(lines);
-  const unlocated = unlocatedTravel(lines);
-  const undescribed = undescribedLines(lines);
-  const untyped = untypedVehicles(lines);
   const n = (arr, word) => `${arr.length} ${word}${arr.length === 1 ? '' : 's'}`;
+  /* Not checked here, because the entry screens make each impossible: a position
+     without a title, a travel cost without a destination, a vehicle without a
+     type, a vendor-named line without a description, and a budget with no
+     indirect rate picked. A line is refused or discarded before it can be left
+     that way, and the last rate cannot be unpicked. Lines that arrive by import
+     or copy are taken as they are; nothing here looks at them again. */
   return [
-    { key: 'named', label: 'Every personnel line names a position',
-      pass: untitled.length === 0,
-      detail: untitled.length === 0
-        ? `${rosterFor(lines).length} positions defined on this budget`
-        : `${n(untitled, 'line')} with no position title` },
-    { key: 'months', label: 'No one is budgeted past the contract period',
+    { key: 'months', label: `No one is budgeted for more than the contract’s ${contractMonths} months`,
       pass: months.length === 0,
       detail: months.length === 0
         ? `All personnel lines within ${contractMonths} months per person`
         : `${n(months, 'line')} budgeted past ${contractMonths} months` },
-    { key: 'located', label: 'Every travel cost says where it goes',
-      pass: unlocated.length === 0,
-      detail: unlocated.length === 0 ? 'Every travel line has a destination' : `${n(unlocated, 'line')} with no destination` },
-    { key: 'vehicle-type', label: 'Every vehicle line has a vehicle type',
-      pass: untyped.length === 0,
-      detail: untyped.length === 0 ? 'Every vehicle line has a type' : `${n(untyped, 'line')} with no vehicle type` },
-    { key: 'described', label: 'Every vendor-defined line is described',
-      pass: undescribed.length === 0,
-      detail: undescribed.length === 0 ? 'Every line is described' : `${n(undescribed, 'line')} with no description` },
     /* A LIB cannot contain a zero-value line (SME review, 3.1). */
     { key: 'nonzero', label: 'No line is $0',
       pass: zeroLines(lines).length === 0,
       detail: zeroLines(lines).length === 0 ? 'Every line carries an amount' : `${n(zeroLines(lines), 'line')} at $0. Enter an amount or delete ${zeroLines(lines).length === 1 ? 'it' : 'them'}` },
-    { key: 'indirect', label: 'An approved indirect rate covers the whole period',
-      pass: !indirectProblem(cfg),
-      detail: indirectProblem(cfg) ?? `${pct(cfg.rate)}${resolveIndirect(cfg).segments.length > 1 ? ' blended' : ''} — ${resolveIndirect(cfg).referenceDoc}` },
-    { key: 'ceiling', label: 'Total is within the Contract Value',
-      pass: totals.total <= contract.contractValue,
-      detail: totals.total <= contract.contractValue
+    { key: 'ceiling', label: 'Total is within the contract value',
+      pass: totals.total <= budgetCeiling(),
+      detail: totals.total <= budgetCeiling()
         ? `${usd(totals.remaining)} remaining`
         : `${usd(Math.abs(totals.remaining))} over` },
   ];
@@ -2651,6 +2829,8 @@ export function advisoriesFor(lines = costLines, cfg = indirectConfig) {
   const vendor = lines.filter(isVendorDefined);
   const uncoded = uncodedLines(lines);
   const fringe = lines.filter(isFringeOverride);
+  const overridden = indirectOverrideLines(lines);
+  const gapPeriods = ratesOnFile.on ? resolveIndirect(cfg).segments.filter((sg) => !sg.rateId).map((sg) => sg.period) : [];
   const pendingRates = resolveIndirect(cfg).picks.filter((x) => x.status === 'pending');
   const preset = scopesForBase(cfg.base);
   const added = (cfg.appliesTo ?? []).filter((k) => !preset.includes(k));
@@ -2658,21 +2838,27 @@ export function advisoriesFor(lines = costLines, cfg = indirectConfig) {
   const scopeName = (k) => indirectScopes.find((x) => x.key === k)?.label ?? k;
   const baseShort = INDIRECT_BASES[cfg.base]?.short ?? 'the base';
   return [
-    { key: 'rate-pending', label: 'Indirect rate awaiting CO approval', ids: pendingRates.map((x) => x.id),
+    /* Months no picked rate covers carry no indirect. The vendor cannot fix that
+       until BPA approves the next rate, so it is noted, not blocked. */
+    { key: 'rate-gap', label: 'Months with no indirect rate', ids: gapPeriods,
+      detail: `${gapPeriods.join(', ')}. No indirect is charged for those months until the next rate is approved` },
+    { key: 'rate-pending', label: 'Indirect rate awaiting the contracting officer’s approval', ids: pendingRates.map((x) => x.id),
       detail: pendingRates.map((x) => `${x.label}, ${pct(x.rate)}`).join(' · ') },
     { key: 'scope-deviation', label: `Indirect scope differs from ${baseShort}`, ids: [...added, ...dropped],
       detail: [
         added.length ? `Added: ${added.map(scopeName).join(', ')}` : '',
         dropped.length ? `Left out: ${dropped.map(scopeName).join(', ')}` : '',
       ].filter(Boolean).join(' · ') },
+    { key: 'indirect-overrides', label: 'Indirect overrides', ids: overridden.map((l) => l.id),
+      detail: `${n(overridden, 'line')}, each with a reason` },
     { key: 'gsa-above', label: 'Vehicles priced above the GSA rate', ids: above.map((l) => l.id),
       detail: n(above, 'line') },
-    { key: 'placed', label: 'Equipment moved by hand', ids: placed.map((l) => l.id),
-      detail: `${n(placed, 'item')}, against the ${usd(contract.capitalizationThreshold)} threshold` },
+    { key: 'placed', label: `Equipment filed against the ${usd(contract.capitalizationThreshold)} threshold`, ids: placed.map((l) => l.id),
+      detail: `${n(placed, 'item')} filed as a supply at or above it, or as capital below it` },
     { key: 'lumps', label: 'Large lump-sum supply lines', ids: lumps.map((l) => l.id),
       detail: `${n(lumps, 'lump sum')} at or above ${usd(contract.capitalizationThreshold)} that could include capital items` },
     { key: 'fringe', label: 'Fringe overrides', ids: fringe.map((l) => l.id),
-      detail: `${n(fringe, 'line')} off the ${pct(fringeDefaults.pct, 1)} default` },
+      detail: `${n(fringe, 'line')} not at the ${pct(fringeDefaults.pct, 1)} default` },
     { key: 'vendor-defined', label: 'Vendor-defined lines', ids: vendor.map((l) => l.id),
       detail: n(vendor, 'line') },
     { key: 'uncoded', label: 'Lines with no accounting code', ids: uncoded.map((l) => l.id),
@@ -2719,15 +2905,132 @@ export function subLowestBid(sheet) {
   return priced.length ? priced.reduce((lo, b) => (num(b.amount) < num(lo.amount) ? b : lo)) : null;
 }
 
-/** The whole subcontract: its LIB's total, or the winning bid. */
+/**
+ * ── Three ways to itemize a subcontract (WB-15, WB-16) ──────────────────────
+ * The budgets contractors send price a subcontract in one of three shapes, and
+ * the contracting officer's workbook prints whichever one was used:
+ *
+ *   categories  the contract's own sections, on the grid. The default.
+ *   tasks       an ESTIMATE BY TASK, the way a design firm prices: hours per
+ *               labor class and the direct costs of each task, grouped into
+ *               phases. Nothing else is entered — the total is worked out from
+ *               the tasks (WB-25, WB-26).
+ *   pay-items   a BID SCHEDULE, the way construction is priced: numbered pay
+ *               items with a quantity, a unit and a unit price (WB-20).
+ *
+ * A pay item may be a lump sum ("1 LS" mobilization), which the grid refuses on
+ * a subcontract. Whether BPA accepts that on construction is open (Q-54), so it
+ * is NOTED for the COR, not blocked — see `payItemLumps`.
+ */
+export const SUB_LAYOUTS = [
+  { value: 'categories', label: 'By cost category',
+    help: 'The same sections as the contract’s budget: personnel, travel, supplies and so on.' },
+  { value: 'tasks', label: 'As an estimate by task',
+    help: 'Hours for each labor class and the direct costs of each task. The total is worked out from the tasks.' },
+  { value: 'pay-items', label: 'As a bid schedule of pay items',
+    help: 'Numbered pay items, each with a quantity, a unit and a unit price. Usual for construction.' },
+];
+export const subLayout = (sheet) =>
+  (SUB_LAYOUTS.some((l) => l.value === sheet?.layout) ? sheet.layout : 'categories');
+
+/** The units a pay item is measured in. `LS` is a lump sum: one of them, at its price. */
+export const PAY_UNITS = [
+  { value: 'LS', label: 'LS (lump sum)' },
+  { value: 'EA', label: 'EA (each)' },
+  { value: 'CY', label: 'CY (cubic yard)' },
+  { value: 'LF', label: 'LF (linear foot)' },
+  { value: 'SF', label: 'SF (square foot)' },
+  { value: 'AC', label: 'AC (acre)' },
+  { value: 'TON', label: 'TON' },
+  { value: 'HR', label: 'HR (hour)' },
+  { value: 'DAY', label: 'DAY' },
+];
+/** A pay item's number is its place in the schedule: 001, 002, … Never typed. */
+export const payItemNo = (i) => String(i + 1).padStart(3, '0');
+export const payItemAmount = (item) => r2((num(item?.qty) ?? 0) * (num(item?.price) ?? 0));
+export const payItemsTotal = (sheet) => r2(sum((sheet?.payItems ?? []).map(payItemAmount)));
+export const payItemLumps = (sheet) => (sheet?.payItems ?? []).filter((i) => i.unit === 'LS');
+
+/** A blank estimate by task: the usual five labor classes, no rates, one empty phase. */
+export const blankTaskEstimate = () => ({
+  classes: [
+    { key: 'principal', label: 'Principal', rate: null },
+    { key: 'senior', label: 'Senior staff', rate: null },
+    { key: 'staff', label: 'Staff', rate: null },
+    { key: 'technical', label: 'Technical staff', rate: null },
+    { key: 'admin', label: 'Administrative', rate: null },
+  ],
+  /* One rate each for the three travel costs a task can carry. */
+  travel: { mile: null, night: null, mealDay: null },
+  phases: [{ id: 'phase-1', label: 'Phase 1', tasks: [] }],
+});
+export const taskEstimateOf = (sheet) => sheet?.taskEstimate ?? null;
+
+/** One task, priced: its labor, its direct costs, and the two together. */
+export function taskAmounts(task, est) {
+  const labor = r2(sum((est?.classes ?? []).map((c) => (num(task?.hours?.[c.key]) ?? 0) * (num(c.rate) ?? 0))));
+  const t = est?.travel ?? {};
+  const direct = r2(
+    (num(task?.miles) ?? 0) * (num(t.mile) ?? 0)
+    + (num(task?.nights) ?? 0) * (num(t.night) ?? 0)
+    + (num(task?.mealDays) ?? 0) * (num(t.mealDay) ?? 0)
+    + (num(task?.supplies) ?? 0),
+  );
+  return { labor, direct, total: r2(labor + direct) };
+}
+/** The whole estimate: each phase's total, and the sum of them. */
+export function taskEstimateTotals(sheet) {
+  const est = taskEstimateOf(sheet);
+  const phases = (est?.phases ?? []).map((ph) => {
+    const rows = (ph.tasks ?? []).map((t) => taskAmounts(t, est));
+    return {
+      id: ph.id,
+      labor: r2(sum(rows.map((r) => r.labor))),
+      direct: r2(sum(rows.map((r) => r.direct))),
+      total: r2(sum(rows.map((r) => r.total))),
+    };
+  });
+  return {
+    phases,
+    labor: r2(sum(phases.map((p) => p.labor))),
+    direct: r2(sum(phases.map((p) => p.direct))),
+    total: r2(sum(phases.map((p) => p.total))),
+  };
+}
+/** The hours entered against a labor class that has no rate — they price to $0. */
+export function unratedClasses(sheet) {
+  const est = taskEstimateOf(sheet);
+  const tasks = (est?.phases ?? []).flatMap((ph) => ph.tasks ?? []);
+  return (est?.classes ?? []).filter((c) => num(c.rate) == null && tasks.some((t) => (num(t.hours?.[c.key]) ?? 0) > 0));
+}
+
+/** The whole subcontract: its budget's total in whichever shape it was entered, or the winning bid. */
 export function subProjectTotal(sheet, lines = sheet.lines) {
   if (!subItemized(sheet)) return num(subWinner(sheet)?.amount) ?? 0;
+  if (subLayout(sheet) === 'tasks') return taskEstimateTotals(sheet).total;
+  if (subLayout(sheet) === 'pay-items') return payItemsTotal(sheet);
   return priceLines(lines, subIndirectCfg()).totals.total;
 }
-/** What the parent line carries: the whole thing, or BPA's share of a cost-shared one. */
-export function subLineAmount(sheet, lines = sheet.lines) {
-  if (sheet.costShare?.on) return num(sheet.costShare.bpaShare) ?? 0;
-  return subProjectTotal(sheet, lines);
+/**
+ * BPA's share of a cost-shared subcontract, as a FRACTION, or null when it was
+ * entered as one dollar amount. A percentage is what lets every line show BPA's
+ * part and the other funders' part (WB-22, WB-23).
+ */
+export function subSharePct(sheet) {
+  const p = num(sheet?.costShare?.pct);
+  return sheet?.costShare?.on && p != null ? p / 100 : null;
+}
+/** BPA's share of one amount on a cost-shared subcontract, or null when there is no percentage. */
+export const subShareOf = (sheet, amount) => (subSharePct(sheet) == null ? null : r2(amount * subSharePct(sheet)));
+/**
+ * What the parent line carries: the whole thing, or BPA's share of a cost-shared
+ * one. `extra` is what the caller adds on top of the budget's own total (the
+ * subcontractor's indirect), so a percentage share reaches it too.
+ */
+export function subLineAmount(sheet, lines = sheet.lines, extra = 0) {
+  const total = subProjectTotal(sheet, lines) + extra;
+  if (sheet.costShare?.on) return subSharePct(sheet) != null ? r2(total * subSharePct(sheet)) : (num(sheet.costShare.bpaShare) ?? 0);
+  return total;
 }
 
 const CONTINGENCY = /contingenc/i;
@@ -2748,10 +3051,24 @@ export function subSheetIssues(sheet, lines = sheet.lines) {
     const e = sheet.estimator ?? {};
     if (!(e.name ?? '').trim() || !(e.basis ?? '').trim())
       errors.push('Say who prepared the budget and why they can price this work, such as an engineer or a general contractor.');
-    const own = lines.filter((l) => l.shape !== SHAPES.PCT_OF_BASE);
-    if (!own.length) errors.push('Enter the subcontract’s budget. BPA doesn’t accept a lump sum.');
-    const bad = own.filter((l) => subLineProblem(l));
-    if (bad.length) errors.push(`${bad.length} line${bad.length === 1 ? ' is' : 's are'} a lump sum or contingency, which BPA doesn’t accept.`);
+    if (subLayout(sheet) === 'tasks') {
+      const tasks = (taskEstimateOf(sheet)?.phases ?? []).flatMap((ph) => ph.tasks ?? []);
+      if (!tasks.length) errors.push('Add the tasks this subcontract covers.');
+      else if (taskEstimateTotals(sheet).total <= 0) errors.push('Enter hours or costs for the tasks, and a rate for each labor class.');
+      if (tasks.some((t) => !(t.label ?? '').trim())) errors.push('Name every task.');
+      const unrated = unratedClasses(sheet);
+      if (unrated.length) errors.push(`Enter an hourly rate for ${unrated.map((c) => c.label || 'the unnamed labor class').join(', ')}.`);
+    } else if (subLayout(sheet) === 'pay-items') {
+      const items = sheet.payItems ?? [];
+      if (!items.length) errors.push('Add the pay items in the bid schedule.');
+      const open = items.filter((i) => !(i.desc ?? '').trim() || num(i.qty) == null || num(i.price) == null);
+      if (open.length) errors.push(`${open.length} pay item${open.length === 1 ? ' needs' : 's need'} a description, a quantity and a unit price.`);
+    } else {
+      const own = lines.filter((l) => l.shape !== SHAPES.PCT_OF_BASE);
+      if (!own.length) errors.push('Enter the subcontract’s budget. BPA doesn’t accept a lump sum.');
+      const bad = own.filter((l) => subLineProblem(l));
+      if (bad.length) errors.push(`${bad.length} line${bad.length === 1 ? ' is' : 's are'} a lump sum or contingency, which BPA doesn’t accept.`);
+    }
   } else {
     const entries = sheet.bids?.entries ?? [];
     const winner = subWinner(sheet);
@@ -2766,8 +3083,11 @@ export function subSheetIssues(sheet, lines = sheet.lines) {
     if (!sheet.bids?.file) errors.push('Attach a copy of the winning bid.');
   }
   if (sheet.costShare?.on) {
+    const p = num(sheet.costShare.pct);
     const share = num(sheet.costShare.bpaShare);
-    if (share == null || share <= 0) errors.push('Enter BPA’s share of the cost-shared project.');
+    if (p != null) {
+      if (p <= 0 || p > 100) errors.push('BPA’s share has to be more than 0% and no more than 100%.');
+    } else if (share == null || share <= 0) errors.push('Enter BPA’s share of the cost-shared project, as a percentage or an amount.');
     else if (share > subProjectTotal(sheet, lines)) errors.push(`BPA’s share (${usd(share)}) is more than the whole project (${usd(subProjectTotal(sheet, lines))}).`);
   }
   return errors;
@@ -2796,10 +3116,13 @@ export const blankSubSheet = (id = 'new', parentLine = null) => ({
   vendor: '',
   supports: '',
   type: 'cr-tm',
-  costShare: { on: false, bpaShare: null },
+  layout: 'categories',
+  costShare: { on: false, pct: null, bpaShare: null },
   estimator: { name: '', basis: '' },
   lines: [],
   trips: [],
+  taskEstimate: blankTaskEstimate(),
+  payItems: [],
   bids: { engineerEstimate: null, entries: [], winner: null, reason: '', file: null },
 });
 
@@ -2810,7 +3133,42 @@ export const subcontractSheets = {
     vendor: 'crgl',
     supports: 'B (157 Collect/Generate/Validate Field and Lab Data) and E (60 Operate and Maintain Hatchery).',
     type: 'cr-tm',
-    costShare: { on: false, bpaShare: null },
+    layout: 'categories',
+    costShare: { on: false, pct: null, bpaShare: null },
+    /* Kept so switching how the budget is itemized shows a worked example of
+       each shape, the way `bids` below does for a subcontract already bid out.
+       Neither reconciles to the parent's $28,000: they are other subcontracts'
+       shapes, shown on this one. */
+    taskEstimate: {
+      classes: [
+        { key: 'principal', label: 'Principal', rate: 247 },
+        { key: 'senior', label: 'Senior staff', rate: 178 },
+        { key: 'staff', label: 'Staff', rate: 144 },
+        { key: 'technical', label: 'Technical staff', rate: 113 },
+        { key: 'admin', label: 'Administrative', rate: 78 },
+      ],
+      travel: { mile: 0.7, night: 98, mealDay: 59 },
+      phases: [
+        { id: 'phase-1', label: 'Phase 1: draft construction plan', tasks: [
+          { id: 'task-1', label: 'Design-level survey',
+            hours: { senior: 20, staff: 20, technical: 20, admin: 1 }, miles: 800, nights: 4, mealDays: 4, supplies: 500 },
+          { id: 'task-2', label: 'Permit-level construction drawings',
+            hours: { principal: 1, senior: 60, staff: 40, technical: 40, admin: 1 }, miles: null, nights: null, mealDays: null, supplies: 200 },
+        ] },
+        { id: 'phase-2', label: 'Phase 2: final construction plan', tasks: [
+          { id: 'task-3', label: 'Final construction plans',
+            hours: { principal: 2, senior: 32, staff: 20, technical: 20, admin: 5 }, miles: null, nights: null, mealDays: null, supplies: 100 },
+          { id: 'task-4', label: 'Stakeholder meetings',
+            hours: { principal: 1, senior: 16, admin: 2 }, miles: 800, nights: 2, mealDays: 2, supplies: 200 },
+        ] },
+      ],
+    },
+    payItems: [
+      { id: 'pay-1', desc: 'Erosion control and spill prevention', qty: 1, unit: 'LS', price: 10_000 },
+      { id: 'pay-2', desc: 'Mobilization', qty: 1, unit: 'LS', price: 47_000 },
+      { id: 'pay-3', desc: 'Channel excavation, off-site disposal', qty: 5_000, unit: 'CY', price: 50 },
+      { id: 'pay-4', desc: 'Side channel log placement', qty: 170, unit: 'EA', price: 600 },
+    ],
     estimator: {
       name: 'R. Haskins',
       basis: 'Laboratory manager — priced from the lab’s FY2026 rate sheet',

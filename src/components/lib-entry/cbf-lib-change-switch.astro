@@ -1,0 +1,84 @@
+---
+/*
+ * cbf-lib-change-switch — the prototype's change request lens: whether a change
+ * request is open on the line item budget.
+ *
+ * A change request only exists after the COR opens one on an approved budget,
+ * which is four clicks and a role switch away. This lens jumps there: "Open"
+ * puts the budget at Approved (version 1), opens a sample change request on it
+ * and leaves it unstarted, so with the role lens on Vendor the page shows what a
+ * vendor sees when they come to change an approved budget. "None" takes the
+ * change request away again. "Amended" shows the budget after a change has gone
+ * through: version 2 in force, version 1 kept to read and compare. "Submitted"
+ * is the step between: the vendor has changed the budget and sent it, and the
+ * COR is reviewing version 2 against version 1.
+ *
+ * `?ccr=open` in the URL does the same on load, so one link reaches the state:
+ * `/lib-entry-spreadsheet/?role=contractor&ccr=open`.
+ *
+ * The change itself belongs to cbf-lib-change-request, which knows the budget's
+ * lines. This file only asks it (DISPATCH 'cbf-lib:demo-change', detail
+ * { state }) and keeps the control in step with the review (LISTEN
+ * 'cbf-lib:review').
+ *
+ * The control is the shared cbf-lens-switch; this file supplies the options.
+ */
+import CbfLensSwitch from '../shared/cbf-lens-switch.astro';
+
+const OPTIONS = [
+  { key: 'none', label: 'None' },
+  { key: 'open', label: 'Open', who: 'A change request is open on the approved budget.' },
+  { key: 'submitted', label: 'Submitted', who: 'The vendor changed the budget and submitted it: version 2 is with the COR for review.' },
+  { key: 'amended', label: 'Amended', who: 'A change went through: version 2 is in force and version 1 can be opened.' },
+];
+---
+
+<CbfLensSwitch
+  options={OPTIONS}
+  label="Change request"
+  attr="cbf-lib-ccr"
+  param="ccr"
+  storageKey="cbf-lib-ccr"
+  event="cbf-lib-ccr:change"
+  initial="none"
+/>
+
+<script>
+  import { loadReview } from '../../data/lib-review.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lens-switch][data-attr="cbf-lib-ccr"]');
+  if (root) {
+    const WHO: Record<string, string> = {
+      open: 'A change request is open on the approved budget.',
+      submitted: 'The vendor changed the budget and submitted it: version 2 is with the COR for review.',
+      amended: 'A change went through: version 2 is in force and version 1 can be opened.',
+    };
+    const stateOf = (review: any) => (review.change ? (review.change.begun && review.status === 'in-review' ? 'submitted' : 'open') : (review.versions ?? []).length > 1 ? 'amended' : 'none');
+    /** Move the control without it firing: the review already changed. */
+    const show = (value: string) => {
+      document.documentElement.dataset.cbfLibCcr = value;
+      const control = root.querySelector<HTMLElement & { value: string }>('[data-lens-control]');
+      if (control) control.value = value;
+      const who = root.querySelector<HTMLElement>('[data-lens-who]');
+      if (who) { who.hidden = !WHO[value]; who.textContent = WHO[value] ?? ''; }
+      try { window.sessionStorage?.setItem('cbf-lib-ccr', value); } catch { /* no storage */ }
+    };
+    const ask = (state: string) => {
+      if (stateOf(loadReview()) === state) { show(state); return; }
+      document.dispatchEvent(new CustomEvent('cbf-lib:demo-change', { detail: { state } }));
+    };
+
+    /* `?ccr=open` and `?ccr=amended` are acted on by cbf-lib-change-request, which
+       may start listening after this script runs; the control follows the review. */
+    show(stateOf(loadReview()));
+
+    document.addEventListener('cbf-lib-ccr:change', (e) => {
+      const d = (e as CustomEvent).detail;
+      if (d?.switched) ask(d.value);
+    });
+    document.addEventListener('cbf-lib:review', (e) => {
+      const review = (e as CustomEvent).detail?.review;
+      if (review) show(stateOf(review));
+    });
+  }
+</script>

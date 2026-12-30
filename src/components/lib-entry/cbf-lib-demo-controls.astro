@@ -139,6 +139,8 @@ import { BLANK_KEY } from '../../data/lib-demo.mjs';
         window.sessionStorage?.removeItem(REVIEW_KEY);
         /* A fresh run asks the fringe question again at the first salary line. */
         window.sessionStorage?.removeItem('cbf-lib-fringe-chosen');
+        /* And asks where the lines come from again (cbf-lib-start). */
+        window.sessionStorage?.removeItem('cbf-lib-started');
         if (kind === 'clear' || kind === 'subs') window.sessionStorage?.setItem(BLANK_KEY, '1');
         else window.sessionStorage?.removeItem(BLANK_KEY);
         if (kind === 'subs') window.sessionStorage?.setItem(SUBS_KEY, '1');

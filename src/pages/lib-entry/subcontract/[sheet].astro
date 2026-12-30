@@ -8,7 +8,10 @@
 // contract's line takes its amount from here.
 //
 // Thin assembler — the subcontract's type, preparer, cost share and bid results
-// are cbf-lib-subcontract-details; the budget is cbf-lib-cost-table.
+// are cbf-lib-subcontract-details; the budget is cbf-lib-cost-table, or, when the
+// subcontract is itemized another way, cbf-lib-sub-task-estimate (an estimate by
+// task) or cbf-lib-sub-pay-items (a bid schedule). Each shows itself only for its
+// own way of itemizing.
 //
 // Prototype limit: like the contract's LIB, edits live in the page and reset on
 // reload, so a change here doesn't reach the contract's LIB page.
@@ -18,8 +21,11 @@ import CbfContractShell from '../../../components/contract-shell/cbf-contract-sh
 import EsaContainer from '@esa/ecology/esa-container.astro';
 import CbfPrototypeStrip from '../../../components/shared/cbf-prototype-strip.astro';
 import CbfRoleSwitch from '../../../components/shared/cbf-role-switch.astro';
+import CbfScopeSwitch from '../../../components/shared/cbf-scope-switch.astro';
 import CbfLibSubcontractDetails from '../../../components/lib-entry/cbf-lib-subcontract-details.astro';
 import CbfLibCostTable from '../../../components/lib-entry/cbf-lib-cost-table.astro';
+import CbfLibSubTaskEstimate from '../../../components/lib-entry/cbf-lib-sub-task-estimate.astro';
+import CbfLibSubPayItems from '../../../components/lib-entry/cbf-lib-sub-pay-items.astro';
 import CbfLibStandardRateDialog from '../../../components/lib-entry/cbf-lib-standard-rate-dialog.astro';
 import CbfLibImportDialog from '../../../components/lib-entry/cbf-lib-import-dialog.astro';
 import CbfLibCopyDialog from '../../../components/lib-entry/cbf-lib-copy-dialog.astro';
@@ -42,7 +48,9 @@ const name = parent?.label || 'New subcontract';
     - role lens             -> cbf-role-switch                (shared — vendor ⇄ BPA COR)
     - contract shell        -> cbf-contract-shell             (shared — breadcrumb + Go to, header, tabs; … › Line item budget › Subcontract)
     - subcontract           -> cbf-lib-subcontract-details    (type, preparer, cost share, bid results, totals, issues)
-    - subcontract budget    -> cbf-lib-cost-table             (budget=<sheet>; hidden for fixed price already bid out)
+    - subcontract budget    -> cbf-lib-cost-table             (budget=<sheet>; shown when itemized by cost category)
+    - estimate by task      -> cbf-lib-sub-task-estimate      (NEW: labor classes, rates, phases and tasks; shown when itemized by task)
+    - bid schedule          -> cbf-lib-sub-pay-items          (NEW: numbered pay items with BPA's share per item; shown when itemized as a bid schedule)
     - standard rate dialog  -> cbf-lib-standard-rate-dialog   (the grid's own)
     - import dialog         -> cbf-lib-import-dialog          (the grid's own)
     - copy dialog           -> cbf-lib-copy-dialog            (the grid's own)
@@ -53,12 +61,15 @@ const name = parent?.label || 'New subcontract';
   <main class="cbf-page">
     <EsaContainer maxWidth="1920px">
       <CbfPrototypeStrip note="A subcontract’s own budget, behind one line on the contract’s LIB.">
+        <CbfScopeSwitch />
         <CbfRoleSwitch />
       </CbfPrototypeStrip>
 
       <CbfContractShell contract="lib" tab="budget" child="lib" trail={[{ label: `Subcontract: ${name}` }]}>
         <div class="stack" data-gap="xl">
           <CbfLibSubcontractDetails sheetId={sheet} />
+          <CbfLibSubTaskEstimate sheetId={sheet} />
+          <CbfLibSubPayItems sheetId={sheet} />
           <div data-sub-lib>
             <CbfLibCostTable
               budget={sheet}

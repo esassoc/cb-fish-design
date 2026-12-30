@@ -12,36 +12,96 @@
  * The section heads still STATE what each setting is (fringe on Personnel, the
  * threshold on Supplies); they no longer change it.
  *
- * It also opens by itself once: at the first salary line on a budget started
- * from nothing, because that is the moment the fringe choice starts to matter.
- * A copied budget brings its settings with it and is not asked.
+ * The first answers are given when the budget is started (cbf-lib-start): an
+ * empty budget asks how fringe is budgeted, a copied one brings its settings.
+ * This panel is where they are changed afterward.
  *
- * The indirect rate keeps its own panel (cbf-lib-indirect-config: rates by
- * period, the reference document, which sections it applies to). That is a
- * form of its own, so this panel links to it instead of repeating it.
+ * The indirect rate is a section here too: the page slots cbf-lib-indirect-config
+ * (rates by period, the reference document, which sections it applies to) into
+ * `slot="indirect"`. It is one setting among the others, so it has no panel of
+ * its own.
+ *
+ * The COR opens the same panel to read the settings; nothing in it can be
+ * changed then.
+ *
+ * DISPATCH 'cbf-lib:settings-opened' / 'cbf-lib:settings-closed' { saved } so the
+ * indirect section can put back what was changed and not saved.
  *
  * ── EVENT CONTRACT (all on `document`) ──────────────────────────────────────
  * LISTEN   'cbf-lib:open-settings'  the grid toolbar's "Budget settings"
  * LISTEN   'cbf-lib:totals'         detail.lines — to notice the first salary line
  * DISPATCH 'cbf-fringe:change'      detail: { value, switched: true } (via chooseFringe)
  * DISPATCH 'cbf-lib:settings'       detail: { fringeDefault?, threshold } — the grid applies them
+ * DISPATCH 'cbf-lib:contract-value' after the items funded outside the budget change:
+ *                                   the ceiling moved, so both tables reprice
  *
- * bcn-lego-checked: the panel is esa-side-dialog (the same lego the indirect
- * rate's own panel uses), the fringe choice esa-radio-group, the two figures
- * esa-text-field, the actions esa-button. The only CSS is text color on the
- * notes and the rule between groups. Beacon is not cloned on this machine.
+ * Two settings exist for the contracting officer's workbook
+ * (docs/lib-workbook-requirements.md): the contractor's own budget number
+ * (WB-18), and the items funded outside the budget, which the total is then
+ * reconciled against the contract value less (WB-24). Both are written to
+ * src/data/lib-entry.mjs (contract.vendorBudgetNo, outsideItems) on Save.
+ *
+ * A VIEW OF ITS OWN, NOT A MODAL. It was an esa-dialog. With the fringe method,
+ * the indirect rate by period, the internal budget number and the items funded
+ * outside the budget there is too much to set up in a window over the budget, so
+ * the settings take the budget's place on the page while they are open: the
+ * page's own sections (everything after this one in the page's stack) step aside
+ * and come back when the settings are saved or left. The page mounts it FIRST in
+ * that stack for that reason.
+ *
+ * It opens two ways: from "Budget settings" on the table's toolbar, and from the
+ * start screen when an empty budget is started (detail.setup), where it reads as
+ * the step before the budget, "Set up this budget".
+ *
+ * THE SWEEP. Opening settings goes deeper, so it reads as forward; leaving it
+ * goes back. Moving between them is a short
+ * horizontal sweep, not a full-width slide: the view being left drifts 16px the
+ * way it is going and fades (120ms), then the one arriving comes in 32px from
+ * the opposite side (260ms, a strong ease-out, so it is nearly in place at
+ * once). Forward is leftward: opening settings, the budget leaves to the left
+ * and settings arrives from the right; leaving settings reverses it, the budget
+ * coming back from the left. The one exception is setup from the start screen:
+ * there the budget is the NEXT step after settings, so leaving settings goes
+ * forward too (settings out to the left, the budget in from the right). Only
+ * transform and opacity move. With reduced motion the views fade and nothing
+ * travels. `<html data-cbf-lib-sweep>` names the phase and is removed when the
+ * sweep ends, so no transform is left on the budget (it holds sticky and
+ * popover surfaces).
+ *
+ * bcn-lego-checked: the fringe choice is esa-radio-group, every value
+ * esa-text-field, every action esa-button, and the layout is the stack / cluster
+ * primitives. A full-page settings lego was looked for in the catalog (ls
+ * node_modules/@esa/ecology/src/components/): esa-dialog and esa-side-dialog are
+ * both windows over the page, which is what this stops being, and
+ * esa-page-header carries a title and actions but no form. The only CSS is text
+ * color on the notes, the rule between groups, the measure of the column, and
+ * the page-state rule that hides the budget. Beacon is not cloned on this machine.
  */
 import EsaButton from '@esa/ecology/esa-button.astro';
+import EsaAlertBox from '@esa/ecology/esa-alert-box.astro';
+import CbfMvpPlus from '../shared/cbf-mvp-plus.astro';
 ---
 
-<esa-side-dialog data-lib-settings heading="Budget settings" size="md" position="right">
+<section class="cbf-lbs-view stack" data-gap="xl" data-lib-settings aria-labelledby="cbf-lbs-title" hidden>
+  <header class="stack" data-gap="2xs">
+    <h2 id="cbf-lbs-title" class="typography-heading-md" tabindex="-1" data-set-title>Budget settings</h2>
+    <p class="cbf-lbs__note typography-body-md" data-set-lede hidden>
+      These choices shape every line. The usual ones are already selected, and you can change any of them later
+      from Budget settings.
+    </p>
+  </header>
   <div class="cbf-lbs stack" data-gap="xl">
+    {/* Why nothing here can be changed, when it can't. */}
+    <p class="cbf-lbs__note typography-body-md" data-set-readonly hidden></p>
     <section class="stack" data-gap="sm">
       <h3 class="typography-heading-sm">Fringe benefits</h3>
       <esa-radio-group data-set-fringe size="md" label="How fringe is budgeted"></esa-radio-group>
-      <p class="cbf-lbs__note typography-body-sm" data-set-replace hidden>
-        Changing this replaces the fringe lines already on the budget.
-      </p>
+      {/* What saving a new method does to the lines already entered. */}
+      <div data-set-replace hidden>
+        <EsaAlertBox variant="warning" title="Saving deletes the fringe lines you have now">
+          <span data-set-replace-text></span>
+        </EsaAlertBox>
+      </div>
       <div data-set-rate-wrap>
         <esa-text-field
           data-set-rate
@@ -53,6 +113,8 @@ import EsaButton from '@esa/ecology/esa-button.astro';
       </div>
     </section>
 
+    {/* Beyond the first release (docs/lib-mvp-scope.md, cut). */}
+    <CbfMvpPlus>
     <section class="cbf-lbs__group stack" data-gap="sm">
       <h3 class="typography-heading-sm">Supplies and equipment</h3>
       <esa-text-field
@@ -63,39 +125,75 @@ import EsaButton from '@esa/ecology/esa-button.astro';
         help-text="An item at or above it is flagged as possible capital equipment."
       ></esa-text-field>
     </section>
+    </CbfMvpPlus>
+
+    <section class="cbf-lbs__group stack" data-gap="sm">
+      {/* No heading of its own: the field's label already says what it is. */}
+      <div class="cbf-lbs__narrow">
+        <esa-text-field
+          data-set-budget-no
+          size="md"
+          label="Internal budget number"
+          help-text="Optional. Your organization’s own reference for this budget. It appears on the Excel file BPA’s contracting officer receives."
+        ></esa-text-field>
+      </div>
+    </section>
+
+    {/* bcn-lego-checked: each value is esa-text-field and each action esa-button.
+        The catalog has no table lego (ls node_modules/@esa/ecology/src/components/),
+        so the list is a plain semantic table holding those legos, as the bid
+        tabulation in cbf-lib-subcontract-details is. Beacon is not cloned here. */}
+    <section class="cbf-lbs__group stack" data-gap="sm">
+      <h3 class="typography-heading-sm">Items funded outside this budget</h3>
+      <p class="cbf-lbs__note typography-body-md">
+        Part of the contract value that pays for something with no budget line, such as PIT tags BPA
+        furnishes. Your budget can total up to the contract value minus these items.
+      </p>
+      <table class="cbf-lbs__table" aria-label="Items funded outside this budget" data-set-outside-table hidden>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col" class="cbf-lbs__amt">Amount</th>
+            <th scope="col"><span class="cbf-lbs__sr">Remove</span></th>
+          </tr>
+        </thead>
+        <tbody data-set-outside-rows></tbody>
+      </table>
+      <span data-set-outside-add><EsaButton size="sm" variant="ghost" icon="plus">Add item</EsaButton></span>
+      <p class="cbf-lbs__note typography-body-md" data-set-outside-sum></p>
+      <template data-set-outside-tpl>
+        <tr>
+          <td><esa-text-field data-k="label" size="sm" placeholder="e.g. PIT tags furnished by BPA"></esa-text-field></td>
+          <td class="cbf-lbs__amt"><esa-text-field data-k="amount" size="sm" prefix="$" inputmode="decimal"></esa-text-field></td>
+          <td class="cbf-lbs__act"><span data-set-outside-remove><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove item" /></span></td>
+        </tr>
+      </template>
+    </section>
 
     <section class="cbf-lbs__group stack" data-gap="sm" data-set-indirect>
       <h3 class="typography-heading-sm">Indirect rate</h3>
-      <p class="cbf-lbs__note typography-body-sm">
-        The rate for each period, its reference document, and the sections it applies to.
-      </p>
-      <span data-set-open-indirect>
-        <EsaButton size="sm" variant="secondary" appearance="outline" icon="arrow-right">Set up the indirect rate</EsaButton>
-      </span>
+      <slot name="indirect" />
     </section>
   </div>
-  <div slot="footer" class="cluster cbf-lbs__actions" data-gap="sm">
+  <div class="cluster cbf-lbs__actions" data-gap="sm">
     <span data-set-save><EsaButton size="sm" variant="primary">Save settings</EsaButton></span>
     <span data-set-cancel><EsaButton size="sm" variant="secondary" appearance="outline">Cancel</EsaButton></span>
+    <span data-set-close hidden><EsaButton size="sm" variant="secondary" appearance="outline">Close</EsaButton></span>
   </div>
-</esa-side-dialog>
+</section>
 
 <script>
-  import '@esa/ecology/esa-side-dialog';
   import '@esa/ecology/esa-radio-group';
   import '@esa/ecology/esa-text-field';
-  import { FRINGE_MODES, contract, isSalaryLine } from '../../data/lib-entry.mjs';
-  import { isBlank } from '../../data/lib-demo.mjs';
-  import { chooseFringe, fringeChosen } from '../../data/lib-start.mjs';
+  import { FRINGE_MODES, contract, outsideItems, newSubId, usd } from '../../data/lib-entry.mjs';
+  import { chooseFringe } from '../../data/lib-start.mjs';
+  import { loadReview, vendorLockWhy } from '../../data/lib-review.mjs';
   import * as V from '../../lib/lib-entry-view';
-  import { fixSideDialog } from '../../lib/side-dialog-fix';
 
   const panel = document.querySelector<any>('[data-lib-settings]');
   if (panel) init(panel);
 
   function init(panel: any) {
-    /* The hub's side dialog pins left and content-height (docs/hub-issues.md). */
-    fixSideDialog(panel);
     const html = document.documentElement;
     const $ = (sel: string) => panel.querySelector(sel) as any;
     const show = (sel: string, on: boolean) => { const el = $(sel); if (el) el.hidden = !on; };
@@ -103,56 +201,179 @@ import EsaButton from '@esa/ecology/esa-button.astro';
     const fringe = $('[data-set-fringe]');
     const rate = $('[data-set-rate]');
     const threshold = $('[data-set-threshold]');
-    const indirectDoor = () => document.querySelector<HTMLElement>('[data-lic-open]');
-    let hasFringeLines = false;
-    let asked = false;
+    const budgetNo = $('[data-set-budget-no]');
+    /* The items as they are being edited. They reach the budget only on Save. */
+    let outside: { id: string; label: string; amount: number | null }[] = [];
+    const amountOf = (v: unknown) => {
+      const t = String(v ?? '').replace(/[$,\s]/g, '');
+      return t === '' || Number.isNaN(Number(t)) ? null : Number(t);
+    };
+    const paintOutsideSum = () => {
+      const off = outside.reduce((a, i) => a + ((i.amount ?? 0) > 0 ? i.amount! : 0), 0);
+      const sum = $('[data-set-outside-sum]');
+      if (sum) sum.textContent = off > 0
+        ? `Your budget can total up to ${usd(contract.contractValue - off)}: the ${usd(contract.contractValue)} contract value minus ${usd(off)}.`
+        : '';
+      if (sum) sum.hidden = off <= 0;
+    };
+    const renderOutside = () => {
+      const body = $('[data-set-outside-rows]');
+      const tpl = $('[data-set-outside-tpl]') as HTMLTemplateElement | null;
+      if (!body || !tpl) return;
+      body.replaceChildren();
+      outside.forEach((item, i) => {
+        const tr = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
+        tr.dataset.item = item.id;
+        body.appendChild(tr);
+        const label: any = tr.querySelector('[data-k="label"]');
+        const amount: any = tr.querySelector('[data-k="amount"]');
+        label.value = item.label;
+        label.setAttribute('aria-label', `Item ${i + 1}`);
+        amount.value = item.amount == null ? '' : String(item.amount);
+        amount.setAttribute('aria-label', `Item ${i + 1} amount`);
+        label.disabled = amount.disabled = readOnly();
+        (tr.querySelector('[data-set-outside-remove]') as HTMLElement).hidden = readOnly();
+      });
+      show('[data-set-outside-table]', outside.length > 0);
+      paintOutsideSum();
+    };
+    /* The COR, and a vendor whose budget is with BPA, read the settings. */
+    const readOnly = () => html.dataset.cbfRole === 'cor' || html.hasAttribute('data-cbf-lib-lock');
+    let saved = false;
+    let fringeLines = 0;
+    const REPLACES: Record<string, string> = {
+      percent: 'New ones are calculated from each position’s rate.',
+      categories: 'Benefit categories start in their place.',
+      none: 'The budget will have no fringe.',
+    };
 
     const paintFringe = () => {
       if (!fringe) return;
       fringe.helpText = FRINGE_MODES.find((m: any) => m.key === fringe.value)?.help ?? '';
       /* A default rate only exists when fringe is a percent per position. */
       show('[data-set-rate-wrap]', fringe.value === 'percent');
-      show('[data-set-replace]', hasFringeLines && fringe.value !== html.dataset.cbfFringe);
+      /* Saving a new method deletes the fringe lines; say so before the choice is made. */
+      const replacing = fringeLines > 0 && fringe.value !== html.dataset.cbfFringe;
+      show('[data-set-replace]', replacing);
+      const text = $('[data-set-replace-text]');
+      if (text) text.textContent = `${REPLACES[fringe.value] ?? ''} This can’t be undone.`.trim();
+      const save = $('[data-set-save] .esa-button__label');
+      if (save) save.textContent = !replacing ? 'Save settings' : fringe.value === 'none' ? 'Save and delete fringe lines' : 'Save and replace fringe lines';
     };
 
-    const open = () => {
+    /* ── The sweep between settings and budget (see the header) ── */
+    const OUT_MS = 120;
+    const IN_MS = 260;
+    /* Each open or close is a turn; a newer one takes over from an older one mid-sweep. */
+    let run = 0;
+    /* Opened as the setup step, so leaving it goes forward to the budget, not back. */
+    let asSetup = false;
+    const sweep = (phase: string, ms: number) => new Promise<void>((done) => {
+      html.dataset.cbfLibSweep = phase;
+      window.setTimeout(done, ms);
+    });
+
+    const open = async (e?: Event) => {
+      const setup = !!(e as CustomEvent | undefined)?.detail?.setup;
       if (fringe) {
         fringe.options = FRINGE_MODES.map((m: any) => ({ label: m.label, value: m.key }));
         fringe.value = html.dataset.cbfFringe ?? FRINGE_MODES[0].key;
       }
       if (rate) rate.value = V.fringeDefaultText();
       if (threshold) threshold.value = String(contract.capitalizationThreshold);
+      if (budgetNo) budgetNo.value = contract.vendorBudgetNo ?? '';
+      outside = outsideItems.map((i: any) => ({ ...i }));
       /* A vendor with no rate record has no indirect block to set up. */
-      const door = indirectDoor();
-      show('[data-set-indirect]', !!door && door.offsetParent !== null);
+      show('[data-set-indirect]', html.dataset.cbfRates !== 'none');
+      const ro = readOnly();
+      [fringe, rate, threshold, budgetNo].forEach((f) => { if (f) f.disabled = ro; });
+      show('[data-set-outside-add]', !ro);
+      renderOutside();
+      show('[data-set-save]', !ro);
+      show('[data-set-cancel]', !ro);
+      show('[data-set-close]', ro);
+      const why = $('[data-set-readonly]');
+      if (why) {
+        why.textContent = !ro ? '' : html.dataset.cbfRole === 'cor'
+          ? 'These are the vendor’s settings for this budget. You can read them here.'
+          : vendorLockWhy(loadReview());
+        why.hidden = !why.textContent;
+      }
       paintFringe();
-      panel.show();
+      saved = false;
+      /* Opened from the start screen it is the step before the budget. */
+      const title = $('[data-set-title]');
+      if (title) title.textContent = setup ? 'Set up this budget' : 'Budget settings';
+      show('[data-set-lede]', setup && !ro);
+      document.dispatchEvent(new CustomEvent('cbf-lib:settings-opened'));
+      if (!panel.hidden) return;
+      /* The settings take the budget's place: the page's sections after this one
+         step aside. From the start screen there is no budget on screen to leave. */
+      const turn = ++run;
+      asSetup = setup;
+      if (!setup) await sweep('budget-out', OUT_MS);
+      if (turn !== run) return;
+      panel.hidden = false;
+      html.setAttribute('data-cbf-lib-settings', '');
+      window.scrollTo({ top: 0 });
+      title?.focus({ preventScroll: true });
+      await sweep('settings-in', IN_MS);
+      if (turn === run) delete html.dataset.cbfLibSweep;
+    };
+    /* However the view is left, the indirect section hears whether it was saved. */
+    const close = async () => {
+      if (panel.hidden) return;
+      const turn = ++run;
+      await sweep(asSetup ? 'settings-out-forward' : 'settings-out', OUT_MS);
+      if (turn !== run) return;
+      panel.hidden = true;
+      html.removeAttribute('data-cbf-lib-settings');
+      document.dispatchEvent(new CustomEvent('cbf-lib:settings-closed', { detail: { saved } }));
+      await sweep(asSetup ? 'budget-in-forward' : 'budget-in', IN_MS);
+      if (turn === run) delete html.dataset.cbfLibSweep;
     };
 
     fringe?.addEventListener('change', paintFringe);
     document.addEventListener('cbf-lib:open-settings', open);
 
-    /* The first salary line on a budget started from nothing: open once. The
-       sample budget and a copied one already carry their settings. */
+    /* Whether fringe lines exist, for the "replaces the fringe lines" warning. The
+       fringe question itself is asked when the budget is started (cbf-lib-start),
+       so this panel no longer opens by itself at the first salary line. */
     document.addEventListener('cbf-lib:totals', (e: any) => {
       const lines: any[] = e.detail?.lines ?? [];
-      hasFringeLines = lines.some((l) => l.category === 'personnel-fringe');
-      if (asked || !isBlank() || fringeChosen() || html.dataset.cbfRole === 'cor') return;
-      if (!lines.some(isSalaryLine)) return;
-      asked = true;
-      window.setTimeout(open, 300);
+      fringeLines = lines.filter((l) => l.category === 'personnel-fringe').length;
     });
+
+    const onOutsideEdit = (e: Event) => {
+      const el = e.target as any;
+      const item = outside.find((i) => i.id === (el.closest?.('tr[data-item]') as HTMLElement | null)?.dataset.item);
+      if (!item || !el.dataset?.k) return;
+      if (el.dataset.k === 'amount') item.amount = amountOf(el.value);
+      else item.label = String(el.value ?? '');
+      paintOutsideSum();
+    };
+    panel.addEventListener('input', onOutsideEdit);
+    panel.addEventListener('change', onOutsideEdit);
 
     panel.addEventListener('click', (e: Event) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-set-cancel]')) { panel.close(); return; }
-      if (t.closest('[data-set-open-indirect]')) {
-        panel.close();
-        /* After this panel has slid away, so the two never overlap. */
-        window.setTimeout(() => indirectDoor()?.click(), 250);
+      if (t.closest('[data-set-outside-add]')) {
+        const item = { id: newSubId('out'), label: '', amount: null };
+        outside.push(item);
+        renderOutside();
+        (panel.querySelector(`tr[data-item="${item.id}"] [data-k="label"]`) as any)?.focus?.();
         return;
       }
+      const rm = t.closest('[data-set-outside-remove]');
+      if (rm) {
+        const id = (rm.closest('tr[data-item]') as HTMLElement | null)?.dataset.item;
+        outside = outside.filter((i) => i.id !== id);
+        renderOutside();
+        return;
+      }
+      if (t.closest('[data-set-cancel]') || t.closest('[data-set-close]')) { close(); return; }
       if (t.closest('[data-set-save]')) {
+        saved = true;
         const mode = fringe?.value ?? FRINGE_MODES[0].key;
         chooseFringe(mode);
         document.dispatchEvent(new CustomEvent('cbf-lib:settings', {
@@ -161,7 +382,13 @@ import EsaButton from '@esa/ecology/esa-button.astro';
             threshold: num(threshold?.value),
           },
         }));
-        panel.close();
+        contract.vendorBudgetNo = String(budgetNo?.value ?? '').trim();
+        /* An item with no amount holds nothing back, so it is not kept. */
+        const kept = outside.filter((i) => (i.amount ?? 0) > 0);
+        const moved = JSON.stringify(kept) !== JSON.stringify(outsideItems);
+        outsideItems.splice(0, outsideItems.length, ...kept);
+        if (moved) document.dispatchEvent(new CustomEvent('cbf-lib:contract-value'));
+        close();
       }
     });
   }
@@ -171,6 +398,70 @@ import EsaButton from '@esa/ecology/esa-button.astro';
   .cbf-lbs h3 { margin: 0; }
   .cbf-lbs__note { margin: 0; color: var(--color-content-default-secondary); }
   .cbf-lbs__group { padding-block-start: var(--spacing-500); border-block-start: 1px solid var(--color-border-default-subtle); }
-  .cbf-lbs__actions { justify-content: flex-end; }
+  /* A form reads down one column; the indirect rate's table is the widest thing in it. */
+  .cbf-lbs-view { max-inline-size: 64rem; }
+  .cbf-lbs-view h2 { margin: 0; }
+  .cbf-lbs-view h2:focus { outline: none; }
+  .cbf-lbs__actions {
+    padding-block-start: var(--spacing-500);
+    border-block-start: 1px solid var(--color-border-default-subtle);
+  }
+  .cbf-lbs__narrow { max-width: 24rem; }
+  .cbf-lbs__table { width: 100%; max-width: 40rem; border-collapse: collapse; }
+  .cbf-lbs__table th {
+    text-align: left;
+    padding: var(--spacing-100) var(--spacing-150);
+    font-size: 13px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default-secondary);
+    border-bottom: 1px solid var(--color-border-default);
+  }
+  .cbf-lbs__table td { padding: var(--spacing-100) var(--spacing-150); }
+  .cbf-lbs__amt { width: 10rem; }
+  .cbf-lbs__act { width: 1%; text-align: right; }
+  .cbf-lbs__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   [hidden] { display: none !important; }
+</style>
+
+<style is:global>
+  /* Page state, like the start screen's: while the settings are open they take
+     the budget's place, so every section after them in the page's stack stands down. */
+  html[data-cbf-lib-settings] [data-lib-settings] ~ * {
+    display: none !important;
+  }
+
+  /* The sweep. Leaving is short and plain; arriving is longer on a strong
+     ease-out, so most of the travel is over in the first frames. */
+  html[data-cbf-lib-sweep='budget-out'] [data-lib-settings] ~ * {
+    animation: cbf-lib-sweep-out-left 120ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  }
+  html[data-cbf-lib-sweep='settings-out-forward'] [data-lib-settings] {
+    animation: cbf-lib-sweep-out-left 120ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  }
+  html[data-cbf-lib-sweep='settings-out'] [data-lib-settings] {
+    animation: cbf-lib-sweep-out-right 120ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  }
+  html[data-cbf-lib-sweep='settings-in'] [data-lib-settings],
+  html[data-cbf-lib-sweep='budget-in-forward'] [data-lib-settings] ~ * {
+    animation: cbf-lib-sweep-in-right 260ms cubic-bezier(0.19, 1, 0.22, 1) both;
+  }
+  html[data-cbf-lib-sweep='budget-in'] [data-lib-settings] ~ * {
+    animation: cbf-lib-sweep-in-left 260ms cubic-bezier(0.19, 1, 0.22, 1) both;
+  }
+  @keyframes cbf-lib-sweep-out-left { to { opacity: 0; transform: translateX(-16px); } }
+  @keyframes cbf-lib-sweep-out-right { to { opacity: 0; transform: translateX(16px); } }
+  @keyframes cbf-lib-sweep-in-left { from { opacity: 0; transform: translateX(-32px); } }
+  @keyframes cbf-lib-sweep-in-right { from { opacity: 0; transform: translateX(32px); } }
+  @keyframes cbf-lib-sweep-fade-out { to { opacity: 0; } }
+  @keyframes cbf-lib-sweep-fade-in { from { opacity: 0; } }
+
+  /* Reduced motion: the views still change with a fade, and nothing travels. */
+  @media (prefers-reduced-motion: reduce) {
+    html[data-cbf-lib-sweep='budget-out'] [data-lib-settings] ~ *,
+    html[data-cbf-lib-sweep='settings-out-forward'] [data-lib-settings],
+    html[data-cbf-lib-sweep='settings-out'] [data-lib-settings] { animation-name: cbf-lib-sweep-fade-out; }
+    html[data-cbf-lib-sweep='settings-in'] [data-lib-settings],
+    html[data-cbf-lib-sweep='budget-in-forward'] [data-lib-settings] ~ *,
+    html[data-cbf-lib-sweep='budget-in'] [data-lib-settings] ~ * { animation-name: cbf-lib-sweep-fade-in; }
+  }
 </style>

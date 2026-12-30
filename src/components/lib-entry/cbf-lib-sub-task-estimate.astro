@@ -1,0 +1,459 @@
+---
+// cbf-lib-sub-task-estimate — a subcontract's budget as an ESTIMATE BY TASK.
+//
+// WHY IT EXISTS: a design or consulting firm does not price by cost category. It
+// prices each task: so many hours of each labor class, plus the travel and
+// supplies that task needs, grouped into phases. That estimate is what
+// contractors send with a design subcontract and what the contracting officer
+// reads (docs/lib-workbook-requirements.md, WB-15, WB-25). The grid cannot hold
+// it, so a subcontract can be itemized this way instead of by cost category. The
+// choice is made in cbf-lib-subcontract-details ("How the budget is itemized");
+// this section shows only while it is "As an estimate by task".
+//
+// WHAT IT HOLDS (src/data/lib-entry.mjs, sheet.taskEstimate):
+//   • the labor classes and one hourly rate for each, and one rate for each of
+//     the three travel costs a task can carry (WB-26);
+//   • phases, and under each its tasks: hours per labor class, miles, lodging
+//     nights, meal days, supplies.
+// Nothing else is entered: a task's cost, a phase's total and the subcontract's
+// total are all worked out from those (taskAmounts, taskEstimateTotals).
+//
+// EVENTS (on `document`):
+//   LISTEN   'cbf-lib:sub-state'   { layout } — show or hide
+//   LISTEN   'cbf-role:change'     the COR reads, the vendor edits
+//   DISPATCH 'cbf-lib:sub-change'  after every edit, so the totals above follow
+//
+// bcn-lego-checked: every value is esa-text-field and every action esa-button.
+// The catalog has no table or matrix lego (ls
+// node_modules/@esa/ecology/src/components/), so the two tables are plain
+// semantic <table>s holding those legos, as the bid tabulation in
+// cbf-lib-subcontract-details is. The task table's columns follow the labor
+// classes, so its rows are built in the script; the buttons in them are cloned
+// from the esa-button templates below. Beacon is not cloned on this machine.
+import EsaButton from '@esa/ecology/esa-button.astro';
+
+interface Props {
+  /** The subcontract sheet id — a key of subcontractSheets. */
+  sheetId: string;
+}
+const { sheetId } = Astro.props;
+---
+<section class="cbf-lte stack" data-gap="lg" data-lte data-sheet={sheetId} hidden>
+  <header class="stack" data-gap="2xs">
+    <h2 class="typography-heading-sm cbf-lte__title">Estimate by task</h2>
+    <p class="cbf-lte__body">
+      The subcontract’s total is worked out from each task’s hours and costs, at the rates below.
+    </p>
+  </header>
+
+  <div class="cbf-lte__rates">
+    <div class="stack" data-gap="sm">
+      <h3 class="cbf-lte__h3">Labor classes</h3>
+      <table class="cbf-lte__table cbf-lte__table--classes" aria-label="Labor classes">
+        <thead>
+          <tr>
+            <th scope="col">Labor class</th>
+            <th scope="col" class="cbf-lte__rate">Hourly rate</th>
+            <th scope="col"><span class="cbf-lte__sr">Remove</span></th>
+          </tr>
+        </thead>
+        <tbody data-lte-classes></tbody>
+      </table>
+      <span data-lte-edit>
+        <EsaButton size="sm" variant="ghost" icon="plus" data-lte-add-class>Add labor class</EsaButton>
+      </span>
+    </div>
+
+    <div class="stack cbf-lte__travel" data-gap="sm">
+      <h3 class="cbf-lte__h3">Travel rates</h3>
+      <esa-text-field data-lte-travel="mile" size="md" prefix="$" inputmode="decimal" label="Mileage, per mile"></esa-text-field>
+      <esa-text-field data-lte-travel="night" size="md" prefix="$" inputmode="decimal" label="Lodging, per night"></esa-text-field>
+      <esa-text-field data-lte-travel="mealDay" size="md" prefix="$" inputmode="decimal" label="Meals, per day"></esa-text-field>
+    </div>
+  </div>
+
+  <div class="stack" data-gap="sm">
+    <h3 class="cbf-lte__h3">Tasks</h3>
+    <div class="cbf-lte__scroll">
+      <table class="cbf-lte__table cbf-lte__table--tasks" aria-label="Tasks by phase" data-lte-tasks>
+        <thead data-lte-head></thead>
+        <tfoot data-lte-foot></tfoot>
+      </table>
+    </div>
+    <span data-lte-edit>
+      <EsaButton size="sm" variant="ghost" icon="plus" data-lte-add-phase>Add phase</EsaButton>
+    </span>
+  </div>
+
+  <template data-lte-class-tpl>
+    <tr>
+      <td><esa-text-field data-c="label" size="sm" placeholder="e.g. Senior staff"></esa-text-field></td>
+      <td class="cbf-lte__rate"><esa-text-field data-c="rate" size="sm" prefix="$" inputmode="decimal"></esa-text-field></td>
+      <td class="cbf-lte__act"><span data-lte-edit><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove labor class and its hours" data-lte-remove-class /></span></td>
+    </tr>
+  </template>
+  <template data-lte-btn="remove-task">
+    <span data-lte-edit><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove task" data-lte-remove-task /></span>
+  </template>
+  <template data-lte-btn="remove-phase">
+    <span data-lte-edit><EsaButton size="xs" variant="chrome" iconOnly icon="x" label="Remove phase and its tasks" data-lte-remove-phase /></span>
+  </template>
+  <template data-lte-btn="add-task">
+    <span data-lte-edit><EsaButton size="sm" variant="ghost" icon="plus" data-lte-add-task>Add task</EsaButton></span>
+  </template>
+</section>
+
+<script>
+  import '@esa/ecology/esa-text-field';
+  import {
+    subcontractSheets, subItemized, subLayout, blankTaskEstimate, taskAmounts, taskEstimateTotals, newSubId, usd,
+  } from '../../data/lib-entry.mjs';
+
+  const root = document.querySelector<HTMLElement>('[data-lte]');
+  const sheet: any = root ? (subcontractSheets as any)[root.dataset.sheet!] : null;
+
+  if (root && sheet) {
+    const est: any = (sheet.taskEstimate ??= blankTaskEstimate());
+    const q = <T extends HTMLElement = HTMLElement>(sel: string, r: ParentNode = root) => r.querySelector(sel) as T | null;
+    const qa = (sel: string, r: ParentNode = root) => Array.from(r.querySelectorAll<HTMLElement>(sel));
+    const setText = (el: Element | null, t: string) => { if (el && el.textContent !== t) el.textContent = t; };
+    const cor = () => document.documentElement.dataset.cbfRole === 'cor';
+    const numOrNull = (v: any) => {
+      const t = String(v ?? '').replace(/[$,\s]/g, '');
+      return t === '' || Number.isNaN(Number(t)) ? null : Number(t);
+    };
+    const text = (v: any) => (v == null ? '' : String(v));
+    const active = () => subItemized(sheet) && subLayout(sheet) === 'tasks';
+    const changed = () => document.dispatchEvent(new CustomEvent('cbf-lib:sub-change'));
+
+    /* ── Small builders for the rows the script owns ── */
+    const el = (tag: string, cls = '', txt = '') => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt) n.textContent = txt;
+      return n;
+    };
+    const field = (attrs: Record<string, string>, value: any) => {
+      const f: any = document.createElement('esa-text-field');
+      f.setAttribute('size', 'sm');
+      Object.entries(attrs).forEach(([k, v]) => f.setAttribute(k, v));
+      f.value = text(value);
+      return f;
+    };
+    const cell = (child: Node | null, cls = '') => {
+      const td = el('td', cls);
+      if (child) td.appendChild(child);
+      return td;
+    };
+    const button = (name: string) =>
+      q<HTMLTemplateElement>(`[data-lte-btn="${name}"]`)!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const className = (c: any, i: number) => (c.label ?? '').trim() || `Labor class ${i + 1}`;
+    /* Task · one per labor class · labor · miles, nights, meal days, supplies · direct · total · remove. */
+    const columns = () => est.classes.length + 9;
+
+    /* ── The figures: worked out from what was typed. Never touches a field. ── */
+    const paint = () => {
+      root.hidden = !active();
+      if (root.hidden) return;
+      est.phases.forEach((ph: any) => {
+        (ph.tasks ?? []).forEach((t: any) => {
+          const tr = q(`tr[data-task="${t.id}"]`);
+          if (!tr) return;
+          const a = taskAmounts(t, est);
+          setText(q('[data-lte-labor]', tr), usd(a.labor));
+          setText(q('[data-lte-direct]', tr), usd(a.direct));
+          setText(q('[data-lte-total]', tr), usd(a.total));
+        });
+      });
+      const totals = taskEstimateTotals(sheet);
+      totals.phases.forEach((p: any) => {
+        const tr = q(`tr[data-phase-total="${p.id}"]`);
+        setText(tr && q('[data-lte-labor]', tr), usd(p.labor));
+        setText(tr && q('[data-lte-direct]', tr), usd(p.direct));
+        setText(tr && q('[data-lte-total]', tr), usd(p.total));
+      });
+      const foot = q('[data-lte-foot]')!;
+      setText(q('[data-lte-labor]', foot), usd(totals.labor));
+      setText(q('[data-lte-direct]', foot), usd(totals.direct));
+      setText(q('[data-lte-total]', foot), usd(totals.total));
+    };
+
+    const paintRole = () => {
+      const ro = cor();
+      qa('esa-text-field').forEach((f: any) => { f.disabled = ro; });
+      qa('[data-lte-edit]').forEach((n) => { n.hidden = ro; });
+    };
+
+    /* ── Labor classes ── */
+    const renderClasses = () => {
+      const body = q('[data-lte-classes]')!;
+      body.replaceChildren();
+      est.classes.forEach((c: any, i: number) => {
+        const tr = q<HTMLTemplateElement>('[data-lte-class-tpl]')!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+        tr.dataset.class = c.key;
+        body.appendChild(tr);
+        const label: any = q('[data-c="label"]', tr);
+        const rate: any = q('[data-c="rate"]', tr);
+        label.value = text(c.label);
+        label.setAttribute('aria-label', `Labor class ${i + 1}`);
+        rate.value = text(c.rate);
+        rate.setAttribute('aria-label', `${className(c, i)} hourly rate`);
+      });
+    };
+
+    /* ── A row of sums: a phase's total, or the whole estimate's ── */
+    const sumRow = (label: string) => {
+      const tr = el('tr', 'cbf-lte__sum');
+      const th = el('th', '', label);
+      th.setAttribute('scope', 'row');
+      th.setAttribute('colspan', String(est.classes.length + 1));
+      tr.append(th, el('td', 'cbf-lte__num'), el('td'), el('td'), el('td'), el('td'), el('td', 'cbf-lte__num'), el('td', 'cbf-lte__num'), el('td'));
+      const [, labor, , , , , direct, total] = Array.from(tr.children) as HTMLElement[];
+      labor.dataset.lteLabor = '';
+      direct.dataset.lteDirect = '';
+      total.dataset.lteTotal = '';
+      return tr;
+    };
+
+    /* ── The task table: its columns follow the labor classes ── */
+    const renderTasks = () => {
+      const table = q('[data-lte-tasks]')!;
+      const head = q('[data-lte-head]')!;
+      const foot = q('[data-lte-foot]')!;
+      qa('tbody', table).forEach((b) => b.remove());
+
+      const hr = el('tr');
+      const th = (label: string, cls = '') => {
+        const h = el('th', cls, label);
+        h.setAttribute('scope', 'col');
+        hr.appendChild(h);
+      };
+      th('Task', 'cbf-lte__task');
+      est.classes.forEach((c: any, i: number) => th(`${className(c, i)} (hours)`, 'cbf-lte__hours'));
+      th('Labor cost', 'cbf-lte__num');
+      th('Miles', 'cbf-lte__hours');
+      th('Lodging (nights)', 'cbf-lte__hours');
+      th('Meals (days)', 'cbf-lte__hours');
+      th('Supplies', 'cbf-lte__money');
+      th('Direct cost', 'cbf-lte__num');
+      th('Task total', 'cbf-lte__num');
+      const last = el('th');
+      last.setAttribute('scope', 'col');
+      last.appendChild(el('span', 'cbf-lte__sr', 'Remove'));
+      hr.appendChild(last);
+      head.replaceChildren(hr);
+
+      est.phases.forEach((ph: any, pi: number) => {
+        const body = el('tbody');
+        body.dataset.phase = ph.id;
+
+        /* The phase's own row: its name, and the way to remove it. */
+        const phaseRow = el('tr', 'cbf-lte__phase');
+        const nameCell = el('td');
+        nameCell.setAttribute('colspan', String(columns() - 1));
+        nameCell.appendChild(field({ 'data-ph': 'label', placeholder: 'e.g. Phase 1: draft plans', 'aria-label': `Phase ${pi + 1} name` }, ph.label));
+        phaseRow.append(nameCell, cell(button('remove-phase'), 'cbf-lte__act'));
+        body.appendChild(phaseRow);
+
+        (ph.tasks ?? []).forEach((t: any, ti: number) => {
+          const tr = el('tr');
+          tr.dataset.task = t.id;
+          const named = (t.label ?? '').trim() || `Task ${ti + 1}`;
+          tr.appendChild(cell(field({ 'data-t': 'label', placeholder: 'e.g. Design-level survey', 'aria-label': `Task ${ti + 1} name` }, t.label), 'cbf-lte__task'));
+          est.classes.forEach((c: any, ci: number) => {
+            tr.appendChild(cell(field({ 'data-t': `h:${c.key}`, inputmode: 'decimal', 'aria-label': `${named}, ${className(c, ci)} hours` }, t.hours?.[c.key]), 'cbf-lte__hours'));
+          });
+          const labor = el('td', 'cbf-lte__num'); labor.dataset.lteLabor = '';
+          tr.appendChild(labor);
+          tr.appendChild(cell(field({ 'data-t': 'miles', inputmode: 'decimal', 'aria-label': `${named}, miles` }, t.miles), 'cbf-lte__hours'));
+          tr.appendChild(cell(field({ 'data-t': 'nights', inputmode: 'decimal', 'aria-label': `${named}, lodging nights` }, t.nights), 'cbf-lte__hours'));
+          tr.appendChild(cell(field({ 'data-t': 'mealDays', inputmode: 'decimal', 'aria-label': `${named}, meal days` }, t.mealDays), 'cbf-lte__hours'));
+          tr.appendChild(cell(field({ 'data-t': 'supplies', prefix: '$', inputmode: 'decimal', 'aria-label': `${named}, supplies` }, t.supplies), 'cbf-lte__money'));
+          const direct = el('td', 'cbf-lte__num'); direct.dataset.lteDirect = '';
+          const total = el('td', 'cbf-lte__num'); total.dataset.lteTotal = '';
+          tr.append(direct, total, cell(button('remove-task'), 'cbf-lte__act'));
+          body.appendChild(tr);
+        });
+
+        const addRow = el('tr');
+        const addCell = el('td');
+        addCell.setAttribute('colspan', String(columns()));
+        addCell.appendChild(button('add-task'));
+        addRow.appendChild(addCell);
+        body.appendChild(addRow);
+
+        const phaseTotal = sumRow('Phase total');
+        phaseTotal.dataset.phaseTotal = ph.id;
+        body.appendChild(phaseTotal);
+        table.insertBefore(body, foot);
+      });
+
+      foot.replaceChildren(sumRow('Estimate total'));
+      paintRole();
+      paint();
+    };
+
+    customElements.whenDefined('esa-text-field').then(() => {
+      qa('[data-lte-travel]').forEach((f: any) => { f.value = text(est.travel?.[f.dataset.lteTravel]); });
+      renderClasses();
+      renderTasks();
+    });
+
+    /* ── Edits ── */
+    const taskOf = (node: HTMLElement) => {
+      const id = (node.closest('tr[data-task]') as HTMLElement | null)?.dataset.task;
+      return est.phases.flatMap((ph: any) => ph.tasks ?? []).find((t: any) => t.id === id);
+    };
+    const phaseOf = (node: HTMLElement) =>
+      est.phases.find((ph: any) => ph.id === (node.closest('tbody[data-phase]') as HTMLElement | null)?.dataset.phase);
+
+    const onEdit = (e: any) => {
+      const f = e.target as any;
+      const d = f.dataset ?? {};
+      if (d.lteTravel) {
+        est.travel = { ...(est.travel ?? {}), [d.lteTravel]: numOrNull(f.value) };
+      } else if (d.c) {
+        const c = est.classes.find((x: any) => x.key === (f.closest('tr[data-class]') as HTMLElement | null)?.dataset.class);
+        if (!c) return;
+        if (d.c === 'rate') c.rate = numOrNull(f.value);
+        else {
+          c.label = String(f.value ?? '');
+          /* The class names head the task table's columns; rename them once the name is settled. */
+          if (e.type === 'change') renderTasks();
+        }
+      } else if (d.ph) {
+        const ph = phaseOf(f);
+        if (ph) ph.label = String(f.value ?? '');
+      } else if (d.t) {
+        const t = taskOf(f);
+        if (!t) return;
+        if (d.t === 'label') t.label = String(f.value ?? '');
+        else if (d.t.startsWith('h:')) t.hours = { ...(t.hours ?? {}), [d.t.slice(2)]: numOrNull(f.value) };
+        else t[d.t] = numOrNull(f.value);
+      } else {
+        return;
+      }
+      paint();
+      changed();
+    };
+    root.addEventListener('input', onEdit);
+    root.addEventListener('change', onEdit);
+
+    root.addEventListener('click', (e: any) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-lte-add-class]')) {
+        const c = { key: newSubId('cls'), label: '', rate: null };
+        est.classes.push(c);
+        renderClasses();
+        renderTasks();
+        (q(`tr[data-class="${c.key}"] [data-c="label"]`) as any)?.focus?.();
+      } else if (t.closest('[data-lte-remove-class]')) {
+        const key = (t.closest('tr[data-class]') as HTMLElement | null)?.dataset.class;
+        est.classes = est.classes.filter((c: any) => c.key !== key);
+        renderClasses();
+        renderTasks();
+      } else if (t.closest('[data-lte-add-phase]')) {
+        const ph = { id: newSubId('phase'), label: '', tasks: [] };
+        est.phases.push(ph);
+        renderTasks();
+        (q(`tbody[data-phase="${ph.id}"] [data-ph="label"]`) as any)?.focus?.();
+      } else if (t.closest('[data-lte-remove-phase]')) {
+        const ph = phaseOf(t);
+        est.phases = est.phases.filter((x: any) => x !== ph);
+        renderTasks();
+      } else if (t.closest('[data-lte-add-task]')) {
+        const ph = phaseOf(t);
+        if (!ph) return;
+        const task = { id: newSubId('task'), label: '', hours: {}, miles: null, nights: null, mealDays: null, supplies: null };
+        (ph.tasks ??= []).push(task);
+        renderTasks();
+        (q(`tr[data-task="${task.id}"] [data-t="label"]`) as any)?.focus?.();
+      } else if (t.closest('[data-lte-remove-task]')) {
+        const ph = phaseOf(t);
+        const id = (t.closest('tr[data-task]') as HTMLElement | null)?.dataset.task;
+        if (ph) ph.tasks = (ph.tasks ?? []).filter((x: any) => x.id !== id);
+        renderTasks();
+      } else {
+        return;
+      }
+      changed();
+    });
+
+    document.addEventListener('cbf-lib:sub-state', paint);
+    document.addEventListener('cbf-role:change', paintRole);
+  }
+</script>
+
+<style>
+  .cbf-lte[hidden],
+  .cbf-lte [hidden] { display: none !important; }
+
+  .cbf-lte__title,
+  .cbf-lte__h3 { margin: 0; }
+  .cbf-lte__h3 {
+    font-size: 16px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default);
+  }
+  .cbf-lte__body {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--color-content-default-secondary);
+  }
+  /* The two sets of rates side by side when there is room, stacked when not. */
+  .cbf-lte__rates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: var(--spacing-600);
+    align-items: start;
+  }
+  .cbf-lte__travel { max-width: 16rem; }
+  /* The task table is as wide as its labor classes make it; it scrolls in its own box. */
+  .cbf-lte__scroll { overflow-x: auto; }
+
+  .cbf-lte__table {
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .cbf-lte__table--classes { width: 100%; max-width: 32rem; }
+  .cbf-lte__table--tasks { width: 100%; }
+  .cbf-lte__table :global(th) {
+    text-align: left;
+    padding: var(--spacing-100) var(--spacing-150);
+    font-size: 13px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default-secondary);
+    border-bottom: 1px solid var(--color-border-default);
+    vertical-align: bottom;
+  }
+  .cbf-lte__table :global(td) { padding: var(--spacing-100) var(--spacing-150); vertical-align: middle; }
+  .cbf-lte__table :global(.cbf-lte__num) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cbf-lte__table :global(.cbf-lte__task) { min-width: 16rem; }
+  .cbf-lte__table :global(.cbf-lte__hours) { min-width: 5.5rem; width: 5.5rem; }
+  .cbf-lte__table :global(.cbf-lte__money) { min-width: 8rem; width: 8rem; }
+  .cbf-lte__table :global(.cbf-lte__act) { width: 1%; text-align: right; }
+  .cbf-lte__rate { width: 9rem; }
+  /* A phase starts with a rule, so the groups read apart without a box each. */
+  .cbf-lte__table :global(.cbf-lte__phase td) {
+    padding-block-start: var(--spacing-400);
+    border-top: 1px solid var(--color-border-default-subtle);
+  }
+  .cbf-lte__table :global(.cbf-lte__sum th),
+  .cbf-lte__table :global(.cbf-lte__sum td) {
+    border-bottom: 0;
+    font-size: 14px;
+    font-weight: var(--typography-font-weight-semibold);
+    color: var(--color-content-default);
+  }
+  .cbf-lte__table :global(tfoot .cbf-lte__sum th),
+  .cbf-lte__table :global(tfoot .cbf-lte__sum td) { border-top: 1px solid var(--color-border-default); }
+  .cbf-lte__table :global(.cbf-lte__sr) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

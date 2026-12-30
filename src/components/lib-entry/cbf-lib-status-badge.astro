@@ -1,0 +1,80 @@
+---
+/*
+ * cbf-lib-status-badge — the line item budget's own status, said on the page.
+ *
+ * The badge by the contract's title is the CONTRACT's stage. This one is the
+ * budget's (decision 40: Draft, Submitted, Returned, COR approved, Approved), and
+ * it sits beside the page's name so every stage names itself, Draft included.
+ * It is the badge only: what the stage means for the reader is said once, by
+ * the review panel's status line.
+ *
+ * It repaints from `cbf-lib:review`, the review's one broadcast.
+ *
+ * bcn-lego-checked: the badge IS esa-badge, one rendered per status and the
+ * current one shown; the component owns no visual. Catalog walked: no status
+ * lego keyed to a record's review exists in ecology, and Beacon's are per-record.
+ */
+import EsaBadge from '@esa/ecology/esa-badge.astro';
+import { LIB_STATUSES, seedReview } from '../../data/lib-review.mjs';
+
+interface Props {
+  /** Show the words "Budget status" before the badge. Beside the page's own
+      name they repeat it, so there they are kept for screen readers only. */
+  label?: boolean;
+}
+const { label = true } = Astro.props;
+const now = seedReview().status;
+/* Draft is rendered as `info` and recoloured grey by the rule at the foot of this
+   file: esa-badge has no neutral variant, and its `secondary` is dark green on
+   mid blue in this theme, 2.33:1 (docs/hub-issues.md). */
+const VARIANT: Record<string, 'info' | 'warning' | 'success'> = {
+  'not-started': 'info', draft: 'info', 'in-review': 'info', returned: 'warning', 'cor-approved': 'info', approved: 'success',
+};
+---
+
+<div class="cluster" data-gap="xs" data-lib-status-badge>
+  <span class={label ? 'typography-label-sm' : 'visually-hidden'}>Budget status</span>
+  {LIB_STATUSES.map((s: any) => (
+    <span class="cbf-lib-status-badge__status" data-status={s.key} hidden={s.key !== now}>
+      <EsaBadge value={s.label} variant={VARIANT[s.key]} size="sm" />
+    </span>
+  ))}
+  {/* Which version this is, once the budget has versions (CCR-14). */}
+  <span class="cbf-lib-status-badge__version typography-body-sm" data-lib-version hidden></span>
+</div>
+
+<script>
+  import { loadReview, versionOf } from '../../data/lib-review.mjs';
+
+  document.querySelectorAll<HTMLElement>('[data-lib-status-badge]').forEach((root) => {
+    const paint = (review: any) => {
+      root.querySelectorAll<HTMLElement>('[data-status]').forEach((el) => { el.hidden = el.dataset.status !== review.status; });
+      /* A budget on its way to its first approval has no versions to tell apart. */
+      const version = root.querySelector<HTMLElement>('[data-lib-version]');
+      const has = review.status === 'approved' || !!review.change || (review.versions ?? []).length > 0;
+      if (version) { version.hidden = !has; version.textContent = `Version ${versionOf(review)}`; }
+    };
+    paint(loadReview());
+    document.addEventListener('cbf-lib:review', (e) => { const r = (e as CustomEvent).detail?.review; if (r) paint(r); });
+  });
+</script>
+
+<style>
+  .cbf-lib-status-badge__version { color: var(--color-content-default-secondary); }
+  .cbf-lib-status-badge__version[hidden] { display: none; }
+  /* EXPLICIT DEVIATION (user's decision, 2026-12-29): a grey badge for Draft, so it
+     does not share Submitted's blue. esa-badge has no neutral variant, so this
+     recolours the `info` one through the badge's own private custom properties.
+     It is the only place that does, and it goes when the hub ships a neutral
+     variant (docs/hub-issues.md).
+     bcn-lego-checked: the badge IS esa-badge; no neutral variant exists in the
+     catalog (primary, secondary, success, warning, danger, info), esa-pill's
+     `default` is a removable tag and not a status, and Beacon has no equivalent.
+     Tokens only: no literal colour. */
+  .cbf-lib-status-badge__status[data-status='not-started'] :global(.esa-badge),
+  .cbf-lib-status-badge__status[data-status='draft'] :global(.esa-badge) {
+    --_badge-bg: var(--color-background-elevation-sunken);
+    --_badge-text: var(--color-content-default-secondary);
+    --_badge-border: var(--color-border-default);
+  }
+</style>
